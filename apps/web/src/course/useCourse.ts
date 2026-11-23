@@ -1,5 +1,5 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
-import { useRoute } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import type { CourseSnapshot, CourseReview, CourseAttempt, StoryLesson } from '@telltale/contracts';
 import {
   COURSE_MEDIA_PATH,
@@ -8,7 +8,7 @@ import {
   reviewIssues,
 } from '@telltale/contracts';
 import * as api from './api';
-import { appendStoryPrompt, courseEntry, STORY_PROMPTS } from './experience';
+import { appendStoryPrompt, courseEntry, nextLessonPreparation, STORY_PROMPTS } from './experience';
 import { LessonAudio, renderBook, renderPracticeReport, speechRate } from './media';
 import { type SampleId } from './sampleCatalog';
 
@@ -53,6 +53,9 @@ export function useCourse() {
     playing = ref(false);
   const playback = ref<'audio' | 'speech' | null>(null);
   const route = useRoute();
+  const router = useRouter();
+  const adoptNextSuggestion = ref(false);
+  const nextLessonSuggestion = ref('');
   const chosen = ref<'sample' | 'custom'>('custom');
   const sampleId = ref<SampleId>('park-morning');
   const speechNotice = ref('');
@@ -82,7 +85,9 @@ export function useCourse() {
   const feedback = ref(''),
     hint = ref(''),
     lastAttempt = ref<CourseAttempt | null>(null);
-  const dialog = ref<'help' | 'adult' | 'end' | 'privacy' | 'guide' | 'close' | null>(null);
+  const dialog = ref<'help' | 'adult' | 'end' | 'privacy' | 'guide' | 'close' | 'next' | null>(
+    null,
+  );
   const returnStage = ref('listen'),
     bookUrl = ref(''),
     reportUrl = ref('');
@@ -486,9 +491,47 @@ export function useCourse() {
       review.value = null;
       story.value = '';
       dialog.value = null;
+      nextLessonSuggestion.value = '';
+      adoptNextSuggestion.value = false;
       clearExports();
       clearPictures();
       move('home');
+    });
+  }
+  async function prepareNextLesson() {
+    await act(async () => {
+      if (!adoptNextSuggestion.value) return;
+      const current = await api.loadSession();
+      const preparation = nextLessonPreparation(current.session);
+      // 清理成功后才切换入口，失败保留本课结果与已选建议，允许继续重试。
+      await api.closeSession();
+      session.value = null;
+      review.value = null;
+      story.value = '';
+      confirmed.value = false;
+      consentToIllustrate.value = false;
+      checks.value = [false, false, false, false, false];
+      focusWordIds.value = [];
+      resolved.value = {};
+      selected.value = null;
+      leftId.value = null;
+      hint.value = '';
+      feedback.value = '';
+      lastAttempt.value = null;
+      sentenceIndex.value = 0;
+      exerciseIndex.value = 0;
+      wordIndex.value = null;
+      clearExports();
+      clearPictures();
+      settings.value = preparation.settings;
+      difficulty.value = preparation.difficulty;
+      nextLessonSuggestion.value = preparation.suggestion;
+      adoptNextSuggestion.value = false;
+      chosen.value = 'custom';
+      sampleId.value = 'park-morning';
+      dialog.value = null;
+      move('setup');
+      await router.replace({ path: '/course', query: { mode: 'custom' } });
     });
   }
   async function background() {
@@ -603,6 +646,9 @@ export function useCourse() {
     dialog,
     bookUrl,
     reportUrl,
+    adoptNextSuggestion,
+    nextLessonSuggestion,
+    prepareNextLesson,
     makeReport,
     lesson,
     sentence,

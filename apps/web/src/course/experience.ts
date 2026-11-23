@@ -1,4 +1,16 @@
 import { sampleById, type SampleId } from './sampleCatalog';
+import type { CourseSnapshot } from '@telltale/contracts';
+
+export function nextLessonPreparation(session: CourseSnapshot) {
+  if (session.phase !== 'finished' || !session.lesson || !session.summary)
+    throw new Error('请先结束本课并读取练习结果。');
+  // 只继承成人确认的难度和显示设置，学习结果及私人内容由旧课堂清理。
+  return {
+    difficulty: session.lesson.difficulty,
+    settings: { ...session.settings },
+    suggestion: session.summary.suggestion,
+  };
+}
 
 export const REVIEW_TABS = [
   ['story', '故事'],
