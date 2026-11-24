@@ -1,15 +1,55 @@
-import type { FamilyPrincipal, FamilySnapshot } from '@telltale/contracts/family';
+import type {
+  FamilyExport,
+  FamilyPrincipal,
+  FamilySnapshot,
+  LearningRecord,
+} from '@telltale/contracts/family';
 import { FAMILY_POLICY_VERSION } from '@telltale/contracts/family-options';
-import type { FamilyResult, MutationReceipt } from './family';
+import type { FamilyResult, LearningRecordReceipt, MutationReceipt, ShareReceipt } from './family';
 import { equalToken, HttpError, readJson, requireCondition } from './security';
+import { buildFamilyExportZip } from './family-export';
 
 interface FamilyService {
   read(identity: unknown): FamilyResult<FamilySnapshot> | Promise<FamilyResult<FamilySnapshot>>;
   apply(identity: unknown, input: unknown): Promise<FamilyResult<MutationReceipt>>;
+  recordLearning(identity: unknown, input: unknown): Promise<FamilyResult<LearningRecordReceipt>>;
+  listLearningRecords(
+    identity: unknown,
+    childId: string,
+  ): FamilyResult<LearningRecord[]> | Promise<FamilyResult<LearningRecord[]>>;
+  reviewPlan(
+    identity: unknown,
+    childId: string,
+  ): FamilyResult<unknown[]> | Promise<FamilyResult<unknown[]>>;
+  completeReview(identity: unknown, input: unknown): Promise<FamilyResult<unknown>>;
+  suggestion(
+    identity: unknown,
+    childId: string,
+  ): FamilyResult<unknown> | Promise<FamilyResult<unknown>>;
+  actSuggestion(identity: unknown, input: unknown): Promise<FamilyResult<unknown>>;
+  createShare(identity: unknown, input: unknown): Promise<FamilyResult<ShareReceipt>>;
+  revokeShare(
+    identity: unknown,
+    shareId: string,
+  ): FamilyResult<unknown> | Promise<FamilyResult<unknown>>;
+  listShares(
+    identity: unknown,
+    childId: string,
+  ): FamilyResult<unknown[]> | Promise<FamilyResult<unknown[]>>;
+  createDataTask(identity: unknown, input: unknown): Promise<FamilyResult<unknown>>;
+  dataTask(
+    identity: unknown,
+    taskId: string,
+  ): FamilyResult<unknown> | Promise<FamilyResult<unknown>>;
+  readExport(
+    identity: unknown,
+    exportId: string,
+  ): Promise<FamilyResult<{ metadata: FamilyExport; payload: string }>>;
 }
 export interface VerifiedFamilySession {
   principal: FamilyPrincipal;
   csrf: string;
+  expiresAt?: number;
 }
 const headers = {
   'Cache-Control': 'no-store',
@@ -46,6 +86,104 @@ export async function familyHttp(
         { family: result.ok ? result.value : null, csrf: session.csrf },
         { headers },
       );
+    }
+    const childId = url.searchParams.get('childId');
+    const taskMatch = url.pathname.match(/^\/api\/v1\/family\/data-tasks\/([0-9a-f-]{36})$/i);
+    const exportMatch = url.pathname.match(
+      /^\/api\/v1\/family\/exports\/([0-9a-f-]{36})\/download$/i,
+    );
+    const shareMatch = url.pathname.match(/^\/api\/v1\/family\/shares\/([0-9a-f-]{36})$/i);
+    if (url.pathname === '/api/v1/family/records' && request.method === 'GET') {
+      requireCondition(childId, 400, 'INPUT_INVALID', '需要指定儿童档案。');
+      return respond(await service.listLearningRecords(session.principal, childId));
+    }
+    if (url.pathname === '/api/v1/family/reviews' && request.method === 'GET') {
+      requireCondition(childId, 400, 'INPUT_INVALID', '需要指定儿童档案。');
+      return respond(await service.reviewPlan(session.principal, childId));
+    }
+    if (url.pathname === '/api/v1/family/suggestion' && request.method === 'GET') {
+      requireCondition(childId, 400, 'INPUT_INVALID', '需要指定儿童档案。');
+      return respond(await service.suggestion(session.principal, childId));
+    }
+    if (url.pathname === '/api/v1/family/shares' && request.method === 'GET') {
+      requireCondition(childId, 400, 'INPUT_INVALID', '需要指定儿童档案。');
+      return respond(await service.listShares(session.principal, childId));
+    }
+    if (taskMatch && request.method === 'GET')
+      return respond(await service.dataTask(session.principal, taskMatch[1]!));
+    if (exportMatch && request.method === 'GET') {
+      const result = await service.readExport(session.principal, exportMatch[1]!);
+      if (!result.ok)
+        throw new HttpError(result.error.status, result.error.code, result.error.message);
+      const archive = buildFamilyExportZip(
+        result.value.metadata as FamilyExport,
+        result.value.payload,
+      );
+      return new Response(archive, {
+        headers: {
+          ...headers,
+          'Content-Type': 'application/zip',
+          'Content-Disposition': `attachment; filename="telltale-export-${exportMatch[1]}.zip"`,
+        },
+      });
+    }
+    const extendedPost =
+      request.method === 'POST' &&
+      [
+        '/api/v1/family/records',
+        '/api/v1/family/reviews/complete',
+        '/api/v1/family/suggestions',
+        '/api/v1/family/shares',
+        '/api/v1/family/data-tasks',
+      ].includes(url.pathname);
+    if (extendedPost) {
+      requireCondition(
+        request.headers.get('origin') === url.origin &&
+          request.headers.get('x-telltale-request') === '1',
+        403,
+        'ORIGIN_INVALID',
+        '请求来源验证失败。',
+      );
+      requireCondition(
+        equalToken(request.headers.get('x-csrf-token') ?? '', session.csrf),
+        403,
+        'CSRF_INVALID',
+        '操作验证已失效，请重新读取家庭资料。',
+      );
+      const input = await readJson(request);
+      if (url.pathname === '/api/v1/family/records')
+        return respond(await service.recordLearning(session.principal, input));
+      if (url.pathname === '/api/v1/family/reviews/complete')
+        return respond(await service.completeReview(session.principal, input));
+      if (url.pathname === '/api/v1/family/suggestions')
+        return respond(await service.actSuggestion(session.principal, input));
+      if (url.pathname === '/api/v1/family/shares') {
+        const result = await service.createShare(session.principal, input);
+        if (result.ok)
+          return Response.json(
+            { share: result.value.share, token: result.value.token },
+            { headers },
+          );
+        return respond(result);
+      }
+      if (url.pathname === '/api/v1/family/data-tasks')
+        return respond(await service.createDataTask(session.principal, input));
+    }
+    if (shareMatch && request.method === 'DELETE') {
+      requireCondition(
+        request.headers.get('origin') === url.origin &&
+          request.headers.get('x-telltale-request') === '1',
+        403,
+        'ORIGIN_INVALID',
+        '请求来源验证失败。',
+      );
+      requireCondition(
+        equalToken(request.headers.get('x-csrf-token') ?? '', session.csrf),
+        403,
+        'CSRF_INVALID',
+        '操作验证已失效，请重新读取家庭资料。',
+      );
+      return respond(await service.revokeShare(session.principal, shareMatch[1]!));
     }
     requireCondition(
       url.pathname === '/api/v1/family/commands' && request.method === 'POST',
@@ -91,4 +229,9 @@ export async function familyHttp(
     // 非预期存储错误继续暴露，不能返回虚构档案或成功提示。
     throw error;
   }
+}
+
+function respond<T>(result: FamilyResult<T>): Response {
+  if (!result.ok) throw new HttpError(result.error.status, result.error.code, result.error.message);
+  return Response.json(result.value, { headers });
 }

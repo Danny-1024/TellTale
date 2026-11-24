@@ -32,8 +32,24 @@ export type {
 } from './course.js';
 export type {
   ConsentKind,
+  FamilyAdult,
   FamilyPrincipal,
   FamilySnapshot,
   FamilyCommand,
   ChildProfile,
 } from './family-schemas.js';
+export type {
+  LearningRecordAttempt,
+  WordEvidence,
+  LearningRecordInput,
+  LearningRecord,
+  ReviewItem,
+  ReviewCompletionInput,
+  FamilySuggestion,
+  SuggestionActionInput,
+  FamilyShare,
+  ShareCreateInput,
+  DataTask,
+  DataTaskCreateInput,
+  FamilyExport,
+} from './family-records.js';

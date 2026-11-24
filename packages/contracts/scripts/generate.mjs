@@ -8,10 +8,15 @@ import standaloneCode from 'ajv/dist/standalone/index.js';
 import { buildSync } from 'esbuild';
 import { PublicSchemas } from '../src/schemas.ts';
 import { FamilySchemas } from '../src/family-schemas.ts';
+import { FamilyRecordSchemas } from '../src/family-records.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // 家庭校验只用于服务端，独立制品避免增加儿童学习页的下载体积。
-for (const [group, schemas] of Object.entries({ public: PublicSchemas, family: FamilySchemas })) {
+for (const [group, schemas] of Object.entries({
+  public: PublicSchemas,
+  family: FamilySchemas,
+  'family-records': FamilyRecordSchemas,
+})) {
   const ajv = new Ajv({
     strict: true,
     removeAdditional: false,

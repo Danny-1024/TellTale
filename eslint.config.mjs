@@ -17,6 +17,7 @@ export default defineConfig([
     'references/**',
     'packages/contracts/src/generated/public.js',
     'packages/contracts/src/generated/family.js',
+    'packages/contracts/src/generated/family-records.js',
     '**/.generated/**',
     '.wrangler/**',
   ]),

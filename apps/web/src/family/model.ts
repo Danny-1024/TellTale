@@ -3,7 +3,17 @@ import type {
   ChildProfile,
   ConsentKind,
   FamilyCommand,
+  FamilySuggestion,
   FamilySnapshot,
+  FamilyExport,
+  FamilyShare,
+  DataTask,
+  DataTaskCreateInput,
+  LearningRecord,
+  ReviewCompletionInput,
+  ReviewItem,
+  SuggestionActionInput,
+  ShareCreateInput,
 } from '@telltale/contracts/family';
 import { FAMILY_POLICY_VERSION } from '@telltale/contracts/family-options';
 import { FamilyApi, FamilyApiError, type FamilyClient } from './api';
@@ -173,6 +183,48 @@ export function familyModel(api: FamilyClient = new FamilyApi()) {
   function retry() {
     if (pending.value) return send(pending.value, '操作已确认完成。');
   }
+  async function records(childId = selectedId.value): Promise<LearningRecord[]> {
+    if (!childId || !api.records) return [];
+    return api.records(childId);
+  }
+  async function reviews(childId = selectedId.value): Promise<ReviewItem[]> {
+    if (!childId || !api.reviews) return [];
+    return api.reviews(childId);
+  }
+  async function suggestion(childId = selectedId.value): Promise<FamilySuggestion | null> {
+    if (!childId || !api.suggestion) return null;
+    return api.suggestion(childId);
+  }
+  async function completeReview(input: ReviewCompletionInput) {
+    if (!api.completeReview) return null;
+    return api.completeReview(input);
+  }
+  async function actSuggestion(input: SuggestionActionInput) {
+    if (!api.actSuggestion) return null;
+    return api.actSuggestion(input);
+  }
+  async function shares(childId = selectedId.value): Promise<FamilyShare[]> {
+    if (!childId || !api.shares) return [];
+    return api.shares(childId);
+  }
+  async function createShare(input: ShareCreateInput) {
+    if (!api.createShare) return null;
+    return api.createShare(input);
+  }
+  async function revokeShare(shareId: string) {
+    if (!api.revokeShare) return null;
+    return api.revokeShare(shareId);
+  }
+  async function createDataTask(
+    input: DataTaskCreateInput,
+  ): Promise<{ task: DataTask; export?: FamilyExport } | null> {
+    if (!api.createDataTask) return null;
+    return api.createDataTask(input);
+  }
+  async function downloadExport(exportId: string) {
+    if (!api.downloadExport) return null;
+    return api.downloadExport(exportId);
+  }
   return {
     family,
     selectedId,
@@ -194,5 +246,15 @@ export function familyModel(api: FamilyClient = new FamilyApi()) {
     save,
     consent,
     retry,
+    records,
+    reviews,
+    suggestion,
+    completeReview,
+    actSuggestion,
+    shares,
+    createShare,
+    revokeShare,
+    createDataTask,
+    downloadExport,
   };
 }

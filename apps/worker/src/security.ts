@@ -39,10 +39,14 @@ export async function digest(text: string): Promise<string> {
 }
 export function equalToken(left: string, right: string): boolean {
   const encoder = new TextEncoder();
-  return (
-    left.length === right.length &&
-    crypto.subtle.timingSafeEqual(encoder.encode(left), encoder.encode(right))
-  );
+  const leftBytes = encoder.encode(left);
+  const rightBytes = encoder.encode(right);
+  if (leftBytes.length !== rightBytes.length) return false;
+  // Web Crypto在Node与workerd的扩展方法不一致，使用固定长度字节比较保持跨运行时行为一致。
+  let difference = 0;
+  for (let index = 0; index < leftBytes.length; index++)
+    difference |= leftBytes[index]! ^ rightBytes[index]!;
+  return difference === 0;
 }
 export async function readJson(request: Request): Promise<unknown> {
   requireCondition(
@@ -55,15 +59,19 @@ export async function readJson(request: Request): Promise<unknown> {
   requireCondition(reader, 400, 'INPUT_INVALID', '缺少请求内容。');
   let size = 0;
   const chunks: Uint8Array[] = [];
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > 32_000) {
-      await reader.cancel();
-      throw new HttpError(413, 'INPUT_TOO_LARGE', '提交内容超过大小限制。');
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > 32_000) {
+        await reader.cancel();
+        throw new HttpError(413, 'INPUT_TOO_LARGE', '提交内容超过大小限制。');
+      }
+      chunks.push(value);
     }
-    chunks.push(value);
+  } finally {
+    reader.releaseLock();
   }
   const bytes = new Uint8Array(size);
   let offset = 0;

@@ -2,13 +2,18 @@ import { decode, encode } from 'fast-png';
 import { imageSize } from 'image-size';
 import { z } from 'zod';
 import { ProviderError } from './provider';
+import type { SpeechEnvironment } from './speech';
 
 export const IMAGE_MODEL = 'gpt-image-2.6-flare';
 export const MODERATION_MODEL = 'omni-moderation-latest';
 export const IMAGE_DEADLINE = 180_000;
 export const IMAGE_REQUEST_LIMIT = 60_000;
 export const IMAGE_MIME = 'image/png';
-export type IllustrationEnvironment = Env & { OPENAI_API_KEY?: string };
+export type IllustrationEnvironment = Env &
+  SpeechEnvironment & {
+    OPENAI_API_KEY?: string;
+    FAMILY_SESSION_SECRET?: string;
+  };
 const SOURCE_SIZE = 1024;
 const IMAGE_SIZE = 640;
 const MAX_IMAGE_BYTES = 1_700_000;

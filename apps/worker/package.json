@@ -1,7 +1,7 @@
 {
   "name": "@telltale/worker",
   "private": true,
-  "version": "1.7.0",
+  "version": "1.8.0",
   "type": "module",
   "scripts": {
     "typecheck": "mkdir -p .generated && wrangler types .generated/runtime.d.ts --config ../../wrangler.jsonc && tsc --noEmit"
@@ -10,6 +10,7 @@
     "@telltale/contracts": "workspace:*",
     "cookie": "^2.0.1",
     "fast-png": "^8.0.0",
+    "fflate": "0.8.3",
     "image-size": "^2.1.0",
     "zod": "^4.6.7"
   },

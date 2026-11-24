@@ -22,6 +22,15 @@ export const FamilyPrincipalSchema = Type.Object(
   },
   closed,
 );
+export const FamilyAdultSchema = Type.Object(
+  {
+    id: IdentifierSchema,
+    schemaVersion: Type.Literal(1),
+    createdAt: UtcTimestampSchema,
+    updatedAt: UtcTimestampSchema,
+  },
+  closed,
+);
 export const ChildProfileInputSchema = Type.Object(
   {
     nickname: Type.String({
@@ -56,8 +65,8 @@ export const ChildProfileSchema = Type.Object(
   {
     ...ChildProfileInputSchema.properties,
     id: IdentifierSchema,
-    adultId: IdentifierSchema,
-    schemaVersion: Type.Literal(1),
+    familyId: IdentifierSchema,
+    schemaVersion: Type.Literal(2),
     revision: RevisionSchema,
     createdAt: UtcTimestampSchema,
     updatedAt: UtcTimestampSchema,
@@ -67,12 +76,12 @@ export const ChildProfileSchema = Type.Object(
 export const FamilySnapshotSchema = Type.Object(
   {
     id: IdentifierSchema,
-    adultId: IdentifierSchema,
-    schemaVersion: Type.Literal(1),
+    schemaVersion: Type.Literal(2),
     revision: RevisionSchema,
     createdAt: UtcTimestampSchema,
     updatedAt: UtcTimestampSchema,
     guardianDeclaredAt: Type.Union([UtcTimestampSchema, Type.Null()]),
+    adults: Type.Array(FamilyAdultSchema, { minItems: 1, uniqueItems: true }),
     consents: Type.Object(
       { learningRecords: consentState, adultVoice: consentState, artworkSharing: consentState },
       closed,
@@ -120,6 +129,7 @@ export const FamilyAccessQuerySchema = Type.Object(
 
 export const FamilySchemas = {
   FamilyPrincipal: FamilyPrincipalSchema,
+  FamilyAdult: FamilyAdultSchema,
   ChildProfileInput: ChildProfileInputSchema,
   FamilySnapshot: FamilySnapshotSchema,
   FamilyCommand: FamilyCommandSchema,
@@ -130,6 +140,7 @@ export type FamilyContractMap = {
 };
 export type ConsentKind = Type.Static<typeof ConsentKindSchema>;
 export type FamilyPrincipal = Type.Static<typeof FamilyPrincipalSchema>;
+export type FamilyAdult = Type.Static<typeof FamilyAdultSchema>;
 export type FamilySnapshot = Type.Static<typeof FamilySnapshotSchema>;
 export type FamilyCommand = Type.Static<typeof FamilyCommandSchema>;
 export type ChildProfile = Type.Static<typeof ChildProfileSchema>;
