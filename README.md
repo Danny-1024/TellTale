@@ -16,6 +16,8 @@ TellTale English 是面向 7–12 岁儿童的英语故事学习 Web 应用。�
 
 家庭账号、语音识别和语音合成属于后续产品范围。
 
+成人可在故事输入页授权麦克风录音并本地试听，最长60秒、最大3 MB。录音可重录和删除，隐藏或离开页面时清理，不上传或转写；故事仍通过文字输入并确认发送。
+
 ## 使用技术
 
 前端使用 Vue 3、TypeScript 和 Vite。应用运行在 Cloudflare Workers，课程内容和审核后的配图保存在 SQLite Durable Objects。故事文字由 DeepSeek 生成，配图与安全检查使用 OpenAI API。
