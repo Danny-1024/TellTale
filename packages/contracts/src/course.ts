@@ -112,7 +112,7 @@ export interface CourseJob {
   failedImage?: { kind: 'sentence' | 'word'; position: number };
 }
 
-export const TELLTALE_VERSION = '1.6.0';
+export const TELLTALE_VERSION = '1.6.1';
 export const COURSE_MEDIA_PATH = '/api/v1/course/media/';
 export type IllustrationStatus = 'disabled' | 'required' | 'ready' | 'unavailable';
 
