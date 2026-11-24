@@ -30,3 +30,10 @@ export type {
   WordPracticeResult,
   PracticeReport,
 } from './course.js';
+export type {
+  ConsentKind,
+  FamilyPrincipal,
+  FamilySnapshot,
+  FamilyCommand,
+  ChildProfile,
+} from './family-schemas.js';
