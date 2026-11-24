@@ -1,0 +1,24 @@
+{
+  "name": "telltale-family-ui-test",
+  "main": "family-ui-worker.ts",
+  "alias": { "cookie": "../../apps/worker/node_modules/cookie/dist/index.js" },
+  "compatibility_date": "2026-10-22",
+  "durable_objects": {
+    "bindings": [
+      { "name": "FAMILIES", "class_name": "FamilyStore" },
+      { "name": "COURSES", "class_name": "CourseRoom" },
+      { "name": "QUOTAS", "class_name": "TrafficQuota" },
+    ],
+  },
+  "migrations": [
+    {
+      "tag": "family-ui-tests",
+      "new_sqlite_classes": ["FamilyStore", "CourseRoom", "TrafficQuota"],
+    },
+  ],
+  "assets": {
+    "directory": "../../apps/web/dist",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/health/*", "/__test/*"],
+  },
+}

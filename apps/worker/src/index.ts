@@ -12,6 +12,7 @@ import {
   uuid,
 } from './security';
 import type { IllustrationEnvironment } from './openai-images';
+import { familyHttp } from './family-http';
 export { CourseRoom, TrafficQuota } from './room';
 export { FamilyStore } from './family';
 
@@ -57,7 +58,7 @@ export default {
         );
       // 家庭身份尚未接通。临时课堂会话、请求正文及自报身份均不能访问私人档案。
       if (/^\/api\/v1\/(family|children|consents)(?:\/|$)/.test(pathname))
-        throw new HttpError(401, 'FAMILY_IDENTITY_REQUIRED', '家庭登录接入后才能访问私人档案。');
+        return familyHttp(request);
       const url = new URL(request.url);
       const assetId = pathname.startsWith(COURSE_MEDIA_PATH)
         ? uuid.safeParse(pathname.slice(COURSE_MEDIA_PATH.length)).data

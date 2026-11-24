@@ -19,6 +19,7 @@ import StatusBanner from './StatusBanner.vue';
       >
       <nav class="top-links" aria-label="页面">
         <RouterLink to="/guide">使用指南</RouterLink>
+        <RouterLink to="/family">家庭档案</RouterLink>
         <RouterLink to="/privacy">隐私说明</RouterLink>
         <RouterLink to="/about">关于</RouterLink>
       </nav>
