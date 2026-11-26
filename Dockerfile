@@ -10,7 +10,6 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps ./apps
 COPY packages ./packages
 COPY wrangler.jsonc ./
-COPY tsconfig.json ./
 RUN pnpm install --frozen-lockfile
 COPY . .
 RUN pnpm build:worker
