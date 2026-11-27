@@ -5,7 +5,15 @@
   "compatibility_date": "2026-10-22",
   "workers_dev": true,
   "preview_urls": false,
-  "secrets": { "required": ["DEEPSEEK_API_KEY", "OPENAI_API_KEY"] },
+  // 完整版运行时密钥由 Dokploy 注入，缺少家庭或语音密钥时对应能力仍由代码拒绝请求。
+  "secrets": {
+    "required": [
+      "DEEPSEEK_API_KEY",
+      "OPENAI_API_KEY",
+      "FAMILY_SESSION_SECRET",
+      "OPENAI_SPEECH_API_KEY",
+    ],
+  },
   "durable_objects": {
     "bindings": [
       { "name": "COURSES", "class_name": "CourseRoom" },
