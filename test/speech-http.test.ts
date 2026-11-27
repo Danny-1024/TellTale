@@ -48,15 +48,16 @@ test('TTS HTTP边界返回MP3且不返回供应商原始响应', async () => {
       body: JSON.stringify({ text: 'Hello' }),
     }),
     {
-      TENCENTCLOUD_SECRET_ID: 'AKID-test',
-      TENCENTCLOUD_SECRET_KEY: 'secret-test',
-      TTS_REGION: 'ap-guangzhou',
-      TTS_VOICE_TYPE: '101001',
-      TTS_CODEC: 'mp3',
+      OPENAI_SPEECH_API_KEY: 'openai-test',
     },
     session,
     service,
-    { fetcher: async () => Response.json({ Response: { RequestId: 'tts', Audio: 'aGVsbG8=' } }) },
+    {
+      fetcher: async () =>
+        new Response(Uint8Array.from([104, 101, 108, 108, 111]), {
+          headers: { 'Content-Type': 'audio/mpeg', 'x-request-id': 'tts' },
+        }),
+    },
   );
   assert.equal(response.status, 200);
   assert.equal(response.headers.get('content-type'), 'audio/mpeg');

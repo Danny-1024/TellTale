@@ -1,21 +1,15 @@
 /**
- * 腾讯云语音适配层只负责真实服务调用和输入输出合同。
+ * OpenAI 语音适配层只负责真实服务调用和输入输出合同。
  * 家庭授权、录音生命周期和媒体归属必须由上层业务在调用前后检查。
  */
 export interface SpeechEnvironment {
-  TENCENTCLOUD_SECRET_ID?: string;
-  TENCENTCLOUD_SECRET_KEY?: string;
-  ASR_REGION?: string;
-  ASR_ENGINE_MODEL_TYPE?: string;
-  TTS_REGION?: string;
-  TTS_VOICE_TYPE?: string;
-  TTS_CODEC?: string;
+  OPENAI_SPEECH_API_KEY?: string;
+  OPENAI_TTS_VOICE?: string;
 }
 
 export interface SpeechRequestOptions {
   signal?: AbortSignal;
   fetcher?: typeof fetch;
-  now?: () => number;
 }
 
 export interface TranscriptionResult {
@@ -42,135 +36,86 @@ export class SpeechProviderError extends Error {
 const ASR_LIMIT_BYTES = 3_000_000;
 const ASR_LIMIT_MS = 60_000;
 const TTS_TEXT_LIMIT = 500;
-const JSON_CONTENT_TYPE = 'application/json; charset=utf-8';
+const OPENAI_API_ORIGIN = 'https://api.openai.com';
+const ASR_MODEL = 'gpt-transcribe';
+const TTS_MODEL = 'gpt-4o-mini-tts';
+const TTS_VOICE = 'coral';
 
-function requireConfig(value: string | undefined, name: string): string {
+function requireConfig(value: string | undefined): string {
   if (!value)
-    throw new SpeechProviderError('SPEECH_PROVIDER_NOT_CONFIGURED', false, `缺少${name}配置。`);
+    throw new SpeechProviderError(
+      'SPEECH_PROVIDER_NOT_CONFIGURED',
+      false,
+      '缺少OPENAI_SPEECH_API_KEY配置。',
+    );
   return value;
-}
-
-function hex(bytes: ArrayBuffer): string {
-  return [...new Uint8Array(bytes)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
-}
-
-async function sha256(value: string): Promise<string> {
-  return hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value)));
-}
-
-async function hmac(key: string | ArrayBuffer, value: string): Promise<ArrayBuffer> {
-  const material = typeof key === 'string' ? new TextEncoder().encode(key) : key;
-  const cryptoKey = await crypto.subtle.importKey(
-    'raw',
-    material,
-    { name: 'HMAC', hash: 'SHA-256' },
-    false,
-    ['sign'],
-  );
-  return crypto.subtle.sign('HMAC', cryptoKey, new TextEncoder().encode(value));
-}
-
-function base64(bytes: ArrayBuffer): string {
-  const input = new Uint8Array(bytes);
-  let output = '';
-  for (let offset = 0; offset < input.length; offset += 0x8000)
-    output += String.fromCodePoint(...input.subarray(offset, offset + 0x8000));
-  return btoa(output);
-}
-
-function fromBase64(value: string): ArrayBuffer {
-  const binary = atob(value);
-  const bytes = new Uint8Array(binary.length);
-  for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
-  return bytes.buffer;
 }
 
 function isRetryableStatus(status: number): boolean {
   return status === 408 || status === 425 || status === 429 || status >= 500;
 }
 
-interface TencentResponse {
-  Response?: {
-    Error?: { Code?: string; Message?: string };
-    RequestId?: string;
-    Result?: string;
-    Audio?: string;
-  };
+function providerError(status: number, code?: string): SpeechProviderError {
+  return new SpeechProviderError(
+    `OPENAI_SPEECH_${status}${code ? `_${code}` : ''}`,
+    isRetryableStatus(status),
+    '语音供应商请求失败。',
+  );
 }
 
-async function requestTencent(
-  env: SpeechEnvironment,
-  service: 'asr' | 'tts',
-  host: string,
-  action: string,
-  version: string,
-  region: string,
-  body: Record<string, unknown>,
-  options: SpeechRequestOptions,
-): Promise<TencentResponse> {
-  const secretId = requireConfig(env.TENCENTCLOUD_SECRET_ID, 'TENCENTCLOUD_SECRET_ID');
-  const secretKey = requireConfig(env.TENCENTCLOUD_SECRET_KEY, 'TENCENTCLOUD_SECRET_KEY');
-  const timestamp = Math.floor((options.now?.() ?? Date.now()) / 1000);
-  const date = new Date(timestamp * 1000).toISOString().slice(0, 10);
-  const payload = JSON.stringify(body);
-  const payloadHash = await sha256(payload);
-  const canonicalHeaders = `content-type:${JSON_CONTENT_TYPE}\nhost:${host}\n`;
-  const signedHeaders = 'content-type;host';
-  const canonicalRequest = ['POST', '/', '', canonicalHeaders, signedHeaders, payloadHash].join(
-    '\n',
-  );
-  const credentialScope = `${date}/${service}/tc3_request`;
-  const stringToSign = [
-    'TC3-HMAC-SHA256',
-    String(timestamp),
-    credentialScope,
-    await sha256(canonicalRequest),
-  ].join('\n');
-  const secretDate = await hmac(`TC3${secretKey}`, date);
-  const secretService = await hmac(secretDate, service);
-  const secretSigning = await hmac(secretService, 'tc3_request');
-  const signature = hex(await hmac(secretSigning, stringToSign));
-  const authorization = `TC3-HMAC-SHA256 Credential=${secretId}/${credentialScope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
-  const response = await (options.fetcher ?? fetch)(`https://${host}/`, {
-    method: 'POST',
-    headers: {
-      Authorization: authorization,
-      'Content-Type': JSON_CONTENT_TYPE,
-      Host: host,
-      'X-TC-Action': action,
-      'X-TC-Version': version,
-      'X-TC-Region': region,
-      'X-TC-Timestamp': String(timestamp),
-    },
-    body: payload,
-    signal: options.signal ?? AbortSignal.timeout(60_000),
-  });
-  let parsed: TencentResponse;
+async function readErrorCode(response: Response): Promise<string | undefined> {
+  const reader = response.body?.getReader();
+  if (!reader) return undefined;
+  const decoder = new TextDecoder();
+  let body = '';
+  let size = 0;
   try {
-    parsed = (await response.json()) as TencentResponse;
-  } catch {
-    throw new SpeechProviderError(
-      `TENCENT_${service.toUpperCase()}_INVALID_RESPONSE`,
-      isRetryableStatus(response.status),
-      '语音供应商返回了无法解析的响应。',
-    );
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > 16_384) {
+        await reader.cancel();
+        break;
+      }
+      body += decoder.decode(value, { stream: true });
+    }
+    body += decoder.decode();
+  } finally {
+    reader.releaseLock();
   }
-  if (!response.ok) {
-    throw new SpeechProviderError(
-      `TENCENT_${service.toUpperCase()}_HTTP_${response.status}`,
-      isRetryableStatus(response.status),
-      `语音供应商请求失败（${response.status}）。`,
-    );
+  try {
+    const parsed = JSON.parse(body) as { error?: { code?: unknown } };
+    return typeof parsed.error?.code === 'string' ? parsed.error.code : undefined;
+  } catch (error) {
+    if (error instanceof SyntaxError) return undefined;
+    throw error;
   }
-  if (parsed.Response?.Error) {
-    const code = parsed.Response.Error.Code ?? 'UNKNOWN';
-    throw new SpeechProviderError(
-      `TENCENT_${service.toUpperCase()}_${code}`,
-      /Limit|Failed|Timeout|Internal|Unavailable|RequestLimit/i.test(code),
-      '语音供应商拒绝了本次请求。',
-    );
+}
+
+async function requestOpenAI(
+  env: SpeechEnvironment,
+  path: '/v1/audio/transcriptions' | '/v1/audio/speech',
+  body: BodyInit,
+  headers: HeadersInit,
+  options: SpeechRequestOptions,
+): Promise<Response> {
+  const apiKey = requireConfig(env.OPENAI_SPEECH_API_KEY);
+  let response: Response;
+  try {
+    response = await (options.fetcher ?? fetch)(`${OPENAI_API_ORIGIN}${path}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${apiKey}`, ...headers },
+      body,
+      redirect: 'manual',
+      signal: options.signal ?? AbortSignal.timeout(60_000),
+    });
+  } catch (error) {
+    if (error instanceof SpeechProviderError) throw error;
+    throw new SpeechProviderError('OPENAI_SPEECH_CONNECTION_FAILED', true, '语音供应商连接失败。');
   }
-  return parsed;
+  if (!response.ok) throw providerError(response.status, await readErrorCode(response));
+  return response;
 }
 
 function validateAsrInput(audio: ArrayBuffer, mimeType: string, durationMs: number) {
@@ -201,25 +146,25 @@ export async function transcribeAudio(
   options: SpeechRequestOptions = {},
 ): Promise<TranscriptionResult> {
   validateAsrInput(audio, mimeType, durationMs);
-  const response = await requestTencent(
-    env,
-    'asr',
-    'asr.tencentcloudapi.com',
-    'SentenceRecognition',
-    '2019-06-14',
-    env.ASR_REGION ?? '',
-    {
-      EngSerViceType: requireConfig(env.ASR_ENGINE_MODEL_TYPE, 'ASR_ENGINE_MODEL_TYPE'),
-      SourceType: 0,
-      VoiceFormat: 'wav',
-      Data: base64(audio),
-    },
-    options,
-  );
-  const text = response.Response?.Result;
-  if (!text)
-    throw new SpeechProviderError('TENCENT_ASR_EMPTY_RESULT', true, '语音供应商没有返回转写文字。');
-  return { text, requestId: response.Response?.RequestId ?? null };
+  const form = new FormData();
+  form.append('file', new Blob([audio], { type: mimeType }), 'recording.wav');
+  form.append('model', ASR_MODEL);
+  const response = await requestOpenAI(env, '/v1/audio/transcriptions', form, {}, options);
+  let parsed: { text?: unknown };
+  try {
+    parsed = (await response.json()) as { text?: unknown };
+  } catch (error) {
+    if (error instanceof SyntaxError)
+      throw new SpeechProviderError(
+        'OPENAI_SPEECH_INVALID_RESPONSE',
+        false,
+        '语音供应商响应无效。',
+      );
+    throw error;
+  }
+  if (typeof parsed.text !== 'string' || !parsed.text.trim())
+    throw new SpeechProviderError('OPENAI_ASR_EMPTY_RESULT', true, '语音供应商没有返回转写文字。');
+  return { text: parsed.text, requestId: response.headers.get('x-request-id') };
 }
 
 export async function synthesizeSpeech(
@@ -228,43 +173,20 @@ export async function synthesizeSpeech(
   options: SpeechRequestOptions = {},
 ): Promise<SynthesisResult> {
   validateTtsText(text);
-  const codec = env.TTS_CODEC ?? 'mp3';
-  if (codec.toLowerCase() !== 'mp3')
-    throw new SpeechProviderError(
-      'TTS_CODEC_UNSUPPORTED',
-      false,
-      '当前儿童播放链路只接受MP3音频。',
-    );
-  const response = await requestTencent(
+  const response = await requestOpenAI(
     env,
-    'tts',
-    'tts.tencentcloudapi.com',
-    'TextToVoice',
-    '2019-08-23',
-    env.TTS_REGION ?? '',
-    {
-      Text: text,
-      SessionId: crypto.randomUUID(),
-      VoiceType: Number(requireConfig(env.TTS_VOICE_TYPE, 'TTS_VOICE_TYPE')),
-      PrimaryLanguage: 2,
-      Codec: codec,
-    },
+    '/v1/audio/speech',
+    JSON.stringify({
+      model: TTS_MODEL,
+      voice: env.OPENAI_TTS_VOICE ?? TTS_VOICE,
+      input: text,
+      response_format: 'mp3',
+    }),
+    { 'Content-Type': 'application/json' },
     options,
   );
-  const encoded = response.Response?.Audio;
-  if (!encoded)
-    throw new SpeechProviderError('TENCENT_TTS_EMPTY_RESULT', true, '语音供应商没有返回音频。');
-  let audio: ArrayBuffer;
-  try {
-    audio = fromBase64(encoded);
-  } catch {
-    throw new SpeechProviderError(
-      'TENCENT_TTS_INVALID_AUDIO',
-      false,
-      '语音供应商返回的音频无法解码。',
-    );
-  }
+  const audio = await response.arrayBuffer();
   if (!audio.byteLength)
-    throw new SpeechProviderError('TENCENT_TTS_INVALID_AUDIO', false, '语音供应商返回了空音频。');
-  return { audio, mimeType: 'audio/mpeg', requestId: response.Response?.RequestId ?? null };
+    throw new SpeechProviderError('OPENAI_TTS_INVALID_AUDIO', false, '语音供应商返回了空音频。');
+  return { audio, mimeType: 'audio/mpeg', requestId: response.headers.get('x-request-id') };
 }
