@@ -268,7 +268,36 @@ async function revokeShare(share: FamilyShare) {
     dataBusy.value = false;
   }
 }
+// 只在当前儿童仍被选中时交给浏览器。切换、离开或授权过期后丢弃迟到的文件。
+function saveFile(blob: Blob, name: string) {
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = name;
+  anchor.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+async function downloadBook(recordId: string) {
+  const generation = recordsGeneration,
+    id = selectedId.value;
+  if (!recordsOpen.value || dataBusy.value || !id) return;
+  dataBusy.value = true;
+  dataNotice.value = recordsError.value = '';
+  try {
+    const file = await api.downloadArtwork(id, recordId);
+    if (generation !== recordsGeneration || id !== selectedId.value) return;
+    saveFile(file, 'telltale-book-' + recordId + '.png');
+    dataNotice.value = '绘本已保存到当前儿童的家庭资料，并交给浏览器下载。';
+  } catch (cause) {
+    if (generation === recordsGeneration)
+      recordsError.value = cause instanceof Error ? cause.message : '绘本未能下载。';
+  } finally {
+    dataBusy.value = false;
+  }
+}
 async function exportChild() {
+  const generation = recordsGeneration,
+    id = selectedId.value;
   if (!selectedId.value || !model.createDataTask || !model.downloadExport) return;
   dataBusy.value = true;
   dataNotice.value = '';
@@ -279,18 +308,16 @@ async function exportChild() {
       childId: selectedId.value,
       confirmation: true,
     });
-    if (!result?.export) throw new Error('导出任务没有返回下载凭证。');
-    const blob = await model.downloadExport(result.export.id);
+    if (generation !== recordsGeneration || id !== selectedId.value) return;
+    if (!result?.export || !result.downloadToken) throw new Error('导出任务没有返回下载凭证。');
+    const blob = await model.downloadExport(result.export.id, result.downloadToken);
+    if (generation !== recordsGeneration || id !== selectedId.value) return;
     if (!blob) throw new Error('导出文件没有返回。');
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = `telltale-export-${result.export.id}.zip`;
-    anchor.click();
-    URL.revokeObjectURL(url);
+    saveFile(blob, 'telltale-export-' + result.export.id + '.zip');
     dataNotice.value = '导出已交给浏览器下载。下载凭证30分钟内有效，产物24小时后清理。';
   } catch (value) {
-    recordsError.value = value instanceof Error ? value.message : '导出没有完成。';
+    if (generation === recordsGeneration)
+      recordsError.value = value instanceof Error ? value.message : '导出没有完成。';
   } finally {
     dataBusy.value = false;
   }
@@ -618,6 +645,13 @@ const startLabels = { new: '刚刚开始', words: '认识一些词语', sentence
               >作答 {{ record.attempts.length }} 次，词语证据
               {{ record.wordEvidence.length }} 项</span
             >
+            <button
+              class="button outline compact"
+              :disabled="dataBusy"
+              @click="downloadBook(record.id)"
+            >
+              保存并下载本课绘本 PNG
+            </button>
             <details v-if="record.wordEvidence.length">
               <summary>查看逐词表现与支持条件</summary>
               <ul>
@@ -712,7 +746,10 @@ const startLabels = { new: '刚刚开始', words: '认识一些词语', sentence
         </div>
         <div class="family-data-card">
           <h3>导出当前儿童资料</h3>
-          <p class="small">导出包含 JSON、可读 CSV、字段说明和服务端清单。</p>
+          <p class="small">
+            导出含所选儿童的审核版本、作答和词语记录、已保存的绘本 PNG
+            与文件校验清单。请先在记录中保存需要的绘本。
+          </p>
           <button class="button outline compact" :disabled="dataBusy" @click="exportChild">
             生成并下载 ZIP
           </button>

@@ -1,4 +1,5 @@
 import { workerModules } from './worker-modules.mjs';
+import { unzipSync, strFromU8 } from '../apps/worker/node_modules/fflate/lib/node.cjs';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
@@ -385,6 +386,8 @@ test('家庭档案及授权通过真实workerd和SQLite验收', { timeout: 90_00
       true,
     );
     rejected(await family.readShareToken(share.token), 410, 'SHARE_REVOKED');
+    // 超过旧版 200 条查询上限，凭同一份虚构模板写入独立课程。
+    assert(await family.fillRecordsForTest(principal, recordInput, 202));
     const exported = value(
       await family.createDataTask(principal, {
         operationId: randomUUID(),
@@ -396,8 +399,34 @@ test('家庭档案及授权通过真实workerd和SQLite验收', { timeout: 90_00
     assert.equal(exported.task.status, 'completed');
     assert.match(exported.export.sha256, /^[0-9a-f]{64}$/);
     assert.notEqual(exported.export.sha256, '0'.repeat(64));
-    const archive = value(await family.readExport(principal, exported.export.id));
-    assert.match(archive.payload, /apple/);
+    const id = exported.export.id;
+    const archive = value(await family.archiveForTest(principal, id, exported.downloadToken));
+    const files = unzipSync(new Uint8Array(archive));
+    assert.match(strFromU8(files['data.json']), /apple/);
+    assert.equal(JSON.parse(strFromU8(files['lessons.json'])).length, 203);
+    assert((await family.advanceArchiveForTest(id, 'corruption')) > 0);
+    rejected(
+      await family.archiveForTest(principal, id, exported.downloadToken),
+      500,
+      'FILE_CORRUPT',
+    );
+    rejected(
+      await family.archiveForTest(principal, id, exported.downloadToken),
+      500,
+      'FILE_CORRUPT',
+    );
+    await family.advanceArchiveForTest(id, 'denied');
+    rejected(
+      await family.archiveForTest(principal, id, exported.downloadToken),
+      410,
+      'EXPORT_DOWNLOAD_EXPIRED',
+    );
+    assert.equal(await family.advanceArchiveForTest(id, 'expired'), 0);
+    rejected(
+      await family.archiveForTest(principal, id, exported.downloadToken),
+      404,
+      'RESOURCE_NOT_FOUND',
+    );
     const deleted = value(
       await family.createDataTask(principal, {
         operationId: randomUUID(),

@@ -139,6 +139,28 @@ export default {
           });
         }
         if (account && service && account.principal.mode === 'adult') {
+          if (request.method === 'GET' && pathname === '/api/v1/family/artwork') {
+            const params = new URL(request.url).searchParams;
+            const childId = uuid.parse(params.get('childId')),
+              recordId = uuid.parse(params.get('recordId'));
+            const bytes = unwrap(
+              await service.artwork(
+                account.principal,
+                account.sessionHash,
+                await digest(request.headers.get('x-record-view') ?? ''),
+                childId,
+                recordId,
+              ),
+            );
+            return new Response(bytes, {
+              headers: {
+                ...headers,
+                'Content-Type': 'image/png',
+                'Content-Disposition': 'attachment; filename="telltale-book-' + recordId + '.png"',
+                'Cross-Origin-Resource-Policy': 'same-origin',
+              },
+            });
+          }
           if (
             request.method === 'GET' &&
             /^\/api\/v1\/family\/(records|reviews|suggestion|shares)$/.test(pathname)

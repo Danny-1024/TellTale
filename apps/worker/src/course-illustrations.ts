@@ -121,8 +121,8 @@ export class CourseImages {
 
   read(lesson: StoryLesson, id: string) {
     return this.sql
-      .exec<{ bytes: ArrayBuffer; mime: string }>(
-        "SELECT bytes,mime FROM course_image WHERE id=? AND lesson_id=? AND revision=? AND safety_status='pass'",
+      .exec<{ bytes: ArrayBuffer; mime: string; sha256: string }>(
+        "SELECT bytes,mime,sha256 FROM course_image WHERE id=? AND lesson_id=? AND revision=? AND safety_status='pass'",
         id,
         lesson.id,
         lesson.revision,

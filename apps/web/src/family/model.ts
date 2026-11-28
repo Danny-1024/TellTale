@@ -218,13 +218,13 @@ export function familyModel(api: FamilyClient = new FamilyApi()) {
   }
   async function createDataTask(
     input: DataTaskCreateInput,
-  ): Promise<{ task: DataTask; export?: FamilyExport } | null> {
+  ): Promise<{ task: DataTask; export?: FamilyExport; downloadToken?: string } | null> {
     if (!api.createDataTask) return null;
     return api.createDataTask(input);
   }
-  async function downloadExport(exportId: string) {
+  async function downloadExport(exportId: string, downloadToken: string) {
     if (!api.downloadExport) return null;
-    return api.downloadExport(exportId);
+    return api.downloadExport(exportId, downloadToken);
   }
   return {
     family,

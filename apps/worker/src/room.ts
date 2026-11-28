@@ -6,7 +6,7 @@ import { SpeechProviderError } from './speech';
 import { unwrap } from './account-http';
 import { DurableObject } from 'cloudflare:workers';
 import { z } from 'zod';
-import { hasContactInformation, inspectStoryInput } from '@telltale/contracts';
+import { COURSE_MEDIA_PATH, hasContactInformation, inspectStoryInput } from '@telltale/contracts';
 import type {
   CourseSnapshot,
   CourseAttempt,
@@ -346,11 +346,20 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
       state.summary,
       state.events,
     );
+    // 只归档绘本需要的获准句图。校验课程版本后跨对象传递二进制，不传外链或原始录音。
+    const media = approved.lesson.sentences.flatMap(({ imageUrl }) => {
+      if (!imageUrl?.startsWith(COURSE_MEDIA_PATH)) return [];
+      const value = this.images.read(approved.lesson, imageUrl.slice(COURSE_MEDIA_PATH.length));
+      requireCondition(value, 409, 'ARTWORK_MEDIA_MISSING', '当前审核版本缺少图片，请再次保存。');
+      return [{ path: imageUrl, bytes: value.bytes, sha256: value.sha256 }];
+    });
     unwrap(
       await this.env.FAMILIES.getByName(familyId).recordLearning(
         { familyId, adultId, mode: 'adult' },
         record,
         approved,
+        media,
+        state.family.sessionHash,
       ),
     );
   }
@@ -1614,7 +1623,7 @@ export class TrafficQuota extends DurableObject<Env> {
   releaseClass(id: string) {
     this.ctx.storage.sql.exec('DELETE FROM live_classes WHERE id=?', id);
   }
-  acquireImageSlot(id: string, expires: number): boolean {
+  acquireImageSlot(id: string, expires: number, limit: 1 | 2 = 2): boolean {
     const now = Date.now();
     if (expires <= now) return false;
     const sql = this.ctx.storage.sql;
@@ -1623,7 +1632,10 @@ export class TrafficQuota extends DurableObject<Env> {
         'CREATE TABLE IF NOT EXISTS image_slots (id TEXT PRIMARY KEY, expires INTEGER NOT NULL)',
       );
       sql.exec('DELETE FROM image_slots WHERE expires<=?', now);
-      if (sql.exec<{ total: number }>('SELECT COUNT(*) AS total FROM image_slots').one().total >= 2)
+      if (
+        sql.exec<{ total: number }>('SELECT COUNT(*) AS total FROM image_slots').one().total >=
+        limit
+      )
         return false;
       sql.exec('INSERT INTO image_slots VALUES (?,?)', id, expires);
       return true;
