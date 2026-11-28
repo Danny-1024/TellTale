@@ -16,7 +16,7 @@
     "deploy": "wrangler deploy",
     "test:worker": "pnpm build:worker && node --test test/worker.test.mjs test/course.test.mjs test/story-input.test.mjs test/security.test.mjs test/illustrations.test.mjs test/family.test.mjs test/family-http.test.mjs test/family-full-http.test.mjs test/family-accounts.test.mjs",
     "test:speech": "pnpm --filter @telltale/contracts exec tsx --test ../../test/speech.test.ts ../../test/speech-http.test.ts",
-    "test:family-unit": "pnpm --filter @telltale/contracts exec tsx --test ../../test/family-session.test.ts",
+    "test:family-unit": "pnpm --filter @telltale/contracts exec tsx --test ../../test/family-session.test.ts ../../test/delayed-learning.test.ts",
     "test:entry": "pnpm --filter @telltale/contracts build && pnpm --filter @telltale/api test:entry && pnpm --filter @telltale/web test:entry",
     "verify:entry": "node scripts/check-entry.mjs",
     "typecheck": "pnpm check:dependencies && pnpm --filter @telltale/contracts build && pnpm -r typecheck",

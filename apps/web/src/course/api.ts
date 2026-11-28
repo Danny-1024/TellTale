@@ -25,7 +25,7 @@ let csrf = '';
 let runtime = '';
 const operations = new Map<string, string>();
 
-async function request<T>(path: string, body?: unknown): Promise<T> {
+async function request<T>(path: string, body?: unknown, adultCode = ''): Promise<T> {
   const response = await fetch(`/api/v1/${path}`, {
     method: body === undefined ? 'GET' : 'POST',
     credentials: 'same-origin',
@@ -35,6 +35,7 @@ async function request<T>(path: string, body?: unknown): Promise<T> {
       'X-Telltale-Request': '1',
       'X-CSRF-Token': csrf,
       'X-Runtime-Token': runtime,
+      ...(adultCode ? { 'X-Adult-Code': adultCode } : {}),
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     signal: AbortSignal.timeout(15_000),
@@ -69,8 +70,8 @@ export async function getCourseImage(path: string) {
 }
 export const getReport = () => request<PracticeReport>('course/report');
 export const heartbeat = () => request<{ expiresAt: number }>('course/heartbeat', {});
-export async function unlock(): Promise<CourseResult> {
-  const result = await request<CourseResult>('course/unlock', {});
+export async function unlock(code = ''): Promise<CourseResult> {
+  const result = await request<CourseResult>('course/unlock', {}, code);
   runtime = '';
   return result;
 }

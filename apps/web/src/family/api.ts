@@ -55,6 +55,15 @@ export class FamilyApi implements FamilyClient {
     this.#csrf = result.csrf;
     return result.code ?? '';
   }
+  async startCourse(childId: string, reviewKeys: string[]) {
+    // 由服务端绑定儿童，标签跳转不在地址栏留下儿童标识或令牌。
+    return this.#requestPath('/api/v1/session', {
+      kind: 'family',
+      childId,
+      reviewKeys,
+      settings: { showChinese: true, volume: 0.8, reduceMotion: true },
+    });
+  }
   async logout() {
     await this.#requestPath('/api/v1/family/session', undefined, 'DELETE');
     this.clear();

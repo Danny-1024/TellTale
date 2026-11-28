@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
+import { wordResultLabels } from '@telltale/contracts';
+import { useRouter } from 'vue-router';
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import type {
   ConsentKind,
   FamilyShare,
@@ -21,6 +23,29 @@ const proof = ref<InstanceType<typeof AdultProof>>();
 const api = new FamilyApi();
 api.confirmCode = async (purpose) => (await proof.value?.ask(purpose)) ?? '';
 const model = familyModel(api);
+const router = useRouter();
+const reviewKeys = ref<string[]>([]);
+const availableWords = computed(() => [
+  ...new Map(
+    records.value.flatMap((record) =>
+      record.wordEvidence.map((item) => [item.wordKey, item] as const),
+    ),
+  ).values(),
+]);
+async function startCourse() {
+  if (!selectedId.value || dirty.value || dataBusy.value) return;
+  dataBusy.value = true;
+  const token = recordsGeneration;
+  try {
+    await api.startCourse(selectedId.value, reviewKeys.value);
+    if (token === recordsGeneration) await router.push('/course?mode=family');
+  } catch (cause) {
+    if (token === recordsGeneration)
+      recordsError.value = cause instanceof Error ? cause.message : '课程暂时无法开始。';
+  } finally {
+    dataBusy.value = false;
+  }
+}
 const enteredCode = ref(''),
   issuedCode = ref(''),
   invitation = ref(''),
@@ -72,6 +97,7 @@ async function accountAction(
 function closeRecords() {
   if (viewTimer) clearTimeout(viewTimer);
   api.closeRecords();
+  reviewKeys.value = [];
   recordsGeneration++;
   recordsOpen.value = recordsBusy.value = false;
   records.value = [];
@@ -312,12 +338,13 @@ function deleteFamily() {
 }
 async function updateSuggestion(action: 'adopt' | 'clear' | 'helpful' | 'not_helpful') {
   if (!suggestion.value) return;
+  const generation = recordsGeneration;
   const result = await model.actSuggestion({
     operationId: crypto.randomUUID(),
     suggestionId: suggestion.value.id,
     action,
   });
-  if (result) suggestion.value = result;
+  if (result && generation === recordsGeneration) suggestion.value = result;
 }
 const leave = () => clearAccount();
 onMounted(() => {
@@ -543,6 +570,20 @@ const startLabels = { new: '刚刚开始', words: '认识一些词语', sentence
       </section>
       <section v-if="selectedId" class="family-records" aria-labelledby="records-title">
         <h2 id="records-title">学习记录与复习</h2>
+        <p>
+          本课记录会保存在「{{
+            model.selected.value?.nickname
+          }}」的档案中。要复习旧词，请先验证并选择词语。
+        </p>
+        <button
+          class="button primary"
+          :disabled="dirty || busy || dataBusy || !!issuedCode"
+          @click="startCourse"
+        >
+          为当前儿童准备课程
+        </button>
+        <p v-if="dirty" class="small">请先保存档案更改。</p>
+        <p v-if="issuedCode" class="small">请先保存并隐藏个人登录码。</p>
         <button v-if="!recordsOpen" class="button outline" @click="openRecords">
           验证并查看记录
         </button>
@@ -551,6 +592,25 @@ const startLabels = { new: '刚刚开始', words: '认识一些词语', sentence
         <p v-if="recordsError" class="family-message" role="alert">{{ recordsError }}</p>
         <template v-if="recordsOpen && !recordsBusy">
           <p v-if="!records.length" class="small">还没有已保存的跨课记录。</p>
+          <fieldset v-if="availableWords.length" class="family-review-box">
+            <legend>下次自编故事的复习词（最多 3 个）</legend>
+            <label v-for="item in availableWords" :key="item.wordKey" class="check">
+              <input
+                v-model="reviewKeys"
+                type="checkbox"
+                :value="item.wordKey"
+                :disabled="reviewKeys.length >= 3 && !reviewKeys.includes(item.wordKey)"
+              />
+              {{ item.word }} · {{ item.wordKey.split('|').slice(1).join('|') }}
+            </label>
+            <button
+              class="button primary compact"
+              :disabled="busy || dirty || dataBusy || !reviewKeys.length"
+              @click="startCourse"
+            >
+              带着所选词准备新课
+            </button>
+          </fieldset>
           <article v-for="record in records" :key="record.id" class="family-record">
             <strong>{{ record.status === 'completed' ? '已完成课程' : '提前结束课程' }}</strong>
             <span class="small">{{ new Date(record.finishedAt).toLocaleString('zh-CN') }}</span>
@@ -558,6 +618,16 @@ const startLabels = { new: '刚刚开始', words: '认识一些词语', sentence
               >作答 {{ record.attempts.length }} 次，词语证据
               {{ record.wordEvidence.length }} 项</span
             >
+            <details v-if="record.wordEvidence.length">
+              <summary>查看逐词表现与支持条件</summary>
+              <ul>
+                <li v-for="word in record.wordEvidence" :key="word.wordKey">
+                  <b lang="en">{{ word.word }}</b> · {{ wordResultLabels[word.status] }} · 独立正确
+                  {{ word.independentCount }} 次，使用支持或重做后正确 {{ word.supportedCount }} 次
+                  <span v-if="word.previousEvidenceId"> · 延迟复习中独立完成</span>
+                </li>
+              </ul>
+            </details>
           </article>
           <div v-if="reviews.length" class="family-review-box">
             <h3>到期复习</h3>
@@ -571,7 +641,14 @@ const startLabels = { new: '刚刚开始', words: '认识一些词语', sentence
             <h3>{{ suggestion.title }}</h3>
             <p>{{ suggestion.reason }}</p>
             <div class="action-row">
-              <button class="button primary compact" @click="updateSuggestion('adopt')">
+              <button
+                v-if="suggestion.adoptedAt"
+                class="button outline compact"
+                @click="updateSuggestion('clear')"
+              >
+                已采用，取消采用
+              </button>
+              <button v-else class="button primary compact" @click="updateSuggestion('adopt')">
                 采用到下一课
               </button>
               <button class="button outline compact" @click="updateSuggestion('helpful')">

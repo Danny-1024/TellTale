@@ -715,30 +715,37 @@ var require_validators = __commonJS({
           } else {
             const _errs1 = errors;
             for (const key0 in data) {
-              if (!(key0 === "wordKey" || key0 === "word" || key0 === "status" || key0 === "firstSeenAt" || key0 === "lastSeenAt" || key0 === "independentCount" || key0 === "supportedCount")) {
+              if (!(key0 === "previousEvidenceId" || key0 === "wordKey" || key0 === "word" || key0 === "status" || key0 === "firstSeenAt" || key0 === "lastSeenAt" || key0 === "independentCount" || key0 === "supportedCount")) {
                 validate11.errors = [{ instancePath, schemaPath: "#/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" }];
                 return false;
                 break;
               }
             }
             if (_errs1 === errors) {
-              if (data.wordKey !== void 0) {
-                let data0 = data.wordKey;
+              if (data.previousEvidenceId !== void 0) {
+                let data0 = data.previousEvidenceId;
                 const _errs2 = errors;
                 if (errors === _errs2) {
-                  if (typeof data0 === "string") {
-                    if (func2(data0) > 120) {
-                      validate11.errors = [{ instancePath: instancePath + "/wordKey", schemaPath: "#/properties/wordKey/maxLength", keyword: "maxLength", params: { limit: 120 }, message: "must NOT have more than 120 characters" }];
-                      return false;
-                    } else {
-                      if (func2(data0) < 1) {
-                        validate11.errors = [{ instancePath: instancePath + "/wordKey", schemaPath: "#/properties/wordKey/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" }];
+                  if (errors === _errs2) {
+                    if (typeof data0 === "string") {
+                      if (func2(data0) > 36) {
+                        validate11.errors = [{ instancePath: instancePath + "/previousEvidenceId", schemaPath: "#/properties/previousEvidenceId/maxLength", keyword: "maxLength", params: { limit: 36 }, message: "must NOT have more than 36 characters" }];
                         return false;
+                      } else {
+                        if (func2(data0) < 36) {
+                          validate11.errors = [{ instancePath: instancePath + "/previousEvidenceId", schemaPath: "#/properties/previousEvidenceId/minLength", keyword: "minLength", params: { limit: 36 }, message: "must NOT have fewer than 36 characters" }];
+                          return false;
+                        } else {
+                          if (!formats0.test(data0)) {
+                            validate11.errors = [{ instancePath: instancePath + "/previousEvidenceId", schemaPath: "#/properties/previousEvidenceId/format", keyword: "format", params: { format: "uuid" }, message: 'must match format "uuid"' }];
+                            return false;
+                          }
+                        }
                       }
+                    } else {
+                      validate11.errors = [{ instancePath: instancePath + "/previousEvidenceId", schemaPath: "#/properties/previousEvidenceId/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                      return false;
                     }
-                  } else {
-                    validate11.errors = [{ instancePath: instancePath + "/wordKey", schemaPath: "#/properties/wordKey/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
-                    return false;
                   }
                 }
                 var valid0 = _errs2 === errors;
@@ -746,22 +753,22 @@ var require_validators = __commonJS({
                 var valid0 = true;
               }
               if (valid0) {
-                if (data.word !== void 0) {
-                  let data1 = data.word;
+                if (data.wordKey !== void 0) {
+                  let data1 = data.wordKey;
                   const _errs4 = errors;
                   if (errors === _errs4) {
                     if (typeof data1 === "string") {
-                      if (func2(data1) > 80) {
-                        validate11.errors = [{ instancePath: instancePath + "/word", schemaPath: "#/properties/word/maxLength", keyword: "maxLength", params: { limit: 80 }, message: "must NOT have more than 80 characters" }];
+                      if (func2(data1) > 400) {
+                        validate11.errors = [{ instancePath: instancePath + "/wordKey", schemaPath: "#/properties/wordKey/maxLength", keyword: "maxLength", params: { limit: 400 }, message: "must NOT have more than 400 characters" }];
                         return false;
                       } else {
                         if (func2(data1) < 1) {
-                          validate11.errors = [{ instancePath: instancePath + "/word", schemaPath: "#/properties/word/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" }];
+                          validate11.errors = [{ instancePath: instancePath + "/wordKey", schemaPath: "#/properties/wordKey/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" }];
                           return false;
                         }
                       }
                     } else {
-                      validate11.errors = [{ instancePath: instancePath + "/word", schemaPath: "#/properties/word/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                      validate11.errors = [{ instancePath: instancePath + "/wordKey", schemaPath: "#/properties/wordKey/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
                       return false;
                     }
                   }
@@ -770,165 +777,23 @@ var require_validators = __commonJS({
                   var valid0 = true;
                 }
                 if (valid0) {
-                  if (data.status !== void 0) {
-                    let data2 = data.status;
+                  if (data.word !== void 0) {
+                    let data2 = data.word;
                     const _errs6 = errors;
-                    const _errs7 = errors;
-                    let valid1 = false;
-                    const _errs8 = errors;
-                    if (typeof data2 !== "string") {
-                      const err0 = { instancePath: instancePath + "/status", schemaPath: "#/properties/status/anyOf/0/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                      if (vErrors === null) {
-                        vErrors = [err0];
-                      } else {
-                        vErrors.push(err0);
-                      }
-                      errors++;
-                    }
-                    if ("unpracticed" !== data2) {
-                      const err1 = { instancePath: instancePath + "/status", schemaPath: "#/properties/status/anyOf/0/const", keyword: "const", params: { allowedValue: "unpracticed" }, message: "must be equal to constant" };
-                      if (vErrors === null) {
-                        vErrors = [err1];
-                      } else {
-                        vErrors.push(err1);
-                      }
-                      errors++;
-                    }
-                    var _valid0 = _errs8 === errors;
-                    valid1 = valid1 || _valid0;
-                    if (!valid1) {
-                      const _errs10 = errors;
-                      if (typeof data2 !== "string") {
-                        const err2 = { instancePath: instancePath + "/status", schemaPath: "#/properties/status/anyOf/1/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                        if (vErrors === null) {
-                          vErrors = [err2];
+                    if (errors === _errs6) {
+                      if (typeof data2 === "string") {
+                        if (func2(data2) > 80) {
+                          validate11.errors = [{ instancePath: instancePath + "/word", schemaPath: "#/properties/word/maxLength", keyword: "maxLength", params: { limit: 80 }, message: "must NOT have more than 80 characters" }];
+                          return false;
                         } else {
-                          vErrors.push(err2);
-                        }
-                        errors++;
-                      }
-                      if ("needs_retry" !== data2) {
-                        const err3 = { instancePath: instancePath + "/status", schemaPath: "#/properties/status/anyOf/1/const", keyword: "const", params: { allowedValue: "needs_retry" }, message: "must be equal to constant" };
-                        if (vErrors === null) {
-                          vErrors = [err3];
-                        } else {
-                          vErrors.push(err3);
-                        }
-                        errors++;
-                      }
-                      var _valid0 = _errs10 === errors;
-                      valid1 = valid1 || _valid0;
-                      if (!valid1) {
-                        const _errs12 = errors;
-                        if (typeof data2 !== "string") {
-                          const err4 = { instancePath: instancePath + "/status", schemaPath: "#/properties/status/anyOf/2/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                          if (vErrors === null) {
-                            vErrors = [err4];
-                          } else {
-                            vErrors.push(err4);
-                          }
-                          errors++;
-                        }
-                        if ("skipped" !== data2) {
-                          const err5 = { instancePath: instancePath + "/status", schemaPath: "#/properties/status/anyOf/2/const", keyword: "const", params: { allowedValue: "skipped" }, message: "must be equal to constant" };
-                          if (vErrors === null) {
-                            vErrors = [err5];
-                          } else {
-                            vErrors.push(err5);
-                          }
-                          errors++;
-                        }
-                        var _valid0 = _errs12 === errors;
-                        valid1 = valid1 || _valid0;
-                        if (!valid1) {
-                          const _errs14 = errors;
-                          if (typeof data2 !== "string") {
-                            const err6 = { instancePath: instancePath + "/status", schemaPath: "#/properties/status/anyOf/3/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                            if (vErrors === null) {
-                              vErrors = [err6];
-                            } else {
-                              vErrors.push(err6);
-                            }
-                            errors++;
-                          }
-                          if ("independent" !== data2) {
-                            const err7 = { instancePath: instancePath + "/status", schemaPath: "#/properties/status/anyOf/3/const", keyword: "const", params: { allowedValue: "independent" }, message: "must be equal to constant" };
-                            if (vErrors === null) {
-                              vErrors = [err7];
-                            } else {
-                              vErrors.push(err7);
-                            }
-                            errors++;
-                          }
-                          var _valid0 = _errs14 === errors;
-                          valid1 = valid1 || _valid0;
-                          if (!valid1) {
-                            const _errs16 = errors;
-                            if (typeof data2 !== "string") {
-                              const err8 = { instancePath: instancePath + "/status", schemaPath: "#/properties/status/anyOf/4/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                              if (vErrors === null) {
-                                vErrors = [err8];
-                              } else {
-                                vErrors.push(err8);
-                              }
-                              errors++;
-                            }
-                            if ("supported" !== data2) {
-                              const err9 = { instancePath: instancePath + "/status", schemaPath: "#/properties/status/anyOf/4/const", keyword: "const", params: { allowedValue: "supported" }, message: "must be equal to constant" };
-                              if (vErrors === null) {
-                                vErrors = [err9];
-                              } else {
-                                vErrors.push(err9);
-                              }
-                              errors++;
-                            }
-                            var _valid0 = _errs16 === errors;
-                            valid1 = valid1 || _valid0;
-                            if (!valid1) {
-                              const _errs18 = errors;
-                              if (typeof data2 !== "string") {
-                                const err10 = { instancePath: instancePath + "/status", schemaPath: "#/properties/status/anyOf/5/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                                if (vErrors === null) {
-                                  vErrors = [err10];
-                                } else {
-                                  vErrors.push(err10);
-                                }
-                                errors++;
-                              }
-                              if ("retry" !== data2) {
-                                const err11 = { instancePath: instancePath + "/status", schemaPath: "#/properties/status/anyOf/5/const", keyword: "const", params: { allowedValue: "retry" }, message: "must be equal to constant" };
-                                if (vErrors === null) {
-                                  vErrors = [err11];
-                                } else {
-                                  vErrors.push(err11);
-                                }
-                                errors++;
-                              }
-                              var _valid0 = _errs18 === errors;
-                              valid1 = valid1 || _valid0;
-                            }
+                          if (func2(data2) < 1) {
+                            validate11.errors = [{ instancePath: instancePath + "/word", schemaPath: "#/properties/word/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" }];
+                            return false;
                           }
                         }
-                      }
-                    }
-                    if (!valid1) {
-                      const err12 = { instancePath: instancePath + "/status", schemaPath: "#/properties/status/anyOf", keyword: "anyOf", params: {}, message: "must match a schema in anyOf" };
-                      if (vErrors === null) {
-                        vErrors = [err12];
                       } else {
-                        vErrors.push(err12);
-                      }
-                      errors++;
-                      validate11.errors = vErrors;
-                      return false;
-                    } else {
-                      errors = _errs7;
-                      if (vErrors !== null) {
-                        if (_errs7) {
-                          vErrors.length = _errs7;
-                        } else {
-                          vErrors = null;
-                        }
+                        validate11.errors = [{ instancePath: instancePath + "/word", schemaPath: "#/properties/word/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                        return false;
                       }
                     }
                     var valid0 = _errs6 === errors;
@@ -936,59 +801,194 @@ var require_validators = __commonJS({
                     var valid0 = true;
                   }
                   if (valid0) {
-                    if (data.firstSeenAt !== void 0) {
-                      let data3 = data.firstSeenAt;
-                      const _errs20 = errors;
-                      if (errors === _errs20) {
-                        if (errors === _errs20) {
-                          if (typeof data3 === "string") {
-                            if (func2(data3) > 30) {
-                              validate11.errors = [{ instancePath: instancePath + "/firstSeenAt", schemaPath: "#/properties/firstSeenAt/maxLength", keyword: "maxLength", params: { limit: 30 }, message: "must NOT have more than 30 characters" }];
-                              return false;
+                    if (data.status !== void 0) {
+                      let data3 = data.status;
+                      const _errs8 = errors;
+                      const _errs9 = errors;
+                      let valid1 = false;
+                      const _errs10 = errors;
+                      if (typeof data3 !== "string") {
+                        const err0 = { instancePath: instancePath + "/status", schemaPath: "#/properties/status/anyOf/0/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                        if (vErrors === null) {
+                          vErrors = [err0];
+                        } else {
+                          vErrors.push(err0);
+                        }
+                        errors++;
+                      }
+                      if ("unpracticed" !== data3) {
+                        const err1 = { instancePath: instancePath + "/status", schemaPath: "#/properties/status/anyOf/0/const", keyword: "const", params: { allowedValue: "unpracticed" }, message: "must be equal to constant" };
+                        if (vErrors === null) {
+                          vErrors = [err1];
+                        } else {
+                          vErrors.push(err1);
+                        }
+                        errors++;
+                      }
+                      var _valid0 = _errs10 === errors;
+                      valid1 = valid1 || _valid0;
+                      if (!valid1) {
+                        const _errs12 = errors;
+                        if (typeof data3 !== "string") {
+                          const err2 = { instancePath: instancePath + "/status", schemaPath: "#/properties/status/anyOf/1/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                          if (vErrors === null) {
+                            vErrors = [err2];
+                          } else {
+                            vErrors.push(err2);
+                          }
+                          errors++;
+                        }
+                        if ("needs_retry" !== data3) {
+                          const err3 = { instancePath: instancePath + "/status", schemaPath: "#/properties/status/anyOf/1/const", keyword: "const", params: { allowedValue: "needs_retry" }, message: "must be equal to constant" };
+                          if (vErrors === null) {
+                            vErrors = [err3];
+                          } else {
+                            vErrors.push(err3);
+                          }
+                          errors++;
+                        }
+                        var _valid0 = _errs12 === errors;
+                        valid1 = valid1 || _valid0;
+                        if (!valid1) {
+                          const _errs14 = errors;
+                          if (typeof data3 !== "string") {
+                            const err4 = { instancePath: instancePath + "/status", schemaPath: "#/properties/status/anyOf/2/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                            if (vErrors === null) {
+                              vErrors = [err4];
                             } else {
-                              if (!pattern0.test(data3)) {
-                                validate11.errors = [{ instancePath: instancePath + "/firstSeenAt", schemaPath: "#/properties/firstSeenAt/pattern", keyword: "pattern", params: { pattern: "Z$" }, message: 'must match pattern "Z$"' }];
-                                return false;
+                              vErrors.push(err4);
+                            }
+                            errors++;
+                          }
+                          if ("skipped" !== data3) {
+                            const err5 = { instancePath: instancePath + "/status", schemaPath: "#/properties/status/anyOf/2/const", keyword: "const", params: { allowedValue: "skipped" }, message: "must be equal to constant" };
+                            if (vErrors === null) {
+                              vErrors = [err5];
+                            } else {
+                              vErrors.push(err5);
+                            }
+                            errors++;
+                          }
+                          var _valid0 = _errs14 === errors;
+                          valid1 = valid1 || _valid0;
+                          if (!valid1) {
+                            const _errs16 = errors;
+                            if (typeof data3 !== "string") {
+                              const err6 = { instancePath: instancePath + "/status", schemaPath: "#/properties/status/anyOf/3/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                              if (vErrors === null) {
+                                vErrors = [err6];
                               } else {
-                                if (!formats4.validate(data3)) {
-                                  validate11.errors = [{ instancePath: instancePath + "/firstSeenAt", schemaPath: "#/properties/firstSeenAt/format", keyword: "format", params: { format: "date-time" }, message: 'must match format "date-time"' }];
-                                  return false;
+                                vErrors.push(err6);
+                              }
+                              errors++;
+                            }
+                            if ("independent" !== data3) {
+                              const err7 = { instancePath: instancePath + "/status", schemaPath: "#/properties/status/anyOf/3/const", keyword: "const", params: { allowedValue: "independent" }, message: "must be equal to constant" };
+                              if (vErrors === null) {
+                                vErrors = [err7];
+                              } else {
+                                vErrors.push(err7);
+                              }
+                              errors++;
+                            }
+                            var _valid0 = _errs16 === errors;
+                            valid1 = valid1 || _valid0;
+                            if (!valid1) {
+                              const _errs18 = errors;
+                              if (typeof data3 !== "string") {
+                                const err8 = { instancePath: instancePath + "/status", schemaPath: "#/properties/status/anyOf/4/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                if (vErrors === null) {
+                                  vErrors = [err8];
+                                } else {
+                                  vErrors.push(err8);
                                 }
+                                errors++;
+                              }
+                              if ("supported" !== data3) {
+                                const err9 = { instancePath: instancePath + "/status", schemaPath: "#/properties/status/anyOf/4/const", keyword: "const", params: { allowedValue: "supported" }, message: "must be equal to constant" };
+                                if (vErrors === null) {
+                                  vErrors = [err9];
+                                } else {
+                                  vErrors.push(err9);
+                                }
+                                errors++;
+                              }
+                              var _valid0 = _errs18 === errors;
+                              valid1 = valid1 || _valid0;
+                              if (!valid1) {
+                                const _errs20 = errors;
+                                if (typeof data3 !== "string") {
+                                  const err10 = { instancePath: instancePath + "/status", schemaPath: "#/properties/status/anyOf/5/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                  if (vErrors === null) {
+                                    vErrors = [err10];
+                                  } else {
+                                    vErrors.push(err10);
+                                  }
+                                  errors++;
+                                }
+                                if ("retry" !== data3) {
+                                  const err11 = { instancePath: instancePath + "/status", schemaPath: "#/properties/status/anyOf/5/const", keyword: "const", params: { allowedValue: "retry" }, message: "must be equal to constant" };
+                                  if (vErrors === null) {
+                                    vErrors = [err11];
+                                  } else {
+                                    vErrors.push(err11);
+                                  }
+                                  errors++;
+                                }
+                                var _valid0 = _errs20 === errors;
+                                valid1 = valid1 || _valid0;
                               }
                             }
-                          } else {
-                            validate11.errors = [{ instancePath: instancePath + "/firstSeenAt", schemaPath: "#/properties/firstSeenAt/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
-                            return false;
                           }
                         }
                       }
-                      var valid0 = _errs20 === errors;
+                      if (!valid1) {
+                        const err12 = { instancePath: instancePath + "/status", schemaPath: "#/properties/status/anyOf", keyword: "anyOf", params: {}, message: "must match a schema in anyOf" };
+                        if (vErrors === null) {
+                          vErrors = [err12];
+                        } else {
+                          vErrors.push(err12);
+                        }
+                        errors++;
+                        validate11.errors = vErrors;
+                        return false;
+                      } else {
+                        errors = _errs9;
+                        if (vErrors !== null) {
+                          if (_errs9) {
+                            vErrors.length = _errs9;
+                          } else {
+                            vErrors = null;
+                          }
+                        }
+                      }
+                      var valid0 = _errs8 === errors;
                     } else {
                       var valid0 = true;
                     }
                     if (valid0) {
-                      if (data.lastSeenAt !== void 0) {
-                        let data4 = data.lastSeenAt;
+                      if (data.firstSeenAt !== void 0) {
+                        let data4 = data.firstSeenAt;
                         const _errs22 = errors;
                         if (errors === _errs22) {
                           if (errors === _errs22) {
                             if (typeof data4 === "string") {
                               if (func2(data4) > 30) {
-                                validate11.errors = [{ instancePath: instancePath + "/lastSeenAt", schemaPath: "#/properties/lastSeenAt/maxLength", keyword: "maxLength", params: { limit: 30 }, message: "must NOT have more than 30 characters" }];
+                                validate11.errors = [{ instancePath: instancePath + "/firstSeenAt", schemaPath: "#/properties/firstSeenAt/maxLength", keyword: "maxLength", params: { limit: 30 }, message: "must NOT have more than 30 characters" }];
                                 return false;
                               } else {
                                 if (!pattern0.test(data4)) {
-                                  validate11.errors = [{ instancePath: instancePath + "/lastSeenAt", schemaPath: "#/properties/lastSeenAt/pattern", keyword: "pattern", params: { pattern: "Z$" }, message: 'must match pattern "Z$"' }];
+                                  validate11.errors = [{ instancePath: instancePath + "/firstSeenAt", schemaPath: "#/properties/firstSeenAt/pattern", keyword: "pattern", params: { pattern: "Z$" }, message: 'must match pattern "Z$"' }];
                                   return false;
                                 } else {
                                   if (!formats4.validate(data4)) {
-                                    validate11.errors = [{ instancePath: instancePath + "/lastSeenAt", schemaPath: "#/properties/lastSeenAt/format", keyword: "format", params: { format: "date-time" }, message: 'must match format "date-time"' }];
+                                    validate11.errors = [{ instancePath: instancePath + "/firstSeenAt", schemaPath: "#/properties/firstSeenAt/format", keyword: "format", params: { format: "date-time" }, message: 'must match format "date-time"' }];
                                     return false;
                                   }
                                 }
                               }
                             } else {
-                              validate11.errors = [{ instancePath: instancePath + "/lastSeenAt", schemaPath: "#/properties/lastSeenAt/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                              validate11.errors = [{ instancePath: instancePath + "/firstSeenAt", schemaPath: "#/properties/firstSeenAt/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
                               return false;
                             }
                           }
@@ -998,17 +998,28 @@ var require_validators = __commonJS({
                         var valid0 = true;
                       }
                       if (valid0) {
-                        if (data.independentCount !== void 0) {
-                          let data5 = data.independentCount;
+                        if (data.lastSeenAt !== void 0) {
+                          let data5 = data.lastSeenAt;
                           const _errs24 = errors;
-                          if (!(typeof data5 == "number" && (!(data5 % 1) && !isNaN(data5)) && isFinite(data5))) {
-                            validate11.errors = [{ instancePath: instancePath + "/independentCount", schemaPath: "#/properties/independentCount/type", keyword: "type", params: { type: "integer" }, message: "must be integer" }];
-                            return false;
-                          }
                           if (errors === _errs24) {
-                            if (typeof data5 == "number" && isFinite(data5)) {
-                              if (data5 < 0 || isNaN(data5)) {
-                                validate11.errors = [{ instancePath: instancePath + "/independentCount", schemaPath: "#/properties/independentCount/minimum", keyword: "minimum", params: { comparison: ">=", limit: 0 }, message: "must be >= 0" }];
+                            if (errors === _errs24) {
+                              if (typeof data5 === "string") {
+                                if (func2(data5) > 30) {
+                                  validate11.errors = [{ instancePath: instancePath + "/lastSeenAt", schemaPath: "#/properties/lastSeenAt/maxLength", keyword: "maxLength", params: { limit: 30 }, message: "must NOT have more than 30 characters" }];
+                                  return false;
+                                } else {
+                                  if (!pattern0.test(data5)) {
+                                    validate11.errors = [{ instancePath: instancePath + "/lastSeenAt", schemaPath: "#/properties/lastSeenAt/pattern", keyword: "pattern", params: { pattern: "Z$" }, message: 'must match pattern "Z$"' }];
+                                    return false;
+                                  } else {
+                                    if (!formats4.validate(data5)) {
+                                      validate11.errors = [{ instancePath: instancePath + "/lastSeenAt", schemaPath: "#/properties/lastSeenAt/format", keyword: "format", params: { format: "date-time" }, message: 'must match format "date-time"' }];
+                                      return false;
+                                    }
+                                  }
+                                }
+                              } else {
+                                validate11.errors = [{ instancePath: instancePath + "/lastSeenAt", schemaPath: "#/properties/lastSeenAt/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
                                 return false;
                               }
                             }
@@ -1018,17 +1029,17 @@ var require_validators = __commonJS({
                           var valid0 = true;
                         }
                         if (valid0) {
-                          if (data.supportedCount !== void 0) {
-                            let data6 = data.supportedCount;
+                          if (data.independentCount !== void 0) {
+                            let data6 = data.independentCount;
                             const _errs26 = errors;
                             if (!(typeof data6 == "number" && (!(data6 % 1) && !isNaN(data6)) && isFinite(data6))) {
-                              validate11.errors = [{ instancePath: instancePath + "/supportedCount", schemaPath: "#/properties/supportedCount/type", keyword: "type", params: { type: "integer" }, message: "must be integer" }];
+                              validate11.errors = [{ instancePath: instancePath + "/independentCount", schemaPath: "#/properties/independentCount/type", keyword: "type", params: { type: "integer" }, message: "must be integer" }];
                               return false;
                             }
                             if (errors === _errs26) {
                               if (typeof data6 == "number" && isFinite(data6)) {
                                 if (data6 < 0 || isNaN(data6)) {
-                                  validate11.errors = [{ instancePath: instancePath + "/supportedCount", schemaPath: "#/properties/supportedCount/minimum", keyword: "minimum", params: { comparison: ">=", limit: 0 }, message: "must be >= 0" }];
+                                  validate11.errors = [{ instancePath: instancePath + "/independentCount", schemaPath: "#/properties/independentCount/minimum", keyword: "minimum", params: { comparison: ">=", limit: 0 }, message: "must be >= 0" }];
                                   return false;
                                 }
                               }
@@ -1036,6 +1047,27 @@ var require_validators = __commonJS({
                             var valid0 = _errs26 === errors;
                           } else {
                             var valid0 = true;
+                          }
+                          if (valid0) {
+                            if (data.supportedCount !== void 0) {
+                              let data7 = data.supportedCount;
+                              const _errs28 = errors;
+                              if (!(typeof data7 == "number" && (!(data7 % 1) && !isNaN(data7)) && isFinite(data7))) {
+                                validate11.errors = [{ instancePath: instancePath + "/supportedCount", schemaPath: "#/properties/supportedCount/type", keyword: "type", params: { type: "integer" }, message: "must be integer" }];
+                                return false;
+                              }
+                              if (errors === _errs28) {
+                                if (typeof data7 == "number" && isFinite(data7)) {
+                                  if (data7 < 0 || isNaN(data7)) {
+                                    validate11.errors = [{ instancePath: instancePath + "/supportedCount", schemaPath: "#/properties/supportedCount/minimum", keyword: "minimum", params: { comparison: ">=", limit: 0 }, message: "must be >= 0" }];
+                                    return false;
+                                  }
+                                }
+                              }
+                              var valid0 = _errs28 === errors;
+                            } else {
+                              var valid0 = true;
+                            }
                           }
                         }
                       }
@@ -1054,8 +1086,8 @@ var require_validators = __commonJS({
       return errors === 0;
     }
     exports.LearningRecordInput = validate12;
-    var schema13 = { "type": "object", "required": ["operationId", "childId", "courseId", "contentVersionId", "status", "startedAt", "finishedAt", "attempts", "wordEvidence"], "properties": { "operationId": { "type": "string", "format": "uuid", "minLength": 36, "maxLength": 36 }, "childId": { "type": "string", "format": "uuid", "minLength": 36, "maxLength": 36 }, "courseId": { "type": "string", "format": "uuid", "minLength": 36, "maxLength": 36 }, "contentVersionId": { "type": "string", "format": "uuid", "minLength": 36, "maxLength": 36 }, "status": { "anyOf": [{ "type": "string", "const": "completed" }, { "type": "string", "const": "ended_early" }] }, "startedAt": { "type": "string", "format": "date-time", "pattern": "Z$", "maxLength": 30 }, "finishedAt": { "type": "string", "format": "date-time", "pattern": "Z$", "maxLength": 30 }, "attempts": { "type": "array", "items": { "type": "object", "required": ["exerciseId", "targetId", "result", "evidence", "createdAt", "support"], "properties": { "exerciseId": { "type": "string", "format": "uuid", "minLength": 36, "maxLength": 36 }, "targetId": { "type": "string", "format": "uuid", "minLength": 36, "maxLength": 36 }, "result": { "anyOf": [{ "type": "string", "const": "correct" }, { "type": "string", "const": "incorrect" }, { "type": "string", "const": "skipped" }] }, "evidence": { "anyOf": [{ "type": "string", "const": "independent" }, { "type": "string", "const": "supported" }, { "type": "string", "const": "retry" }, { "type": "string", "const": "skipped" }] }, "createdAt": { "type": "string", "format": "date-time", "pattern": "Z$", "maxLength": 30 }, "support": { "type": "array", "items": { "anyOf": [{ "type": "string", "const": "hint" }, { "type": "string", "const": "adultHelp" }, { "type": "string", "const": "replay" }] } } }, "additionalProperties": false }, "maxItems": 100 }, "wordEvidence": { "type": "array", "items": { "type": "object", "required": ["wordKey", "word", "status", "firstSeenAt", "lastSeenAt", "independentCount", "supportedCount"], "properties": { "wordKey": { "type": "string", "minLength": 1, "maxLength": 120 }, "word": { "type": "string", "minLength": 1, "maxLength": 80 }, "status": { "anyOf": [{ "type": "string", "const": "unpracticed" }, { "type": "string", "const": "needs_retry" }, { "type": "string", "const": "skipped" }, { "type": "string", "const": "independent" }, { "type": "string", "const": "supported" }, { "type": "string", "const": "retry" }] }, "firstSeenAt": { "type": "string", "format": "date-time", "pattern": "Z$", "maxLength": 30 }, "lastSeenAt": { "type": "string", "format": "date-time", "pattern": "Z$", "maxLength": 30 }, "independentCount": { "type": "integer", "minimum": 0 }, "supportedCount": { "type": "integer", "minimum": 0 } }, "additionalProperties": false }, "maxItems": 100 } }, "additionalProperties": false };
-    var func13 = Object.prototype.hasOwnProperty;
+    var schema13 = { "type": "object", "required": ["operationId", "childId", "courseId", "contentVersionId", "status", "startedAt", "finishedAt", "attempts", "wordEvidence"], "properties": { "operationId": { "type": "string", "format": "uuid", "minLength": 36, "maxLength": 36 }, "childId": { "type": "string", "format": "uuid", "minLength": 36, "maxLength": 36 }, "courseId": { "type": "string", "format": "uuid", "minLength": 36, "maxLength": 36 }, "contentVersionId": { "type": "string", "format": "uuid", "minLength": 36, "maxLength": 36 }, "status": { "anyOf": [{ "type": "string", "const": "completed" }, { "type": "string", "const": "ended_early" }] }, "startedAt": { "type": "string", "format": "date-time", "pattern": "Z$", "maxLength": 30 }, "finishedAt": { "type": "string", "format": "date-time", "pattern": "Z$", "maxLength": 30 }, "attempts": { "type": "array", "items": { "type": "object", "required": ["exerciseId", "targetId", "result", "evidence", "createdAt", "support"], "properties": { "exerciseId": { "type": "string", "format": "uuid", "minLength": 36, "maxLength": 36 }, "targetId": { "type": "string", "format": "uuid", "minLength": 36, "maxLength": 36 }, "result": { "anyOf": [{ "type": "string", "const": "correct" }, { "type": "string", "const": "incorrect" }, { "type": "string", "const": "skipped" }] }, "evidence": { "anyOf": [{ "type": "string", "const": "independent" }, { "type": "string", "const": "supported" }, { "type": "string", "const": "retry" }, { "type": "string", "const": "skipped" }] }, "createdAt": { "type": "string", "format": "date-time", "pattern": "Z$", "maxLength": 30 }, "support": { "type": "array", "items": { "anyOf": [{ "type": "string", "const": "hint" }, { "type": "string", "const": "adultHelp" }, { "type": "string", "const": "replay" }] } } }, "additionalProperties": false }, "maxItems": 500 }, "wordEvidence": { "type": "array", "items": { "type": "object", "required": ["wordKey", "word", "status", "firstSeenAt", "lastSeenAt", "independentCount", "supportedCount"], "properties": { "previousEvidenceId": { "type": "string", "format": "uuid", "minLength": 36, "maxLength": 36 }, "wordKey": { "type": "string", "minLength": 1, "maxLength": 400 }, "word": { "type": "string", "minLength": 1, "maxLength": 80 }, "status": { "anyOf": [{ "type": "string", "const": "unpracticed" }, { "type": "string", "const": "needs_retry" }, { "type": "string", "const": "skipped" }, { "type": "string", "const": "independent" }, { "type": "string", "const": "supported" }, { "type": "string", "const": "retry" }] }, "firstSeenAt": { "type": "string", "format": "date-time", "pattern": "Z$", "maxLength": 30 }, "lastSeenAt": { "type": "string", "format": "date-time", "pattern": "Z$", "maxLength": 30 }, "independentCount": { "type": "integer", "minimum": 0 }, "supportedCount": { "type": "integer", "minimum": 0 } }, "additionalProperties": false }, "maxItems": 100 } }, "additionalProperties": false };
+    var func15 = Object.prototype.hasOwnProperty;
     function validate12(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
       let vErrors = null;
       let errors = 0;
@@ -1068,7 +1100,7 @@ var require_validators = __commonJS({
           } else {
             const _errs1 = errors;
             for (const key0 in data) {
-              if (!func13.call(schema13.properties, key0)) {
+              if (!func15.call(schema13.properties, key0)) {
                 validate12.errors = [{ instancePath, schemaPath: "#/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" }];
                 return false;
                 break;
@@ -1340,8 +1372,8 @@ var require_validators = __commonJS({
                               const _errs20 = errors;
                               if (errors === _errs20) {
                                 if (Array.isArray(data7)) {
-                                  if (data7.length > 100) {
-                                    validate12.errors = [{ instancePath: instancePath + "/attempts", schemaPath: "#/properties/attempts/maxItems", keyword: "maxItems", params: { limit: 100 }, message: "must NOT have more than 100 items" }];
+                                  if (data7.length > 500) {
+                                    validate12.errors = [{ instancePath: instancePath + "/attempts", schemaPath: "#/properties/attempts/maxItems", keyword: "maxItems", params: { limit: 500 }, message: "must NOT have more than 500 items" }];
                                     return false;
                                   } else {
                                     var valid2 = true;
@@ -1839,30 +1871,37 @@ var require_validators = __commonJS({
                                             } else {
                                               const _errs63 = errors;
                                               for (const key2 in data17) {
-                                                if (!(key2 === "wordKey" || key2 === "word" || key2 === "status" || key2 === "firstSeenAt" || key2 === "lastSeenAt" || key2 === "independentCount" || key2 === "supportedCount")) {
+                                                if (!(key2 === "previousEvidenceId" || key2 === "wordKey" || key2 === "word" || key2 === "status" || key2 === "firstSeenAt" || key2 === "lastSeenAt" || key2 === "independentCount" || key2 === "supportedCount")) {
                                                   validate12.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2, schemaPath: "#/properties/wordEvidence/items/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key2 }, message: "must NOT have additional properties" }];
                                                   return false;
                                                   break;
                                                 }
                                               }
                                               if (_errs63 === errors) {
-                                                if (data17.wordKey !== void 0) {
-                                                  let data18 = data17.wordKey;
+                                                if (data17.previousEvidenceId !== void 0) {
+                                                  let data18 = data17.previousEvidenceId;
                                                   const _errs64 = errors;
                                                   if (errors === _errs64) {
-                                                    if (typeof data18 === "string") {
-                                                      if (func2(data18) > 120) {
-                                                        validate12.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/wordKey", schemaPath: "#/properties/wordEvidence/items/properties/wordKey/maxLength", keyword: "maxLength", params: { limit: 120 }, message: "must NOT have more than 120 characters" }];
-                                                        return false;
-                                                      } else {
-                                                        if (func2(data18) < 1) {
-                                                          validate12.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/wordKey", schemaPath: "#/properties/wordEvidence/items/properties/wordKey/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" }];
+                                                    if (errors === _errs64) {
+                                                      if (typeof data18 === "string") {
+                                                        if (func2(data18) > 36) {
+                                                          validate12.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/previousEvidenceId", schemaPath: "#/properties/wordEvidence/items/properties/previousEvidenceId/maxLength", keyword: "maxLength", params: { limit: 36 }, message: "must NOT have more than 36 characters" }];
                                                           return false;
+                                                        } else {
+                                                          if (func2(data18) < 36) {
+                                                            validate12.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/previousEvidenceId", schemaPath: "#/properties/wordEvidence/items/properties/previousEvidenceId/minLength", keyword: "minLength", params: { limit: 36 }, message: "must NOT have fewer than 36 characters" }];
+                                                            return false;
+                                                          } else {
+                                                            if (!formats0.test(data18)) {
+                                                              validate12.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/previousEvidenceId", schemaPath: "#/properties/wordEvidence/items/properties/previousEvidenceId/format", keyword: "format", params: { format: "uuid" }, message: 'must match format "uuid"' }];
+                                                              return false;
+                                                            }
+                                                          }
                                                         }
+                                                      } else {
+                                                        validate12.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/previousEvidenceId", schemaPath: "#/properties/wordEvidence/items/properties/previousEvidenceId/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                                                        return false;
                                                       }
-                                                    } else {
-                                                      validate12.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/wordKey", schemaPath: "#/properties/wordEvidence/items/properties/wordKey/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
-                                                      return false;
                                                     }
                                                   }
                                                   var valid9 = _errs64 === errors;
@@ -1870,22 +1909,22 @@ var require_validators = __commonJS({
                                                   var valid9 = true;
                                                 }
                                                 if (valid9) {
-                                                  if (data17.word !== void 0) {
-                                                    let data19 = data17.word;
+                                                  if (data17.wordKey !== void 0) {
+                                                    let data19 = data17.wordKey;
                                                     const _errs66 = errors;
                                                     if (errors === _errs66) {
                                                       if (typeof data19 === "string") {
-                                                        if (func2(data19) > 80) {
-                                                          validate12.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/word", schemaPath: "#/properties/wordEvidence/items/properties/word/maxLength", keyword: "maxLength", params: { limit: 80 }, message: "must NOT have more than 80 characters" }];
+                                                        if (func2(data19) > 400) {
+                                                          validate12.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/wordKey", schemaPath: "#/properties/wordEvidence/items/properties/wordKey/maxLength", keyword: "maxLength", params: { limit: 400 }, message: "must NOT have more than 400 characters" }];
                                                           return false;
                                                         } else {
                                                           if (func2(data19) < 1) {
-                                                            validate12.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/word", schemaPath: "#/properties/wordEvidence/items/properties/word/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" }];
+                                                            validate12.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/wordKey", schemaPath: "#/properties/wordEvidence/items/properties/wordKey/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" }];
                                                             return false;
                                                           }
                                                         }
                                                       } else {
-                                                        validate12.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/word", schemaPath: "#/properties/wordEvidence/items/properties/word/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                                                        validate12.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/wordKey", schemaPath: "#/properties/wordEvidence/items/properties/wordKey/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
                                                         return false;
                                                       }
                                                     }
@@ -1894,165 +1933,23 @@ var require_validators = __commonJS({
                                                     var valid9 = true;
                                                   }
                                                   if (valid9) {
-                                                    if (data17.status !== void 0) {
-                                                      let data20 = data17.status;
+                                                    if (data17.word !== void 0) {
+                                                      let data20 = data17.word;
                                                       const _errs68 = errors;
-                                                      const _errs69 = errors;
-                                                      let valid10 = false;
-                                                      const _errs70 = errors;
-                                                      if (typeof data20 !== "string") {
-                                                        const err28 = { instancePath: instancePath + "/wordEvidence/" + i2 + "/status", schemaPath: "#/properties/wordEvidence/items/properties/status/anyOf/0/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                                                        if (vErrors === null) {
-                                                          vErrors = [err28];
-                                                        } else {
-                                                          vErrors.push(err28);
-                                                        }
-                                                        errors++;
-                                                      }
-                                                      if ("unpracticed" !== data20) {
-                                                        const err29 = { instancePath: instancePath + "/wordEvidence/" + i2 + "/status", schemaPath: "#/properties/wordEvidence/items/properties/status/anyOf/0/const", keyword: "const", params: { allowedValue: "unpracticed" }, message: "must be equal to constant" };
-                                                        if (vErrors === null) {
-                                                          vErrors = [err29];
-                                                        } else {
-                                                          vErrors.push(err29);
-                                                        }
-                                                        errors++;
-                                                      }
-                                                      var _valid4 = _errs70 === errors;
-                                                      valid10 = valid10 || _valid4;
-                                                      if (!valid10) {
-                                                        const _errs72 = errors;
-                                                        if (typeof data20 !== "string") {
-                                                          const err30 = { instancePath: instancePath + "/wordEvidence/" + i2 + "/status", schemaPath: "#/properties/wordEvidence/items/properties/status/anyOf/1/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                                                          if (vErrors === null) {
-                                                            vErrors = [err30];
+                                                      if (errors === _errs68) {
+                                                        if (typeof data20 === "string") {
+                                                          if (func2(data20) > 80) {
+                                                            validate12.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/word", schemaPath: "#/properties/wordEvidence/items/properties/word/maxLength", keyword: "maxLength", params: { limit: 80 }, message: "must NOT have more than 80 characters" }];
+                                                            return false;
                                                           } else {
-                                                            vErrors.push(err30);
-                                                          }
-                                                          errors++;
-                                                        }
-                                                        if ("needs_retry" !== data20) {
-                                                          const err31 = { instancePath: instancePath + "/wordEvidence/" + i2 + "/status", schemaPath: "#/properties/wordEvidence/items/properties/status/anyOf/1/const", keyword: "const", params: { allowedValue: "needs_retry" }, message: "must be equal to constant" };
-                                                          if (vErrors === null) {
-                                                            vErrors = [err31];
-                                                          } else {
-                                                            vErrors.push(err31);
-                                                          }
-                                                          errors++;
-                                                        }
-                                                        var _valid4 = _errs72 === errors;
-                                                        valid10 = valid10 || _valid4;
-                                                        if (!valid10) {
-                                                          const _errs74 = errors;
-                                                          if (typeof data20 !== "string") {
-                                                            const err32 = { instancePath: instancePath + "/wordEvidence/" + i2 + "/status", schemaPath: "#/properties/wordEvidence/items/properties/status/anyOf/2/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                                                            if (vErrors === null) {
-                                                              vErrors = [err32];
-                                                            } else {
-                                                              vErrors.push(err32);
-                                                            }
-                                                            errors++;
-                                                          }
-                                                          if ("skipped" !== data20) {
-                                                            const err33 = { instancePath: instancePath + "/wordEvidence/" + i2 + "/status", schemaPath: "#/properties/wordEvidence/items/properties/status/anyOf/2/const", keyword: "const", params: { allowedValue: "skipped" }, message: "must be equal to constant" };
-                                                            if (vErrors === null) {
-                                                              vErrors = [err33];
-                                                            } else {
-                                                              vErrors.push(err33);
-                                                            }
-                                                            errors++;
-                                                          }
-                                                          var _valid4 = _errs74 === errors;
-                                                          valid10 = valid10 || _valid4;
-                                                          if (!valid10) {
-                                                            const _errs76 = errors;
-                                                            if (typeof data20 !== "string") {
-                                                              const err34 = { instancePath: instancePath + "/wordEvidence/" + i2 + "/status", schemaPath: "#/properties/wordEvidence/items/properties/status/anyOf/3/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                                                              if (vErrors === null) {
-                                                                vErrors = [err34];
-                                                              } else {
-                                                                vErrors.push(err34);
-                                                              }
-                                                              errors++;
-                                                            }
-                                                            if ("independent" !== data20) {
-                                                              const err35 = { instancePath: instancePath + "/wordEvidence/" + i2 + "/status", schemaPath: "#/properties/wordEvidence/items/properties/status/anyOf/3/const", keyword: "const", params: { allowedValue: "independent" }, message: "must be equal to constant" };
-                                                              if (vErrors === null) {
-                                                                vErrors = [err35];
-                                                              } else {
-                                                                vErrors.push(err35);
-                                                              }
-                                                              errors++;
-                                                            }
-                                                            var _valid4 = _errs76 === errors;
-                                                            valid10 = valid10 || _valid4;
-                                                            if (!valid10) {
-                                                              const _errs78 = errors;
-                                                              if (typeof data20 !== "string") {
-                                                                const err36 = { instancePath: instancePath + "/wordEvidence/" + i2 + "/status", schemaPath: "#/properties/wordEvidence/items/properties/status/anyOf/4/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                                                                if (vErrors === null) {
-                                                                  vErrors = [err36];
-                                                                } else {
-                                                                  vErrors.push(err36);
-                                                                }
-                                                                errors++;
-                                                              }
-                                                              if ("supported" !== data20) {
-                                                                const err37 = { instancePath: instancePath + "/wordEvidence/" + i2 + "/status", schemaPath: "#/properties/wordEvidence/items/properties/status/anyOf/4/const", keyword: "const", params: { allowedValue: "supported" }, message: "must be equal to constant" };
-                                                                if (vErrors === null) {
-                                                                  vErrors = [err37];
-                                                                } else {
-                                                                  vErrors.push(err37);
-                                                                }
-                                                                errors++;
-                                                              }
-                                                              var _valid4 = _errs78 === errors;
-                                                              valid10 = valid10 || _valid4;
-                                                              if (!valid10) {
-                                                                const _errs80 = errors;
-                                                                if (typeof data20 !== "string") {
-                                                                  const err38 = { instancePath: instancePath + "/wordEvidence/" + i2 + "/status", schemaPath: "#/properties/wordEvidence/items/properties/status/anyOf/5/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                                                                  if (vErrors === null) {
-                                                                    vErrors = [err38];
-                                                                  } else {
-                                                                    vErrors.push(err38);
-                                                                  }
-                                                                  errors++;
-                                                                }
-                                                                if ("retry" !== data20) {
-                                                                  const err39 = { instancePath: instancePath + "/wordEvidence/" + i2 + "/status", schemaPath: "#/properties/wordEvidence/items/properties/status/anyOf/5/const", keyword: "const", params: { allowedValue: "retry" }, message: "must be equal to constant" };
-                                                                  if (vErrors === null) {
-                                                                    vErrors = [err39];
-                                                                  } else {
-                                                                    vErrors.push(err39);
-                                                                  }
-                                                                  errors++;
-                                                                }
-                                                                var _valid4 = _errs80 === errors;
-                                                                valid10 = valid10 || _valid4;
-                                                              }
+                                                            if (func2(data20) < 1) {
+                                                              validate12.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/word", schemaPath: "#/properties/wordEvidence/items/properties/word/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" }];
+                                                              return false;
                                                             }
                                                           }
-                                                        }
-                                                      }
-                                                      if (!valid10) {
-                                                        const err40 = { instancePath: instancePath + "/wordEvidence/" + i2 + "/status", schemaPath: "#/properties/wordEvidence/items/properties/status/anyOf", keyword: "anyOf", params: {}, message: "must match a schema in anyOf" };
-                                                        if (vErrors === null) {
-                                                          vErrors = [err40];
                                                         } else {
-                                                          vErrors.push(err40);
-                                                        }
-                                                        errors++;
-                                                        validate12.errors = vErrors;
-                                                        return false;
-                                                      } else {
-                                                        errors = _errs69;
-                                                        if (vErrors !== null) {
-                                                          if (_errs69) {
-                                                            vErrors.length = _errs69;
-                                                          } else {
-                                                            vErrors = null;
-                                                          }
+                                                          validate12.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/word", schemaPath: "#/properties/wordEvidence/items/properties/word/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                                                          return false;
                                                         }
                                                       }
                                                       var valid9 = _errs68 === errors;
@@ -2060,59 +1957,194 @@ var require_validators = __commonJS({
                                                       var valid9 = true;
                                                     }
                                                     if (valid9) {
-                                                      if (data17.firstSeenAt !== void 0) {
-                                                        let data21 = data17.firstSeenAt;
-                                                        const _errs82 = errors;
-                                                        if (errors === _errs82) {
-                                                          if (errors === _errs82) {
-                                                            if (typeof data21 === "string") {
-                                                              if (func2(data21) > 30) {
-                                                                validate12.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/firstSeenAt", schemaPath: "#/properties/wordEvidence/items/properties/firstSeenAt/maxLength", keyword: "maxLength", params: { limit: 30 }, message: "must NOT have more than 30 characters" }];
-                                                                return false;
+                                                      if (data17.status !== void 0) {
+                                                        let data21 = data17.status;
+                                                        const _errs70 = errors;
+                                                        const _errs71 = errors;
+                                                        let valid10 = false;
+                                                        const _errs72 = errors;
+                                                        if (typeof data21 !== "string") {
+                                                          const err28 = { instancePath: instancePath + "/wordEvidence/" + i2 + "/status", schemaPath: "#/properties/wordEvidence/items/properties/status/anyOf/0/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                                          if (vErrors === null) {
+                                                            vErrors = [err28];
+                                                          } else {
+                                                            vErrors.push(err28);
+                                                          }
+                                                          errors++;
+                                                        }
+                                                        if ("unpracticed" !== data21) {
+                                                          const err29 = { instancePath: instancePath + "/wordEvidence/" + i2 + "/status", schemaPath: "#/properties/wordEvidence/items/properties/status/anyOf/0/const", keyword: "const", params: { allowedValue: "unpracticed" }, message: "must be equal to constant" };
+                                                          if (vErrors === null) {
+                                                            vErrors = [err29];
+                                                          } else {
+                                                            vErrors.push(err29);
+                                                          }
+                                                          errors++;
+                                                        }
+                                                        var _valid4 = _errs72 === errors;
+                                                        valid10 = valid10 || _valid4;
+                                                        if (!valid10) {
+                                                          const _errs74 = errors;
+                                                          if (typeof data21 !== "string") {
+                                                            const err30 = { instancePath: instancePath + "/wordEvidence/" + i2 + "/status", schemaPath: "#/properties/wordEvidence/items/properties/status/anyOf/1/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                                            if (vErrors === null) {
+                                                              vErrors = [err30];
+                                                            } else {
+                                                              vErrors.push(err30);
+                                                            }
+                                                            errors++;
+                                                          }
+                                                          if ("needs_retry" !== data21) {
+                                                            const err31 = { instancePath: instancePath + "/wordEvidence/" + i2 + "/status", schemaPath: "#/properties/wordEvidence/items/properties/status/anyOf/1/const", keyword: "const", params: { allowedValue: "needs_retry" }, message: "must be equal to constant" };
+                                                            if (vErrors === null) {
+                                                              vErrors = [err31];
+                                                            } else {
+                                                              vErrors.push(err31);
+                                                            }
+                                                            errors++;
+                                                          }
+                                                          var _valid4 = _errs74 === errors;
+                                                          valid10 = valid10 || _valid4;
+                                                          if (!valid10) {
+                                                            const _errs76 = errors;
+                                                            if (typeof data21 !== "string") {
+                                                              const err32 = { instancePath: instancePath + "/wordEvidence/" + i2 + "/status", schemaPath: "#/properties/wordEvidence/items/properties/status/anyOf/2/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                                              if (vErrors === null) {
+                                                                vErrors = [err32];
                                                               } else {
-                                                                if (!pattern0.test(data21)) {
-                                                                  validate12.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/firstSeenAt", schemaPath: "#/properties/wordEvidence/items/properties/firstSeenAt/pattern", keyword: "pattern", params: { pattern: "Z$" }, message: 'must match pattern "Z$"' }];
-                                                                  return false;
+                                                                vErrors.push(err32);
+                                                              }
+                                                              errors++;
+                                                            }
+                                                            if ("skipped" !== data21) {
+                                                              const err33 = { instancePath: instancePath + "/wordEvidence/" + i2 + "/status", schemaPath: "#/properties/wordEvidence/items/properties/status/anyOf/2/const", keyword: "const", params: { allowedValue: "skipped" }, message: "must be equal to constant" };
+                                                              if (vErrors === null) {
+                                                                vErrors = [err33];
+                                                              } else {
+                                                                vErrors.push(err33);
+                                                              }
+                                                              errors++;
+                                                            }
+                                                            var _valid4 = _errs76 === errors;
+                                                            valid10 = valid10 || _valid4;
+                                                            if (!valid10) {
+                                                              const _errs78 = errors;
+                                                              if (typeof data21 !== "string") {
+                                                                const err34 = { instancePath: instancePath + "/wordEvidence/" + i2 + "/status", schemaPath: "#/properties/wordEvidence/items/properties/status/anyOf/3/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                                                if (vErrors === null) {
+                                                                  vErrors = [err34];
                                                                 } else {
-                                                                  if (!formats4.validate(data21)) {
-                                                                    validate12.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/firstSeenAt", schemaPath: "#/properties/wordEvidence/items/properties/firstSeenAt/format", keyword: "format", params: { format: "date-time" }, message: 'must match format "date-time"' }];
-                                                                    return false;
+                                                                  vErrors.push(err34);
+                                                                }
+                                                                errors++;
+                                                              }
+                                                              if ("independent" !== data21) {
+                                                                const err35 = { instancePath: instancePath + "/wordEvidence/" + i2 + "/status", schemaPath: "#/properties/wordEvidence/items/properties/status/anyOf/3/const", keyword: "const", params: { allowedValue: "independent" }, message: "must be equal to constant" };
+                                                                if (vErrors === null) {
+                                                                  vErrors = [err35];
+                                                                } else {
+                                                                  vErrors.push(err35);
+                                                                }
+                                                                errors++;
+                                                              }
+                                                              var _valid4 = _errs78 === errors;
+                                                              valid10 = valid10 || _valid4;
+                                                              if (!valid10) {
+                                                                const _errs80 = errors;
+                                                                if (typeof data21 !== "string") {
+                                                                  const err36 = { instancePath: instancePath + "/wordEvidence/" + i2 + "/status", schemaPath: "#/properties/wordEvidence/items/properties/status/anyOf/4/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                                                  if (vErrors === null) {
+                                                                    vErrors = [err36];
+                                                                  } else {
+                                                                    vErrors.push(err36);
                                                                   }
+                                                                  errors++;
+                                                                }
+                                                                if ("supported" !== data21) {
+                                                                  const err37 = { instancePath: instancePath + "/wordEvidence/" + i2 + "/status", schemaPath: "#/properties/wordEvidence/items/properties/status/anyOf/4/const", keyword: "const", params: { allowedValue: "supported" }, message: "must be equal to constant" };
+                                                                  if (vErrors === null) {
+                                                                    vErrors = [err37];
+                                                                  } else {
+                                                                    vErrors.push(err37);
+                                                                  }
+                                                                  errors++;
+                                                                }
+                                                                var _valid4 = _errs80 === errors;
+                                                                valid10 = valid10 || _valid4;
+                                                                if (!valid10) {
+                                                                  const _errs82 = errors;
+                                                                  if (typeof data21 !== "string") {
+                                                                    const err38 = { instancePath: instancePath + "/wordEvidence/" + i2 + "/status", schemaPath: "#/properties/wordEvidence/items/properties/status/anyOf/5/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                                                    if (vErrors === null) {
+                                                                      vErrors = [err38];
+                                                                    } else {
+                                                                      vErrors.push(err38);
+                                                                    }
+                                                                    errors++;
+                                                                  }
+                                                                  if ("retry" !== data21) {
+                                                                    const err39 = { instancePath: instancePath + "/wordEvidence/" + i2 + "/status", schemaPath: "#/properties/wordEvidence/items/properties/status/anyOf/5/const", keyword: "const", params: { allowedValue: "retry" }, message: "must be equal to constant" };
+                                                                    if (vErrors === null) {
+                                                                      vErrors = [err39];
+                                                                    } else {
+                                                                      vErrors.push(err39);
+                                                                    }
+                                                                    errors++;
+                                                                  }
+                                                                  var _valid4 = _errs82 === errors;
+                                                                  valid10 = valid10 || _valid4;
                                                                 }
                                                               }
-                                                            } else {
-                                                              validate12.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/firstSeenAt", schemaPath: "#/properties/wordEvidence/items/properties/firstSeenAt/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
-                                                              return false;
                                                             }
                                                           }
                                                         }
-                                                        var valid9 = _errs82 === errors;
+                                                        if (!valid10) {
+                                                          const err40 = { instancePath: instancePath + "/wordEvidence/" + i2 + "/status", schemaPath: "#/properties/wordEvidence/items/properties/status/anyOf", keyword: "anyOf", params: {}, message: "must match a schema in anyOf" };
+                                                          if (vErrors === null) {
+                                                            vErrors = [err40];
+                                                          } else {
+                                                            vErrors.push(err40);
+                                                          }
+                                                          errors++;
+                                                          validate12.errors = vErrors;
+                                                          return false;
+                                                        } else {
+                                                          errors = _errs71;
+                                                          if (vErrors !== null) {
+                                                            if (_errs71) {
+                                                              vErrors.length = _errs71;
+                                                            } else {
+                                                              vErrors = null;
+                                                            }
+                                                          }
+                                                        }
+                                                        var valid9 = _errs70 === errors;
                                                       } else {
                                                         var valid9 = true;
                                                       }
                                                       if (valid9) {
-                                                        if (data17.lastSeenAt !== void 0) {
-                                                          let data22 = data17.lastSeenAt;
+                                                        if (data17.firstSeenAt !== void 0) {
+                                                          let data22 = data17.firstSeenAt;
                                                           const _errs84 = errors;
                                                           if (errors === _errs84) {
                                                             if (errors === _errs84) {
                                                               if (typeof data22 === "string") {
                                                                 if (func2(data22) > 30) {
-                                                                  validate12.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/lastSeenAt", schemaPath: "#/properties/wordEvidence/items/properties/lastSeenAt/maxLength", keyword: "maxLength", params: { limit: 30 }, message: "must NOT have more than 30 characters" }];
+                                                                  validate12.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/firstSeenAt", schemaPath: "#/properties/wordEvidence/items/properties/firstSeenAt/maxLength", keyword: "maxLength", params: { limit: 30 }, message: "must NOT have more than 30 characters" }];
                                                                   return false;
                                                                 } else {
                                                                   if (!pattern0.test(data22)) {
-                                                                    validate12.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/lastSeenAt", schemaPath: "#/properties/wordEvidence/items/properties/lastSeenAt/pattern", keyword: "pattern", params: { pattern: "Z$" }, message: 'must match pattern "Z$"' }];
+                                                                    validate12.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/firstSeenAt", schemaPath: "#/properties/wordEvidence/items/properties/firstSeenAt/pattern", keyword: "pattern", params: { pattern: "Z$" }, message: 'must match pattern "Z$"' }];
                                                                     return false;
                                                                   } else {
                                                                     if (!formats4.validate(data22)) {
-                                                                      validate12.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/lastSeenAt", schemaPath: "#/properties/wordEvidence/items/properties/lastSeenAt/format", keyword: "format", params: { format: "date-time" }, message: 'must match format "date-time"' }];
+                                                                      validate12.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/firstSeenAt", schemaPath: "#/properties/wordEvidence/items/properties/firstSeenAt/format", keyword: "format", params: { format: "date-time" }, message: 'must match format "date-time"' }];
                                                                       return false;
                                                                     }
                                                                   }
                                                                 }
                                                               } else {
-                                                                validate12.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/lastSeenAt", schemaPath: "#/properties/wordEvidence/items/properties/lastSeenAt/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                                                                validate12.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/firstSeenAt", schemaPath: "#/properties/wordEvidence/items/properties/firstSeenAt/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
                                                                 return false;
                                                               }
                                                             }
@@ -2122,17 +2154,28 @@ var require_validators = __commonJS({
                                                           var valid9 = true;
                                                         }
                                                         if (valid9) {
-                                                          if (data17.independentCount !== void 0) {
-                                                            let data23 = data17.independentCount;
+                                                          if (data17.lastSeenAt !== void 0) {
+                                                            let data23 = data17.lastSeenAt;
                                                             const _errs86 = errors;
-                                                            if (!(typeof data23 == "number" && (!(data23 % 1) && !isNaN(data23)) && isFinite(data23))) {
-                                                              validate12.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/independentCount", schemaPath: "#/properties/wordEvidence/items/properties/independentCount/type", keyword: "type", params: { type: "integer" }, message: "must be integer" }];
-                                                              return false;
-                                                            }
                                                             if (errors === _errs86) {
-                                                              if (typeof data23 == "number" && isFinite(data23)) {
-                                                                if (data23 < 0 || isNaN(data23)) {
-                                                                  validate12.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/independentCount", schemaPath: "#/properties/wordEvidence/items/properties/independentCount/minimum", keyword: "minimum", params: { comparison: ">=", limit: 0 }, message: "must be >= 0" }];
+                                                              if (errors === _errs86) {
+                                                                if (typeof data23 === "string") {
+                                                                  if (func2(data23) > 30) {
+                                                                    validate12.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/lastSeenAt", schemaPath: "#/properties/wordEvidence/items/properties/lastSeenAt/maxLength", keyword: "maxLength", params: { limit: 30 }, message: "must NOT have more than 30 characters" }];
+                                                                    return false;
+                                                                  } else {
+                                                                    if (!pattern0.test(data23)) {
+                                                                      validate12.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/lastSeenAt", schemaPath: "#/properties/wordEvidence/items/properties/lastSeenAt/pattern", keyword: "pattern", params: { pattern: "Z$" }, message: 'must match pattern "Z$"' }];
+                                                                      return false;
+                                                                    } else {
+                                                                      if (!formats4.validate(data23)) {
+                                                                        validate12.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/lastSeenAt", schemaPath: "#/properties/wordEvidence/items/properties/lastSeenAt/format", keyword: "format", params: { format: "date-time" }, message: 'must match format "date-time"' }];
+                                                                        return false;
+                                                                      }
+                                                                    }
+                                                                  }
+                                                                } else {
+                                                                  validate12.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/lastSeenAt", schemaPath: "#/properties/wordEvidence/items/properties/lastSeenAt/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
                                                                   return false;
                                                                 }
                                                               }
@@ -2142,17 +2185,17 @@ var require_validators = __commonJS({
                                                             var valid9 = true;
                                                           }
                                                           if (valid9) {
-                                                            if (data17.supportedCount !== void 0) {
-                                                              let data24 = data17.supportedCount;
+                                                            if (data17.independentCount !== void 0) {
+                                                              let data24 = data17.independentCount;
                                                               const _errs88 = errors;
                                                               if (!(typeof data24 == "number" && (!(data24 % 1) && !isNaN(data24)) && isFinite(data24))) {
-                                                                validate12.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/supportedCount", schemaPath: "#/properties/wordEvidence/items/properties/supportedCount/type", keyword: "type", params: { type: "integer" }, message: "must be integer" }];
+                                                                validate12.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/independentCount", schemaPath: "#/properties/wordEvidence/items/properties/independentCount/type", keyword: "type", params: { type: "integer" }, message: "must be integer" }];
                                                                 return false;
                                                               }
                                                               if (errors === _errs88) {
                                                                 if (typeof data24 == "number" && isFinite(data24)) {
                                                                   if (data24 < 0 || isNaN(data24)) {
-                                                                    validate12.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/supportedCount", schemaPath: "#/properties/wordEvidence/items/properties/supportedCount/minimum", keyword: "minimum", params: { comparison: ">=", limit: 0 }, message: "must be >= 0" }];
+                                                                    validate12.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/independentCount", schemaPath: "#/properties/wordEvidence/items/properties/independentCount/minimum", keyword: "minimum", params: { comparison: ">=", limit: 0 }, message: "must be >= 0" }];
                                                                     return false;
                                                                   }
                                                                 }
@@ -2160,6 +2203,27 @@ var require_validators = __commonJS({
                                                               var valid9 = _errs88 === errors;
                                                             } else {
                                                               var valid9 = true;
+                                                            }
+                                                            if (valid9) {
+                                                              if (data17.supportedCount !== void 0) {
+                                                                let data25 = data17.supportedCount;
+                                                                const _errs90 = errors;
+                                                                if (!(typeof data25 == "number" && (!(data25 % 1) && !isNaN(data25)) && isFinite(data25))) {
+                                                                  validate12.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/supportedCount", schemaPath: "#/properties/wordEvidence/items/properties/supportedCount/type", keyword: "type", params: { type: "integer" }, message: "must be integer" }];
+                                                                  return false;
+                                                                }
+                                                                if (errors === _errs90) {
+                                                                  if (typeof data25 == "number" && isFinite(data25)) {
+                                                                    if (data25 < 0 || isNaN(data25)) {
+                                                                      validate12.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/supportedCount", schemaPath: "#/properties/wordEvidence/items/properties/supportedCount/minimum", keyword: "minimum", params: { comparison: ">=", limit: 0 }, message: "must be >= 0" }];
+                                                                      return false;
+                                                                    }
+                                                                  }
+                                                                }
+                                                                var valid9 = _errs90 === errors;
+                                                              } else {
+                                                                var valid9 = true;
+                                                              }
                                                             }
                                                           }
                                                         }
@@ -2208,7 +2272,7 @@ var require_validators = __commonJS({
       return errors === 0;
     }
     exports.LearningRecord = validate13;
-    var schema14 = { "type": "object", "required": ["id", "familyId", "childId", "courseId", "contentVersionId", "schemaVersion", "status", "startedAt", "finishedAt", "attempts", "wordEvidence"], "properties": { "id": { "type": "string", "format": "uuid", "minLength": 36, "maxLength": 36 }, "familyId": { "type": "string", "format": "uuid", "minLength": 36, "maxLength": 36 }, "childId": { "type": "string", "format": "uuid", "minLength": 36, "maxLength": 36 }, "courseId": { "type": "string", "format": "uuid", "minLength": 36, "maxLength": 36 }, "contentVersionId": { "type": "string", "format": "uuid", "minLength": 36, "maxLength": 36 }, "schemaVersion": { "type": "number", "const": 1 }, "status": { "anyOf": [{ "type": "string", "const": "completed" }, { "type": "string", "const": "ended_early" }] }, "startedAt": { "type": "string", "format": "date-time", "pattern": "Z$", "maxLength": 30 }, "finishedAt": { "type": "string", "format": "date-time", "pattern": "Z$", "maxLength": 30 }, "attempts": { "type": "array", "items": { "type": "object", "required": ["exerciseId", "targetId", "result", "evidence", "createdAt", "support"], "properties": { "exerciseId": { "type": "string", "format": "uuid", "minLength": 36, "maxLength": 36 }, "targetId": { "type": "string", "format": "uuid", "minLength": 36, "maxLength": 36 }, "result": { "anyOf": [{ "type": "string", "const": "correct" }, { "type": "string", "const": "incorrect" }, { "type": "string", "const": "skipped" }] }, "evidence": { "anyOf": [{ "type": "string", "const": "independent" }, { "type": "string", "const": "supported" }, { "type": "string", "const": "retry" }, { "type": "string", "const": "skipped" }] }, "createdAt": { "type": "string", "format": "date-time", "pattern": "Z$", "maxLength": 30 }, "support": { "type": "array", "items": { "anyOf": [{ "type": "string", "const": "hint" }, { "type": "string", "const": "adultHelp" }, { "type": "string", "const": "replay" }] } } }, "additionalProperties": false }, "maxItems": 100 }, "wordEvidence": { "type": "array", "items": { "type": "object", "required": ["wordKey", "word", "status", "firstSeenAt", "lastSeenAt", "independentCount", "supportedCount"], "properties": { "wordKey": { "type": "string", "minLength": 1, "maxLength": 120 }, "word": { "type": "string", "minLength": 1, "maxLength": 80 }, "status": { "anyOf": [{ "type": "string", "const": "unpracticed" }, { "type": "string", "const": "needs_retry" }, { "type": "string", "const": "skipped" }, { "type": "string", "const": "independent" }, { "type": "string", "const": "supported" }, { "type": "string", "const": "retry" }] }, "firstSeenAt": { "type": "string", "format": "date-time", "pattern": "Z$", "maxLength": 30 }, "lastSeenAt": { "type": "string", "format": "date-time", "pattern": "Z$", "maxLength": 30 }, "independentCount": { "type": "integer", "minimum": 0 }, "supportedCount": { "type": "integer", "minimum": 0 } }, "additionalProperties": false }, "maxItems": 100 } }, "additionalProperties": false };
+    var schema14 = { "type": "object", "required": ["id", "familyId", "childId", "courseId", "contentVersionId", "schemaVersion", "status", "startedAt", "finishedAt", "attempts", "wordEvidence"], "properties": { "id": { "type": "string", "format": "uuid", "minLength": 36, "maxLength": 36 }, "familyId": { "type": "string", "format": "uuid", "minLength": 36, "maxLength": 36 }, "childId": { "type": "string", "format": "uuid", "minLength": 36, "maxLength": 36 }, "courseId": { "type": "string", "format": "uuid", "minLength": 36, "maxLength": 36 }, "contentVersionId": { "type": "string", "format": "uuid", "minLength": 36, "maxLength": 36 }, "schemaVersion": { "type": "number", "const": 1 }, "status": { "anyOf": [{ "type": "string", "const": "completed" }, { "type": "string", "const": "ended_early" }] }, "startedAt": { "type": "string", "format": "date-time", "pattern": "Z$", "maxLength": 30 }, "finishedAt": { "type": "string", "format": "date-time", "pattern": "Z$", "maxLength": 30 }, "attempts": { "type": "array", "items": { "type": "object", "required": ["exerciseId", "targetId", "result", "evidence", "createdAt", "support"], "properties": { "exerciseId": { "type": "string", "format": "uuid", "minLength": 36, "maxLength": 36 }, "targetId": { "type": "string", "format": "uuid", "minLength": 36, "maxLength": 36 }, "result": { "anyOf": [{ "type": "string", "const": "correct" }, { "type": "string", "const": "incorrect" }, { "type": "string", "const": "skipped" }] }, "evidence": { "anyOf": [{ "type": "string", "const": "independent" }, { "type": "string", "const": "supported" }, { "type": "string", "const": "retry" }, { "type": "string", "const": "skipped" }] }, "createdAt": { "type": "string", "format": "date-time", "pattern": "Z$", "maxLength": 30 }, "support": { "type": "array", "items": { "anyOf": [{ "type": "string", "const": "hint" }, { "type": "string", "const": "adultHelp" }, { "type": "string", "const": "replay" }] } } }, "additionalProperties": false }, "maxItems": 500 }, "wordEvidence": { "type": "array", "items": { "type": "object", "required": ["wordKey", "word", "status", "firstSeenAt", "lastSeenAt", "independentCount", "supportedCount"], "properties": { "previousEvidenceId": { "type": "string", "format": "uuid", "minLength": 36, "maxLength": 36 }, "wordKey": { "type": "string", "minLength": 1, "maxLength": 400 }, "word": { "type": "string", "minLength": 1, "maxLength": 80 }, "status": { "anyOf": [{ "type": "string", "const": "unpracticed" }, { "type": "string", "const": "needs_retry" }, { "type": "string", "const": "skipped" }, { "type": "string", "const": "independent" }, { "type": "string", "const": "supported" }, { "type": "string", "const": "retry" }] }, "firstSeenAt": { "type": "string", "format": "date-time", "pattern": "Z$", "maxLength": 30 }, "lastSeenAt": { "type": "string", "format": "date-time", "pattern": "Z$", "maxLength": 30 }, "independentCount": { "type": "integer", "minimum": 0 }, "supportedCount": { "type": "integer", "minimum": 0 } }, "additionalProperties": false }, "maxItems": 100 } }, "additionalProperties": false };
     function validate13(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
       let vErrors = null;
       let errors = 0;
@@ -2221,7 +2285,7 @@ var require_validators = __commonJS({
           } else {
             const _errs1 = errors;
             for (const key0 in data) {
-              if (!func13.call(schema14.properties, key0)) {
+              if (!func15.call(schema14.properties, key0)) {
                 validate13.errors = [{ instancePath, schemaPath: "#/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" }];
                 return false;
                 break;
@@ -2540,8 +2604,8 @@ var require_validators = __commonJS({
                                   const _errs24 = errors;
                                   if (errors === _errs24) {
                                     if (Array.isArray(data9)) {
-                                      if (data9.length > 100) {
-                                        validate13.errors = [{ instancePath: instancePath + "/attempts", schemaPath: "#/properties/attempts/maxItems", keyword: "maxItems", params: { limit: 100 }, message: "must NOT have more than 100 items" }];
+                                      if (data9.length > 500) {
+                                        validate13.errors = [{ instancePath: instancePath + "/attempts", schemaPath: "#/properties/attempts/maxItems", keyword: "maxItems", params: { limit: 500 }, message: "must NOT have more than 500 items" }];
                                         return false;
                                       } else {
                                         var valid2 = true;
@@ -3039,30 +3103,37 @@ var require_validators = __commonJS({
                                                 } else {
                                                   const _errs67 = errors;
                                                   for (const key2 in data19) {
-                                                    if (!(key2 === "wordKey" || key2 === "word" || key2 === "status" || key2 === "firstSeenAt" || key2 === "lastSeenAt" || key2 === "independentCount" || key2 === "supportedCount")) {
+                                                    if (!(key2 === "previousEvidenceId" || key2 === "wordKey" || key2 === "word" || key2 === "status" || key2 === "firstSeenAt" || key2 === "lastSeenAt" || key2 === "independentCount" || key2 === "supportedCount")) {
                                                       validate13.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2, schemaPath: "#/properties/wordEvidence/items/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key2 }, message: "must NOT have additional properties" }];
                                                       return false;
                                                       break;
                                                     }
                                                   }
                                                   if (_errs67 === errors) {
-                                                    if (data19.wordKey !== void 0) {
-                                                      let data20 = data19.wordKey;
+                                                    if (data19.previousEvidenceId !== void 0) {
+                                                      let data20 = data19.previousEvidenceId;
                                                       const _errs68 = errors;
                                                       if (errors === _errs68) {
-                                                        if (typeof data20 === "string") {
-                                                          if (func2(data20) > 120) {
-                                                            validate13.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/wordKey", schemaPath: "#/properties/wordEvidence/items/properties/wordKey/maxLength", keyword: "maxLength", params: { limit: 120 }, message: "must NOT have more than 120 characters" }];
-                                                            return false;
-                                                          } else {
-                                                            if (func2(data20) < 1) {
-                                                              validate13.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/wordKey", schemaPath: "#/properties/wordEvidence/items/properties/wordKey/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" }];
+                                                        if (errors === _errs68) {
+                                                          if (typeof data20 === "string") {
+                                                            if (func2(data20) > 36) {
+                                                              validate13.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/previousEvidenceId", schemaPath: "#/properties/wordEvidence/items/properties/previousEvidenceId/maxLength", keyword: "maxLength", params: { limit: 36 }, message: "must NOT have more than 36 characters" }];
                                                               return false;
+                                                            } else {
+                                                              if (func2(data20) < 36) {
+                                                                validate13.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/previousEvidenceId", schemaPath: "#/properties/wordEvidence/items/properties/previousEvidenceId/minLength", keyword: "minLength", params: { limit: 36 }, message: "must NOT have fewer than 36 characters" }];
+                                                                return false;
+                                                              } else {
+                                                                if (!formats0.test(data20)) {
+                                                                  validate13.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/previousEvidenceId", schemaPath: "#/properties/wordEvidence/items/properties/previousEvidenceId/format", keyword: "format", params: { format: "uuid" }, message: 'must match format "uuid"' }];
+                                                                  return false;
+                                                                }
+                                                              }
                                                             }
+                                                          } else {
+                                                            validate13.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/previousEvidenceId", schemaPath: "#/properties/wordEvidence/items/properties/previousEvidenceId/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                                                            return false;
                                                           }
-                                                        } else {
-                                                          validate13.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/wordKey", schemaPath: "#/properties/wordEvidence/items/properties/wordKey/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
-                                                          return false;
                                                         }
                                                       }
                                                       var valid9 = _errs68 === errors;
@@ -3070,22 +3141,22 @@ var require_validators = __commonJS({
                                                       var valid9 = true;
                                                     }
                                                     if (valid9) {
-                                                      if (data19.word !== void 0) {
-                                                        let data21 = data19.word;
+                                                      if (data19.wordKey !== void 0) {
+                                                        let data21 = data19.wordKey;
                                                         const _errs70 = errors;
                                                         if (errors === _errs70) {
                                                           if (typeof data21 === "string") {
-                                                            if (func2(data21) > 80) {
-                                                              validate13.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/word", schemaPath: "#/properties/wordEvidence/items/properties/word/maxLength", keyword: "maxLength", params: { limit: 80 }, message: "must NOT have more than 80 characters" }];
+                                                            if (func2(data21) > 400) {
+                                                              validate13.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/wordKey", schemaPath: "#/properties/wordEvidence/items/properties/wordKey/maxLength", keyword: "maxLength", params: { limit: 400 }, message: "must NOT have more than 400 characters" }];
                                                               return false;
                                                             } else {
                                                               if (func2(data21) < 1) {
-                                                                validate13.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/word", schemaPath: "#/properties/wordEvidence/items/properties/word/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" }];
+                                                                validate13.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/wordKey", schemaPath: "#/properties/wordEvidence/items/properties/wordKey/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" }];
                                                                 return false;
                                                               }
                                                             }
                                                           } else {
-                                                            validate13.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/word", schemaPath: "#/properties/wordEvidence/items/properties/word/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                                                            validate13.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/wordKey", schemaPath: "#/properties/wordEvidence/items/properties/wordKey/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
                                                             return false;
                                                           }
                                                         }
@@ -3094,165 +3165,23 @@ var require_validators = __commonJS({
                                                         var valid9 = true;
                                                       }
                                                       if (valid9) {
-                                                        if (data19.status !== void 0) {
-                                                          let data22 = data19.status;
+                                                        if (data19.word !== void 0) {
+                                                          let data22 = data19.word;
                                                           const _errs72 = errors;
-                                                          const _errs73 = errors;
-                                                          let valid10 = false;
-                                                          const _errs74 = errors;
-                                                          if (typeof data22 !== "string") {
-                                                            const err28 = { instancePath: instancePath + "/wordEvidence/" + i2 + "/status", schemaPath: "#/properties/wordEvidence/items/properties/status/anyOf/0/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                                                            if (vErrors === null) {
-                                                              vErrors = [err28];
-                                                            } else {
-                                                              vErrors.push(err28);
-                                                            }
-                                                            errors++;
-                                                          }
-                                                          if ("unpracticed" !== data22) {
-                                                            const err29 = { instancePath: instancePath + "/wordEvidence/" + i2 + "/status", schemaPath: "#/properties/wordEvidence/items/properties/status/anyOf/0/const", keyword: "const", params: { allowedValue: "unpracticed" }, message: "must be equal to constant" };
-                                                            if (vErrors === null) {
-                                                              vErrors = [err29];
-                                                            } else {
-                                                              vErrors.push(err29);
-                                                            }
-                                                            errors++;
-                                                          }
-                                                          var _valid4 = _errs74 === errors;
-                                                          valid10 = valid10 || _valid4;
-                                                          if (!valid10) {
-                                                            const _errs76 = errors;
-                                                            if (typeof data22 !== "string") {
-                                                              const err30 = { instancePath: instancePath + "/wordEvidence/" + i2 + "/status", schemaPath: "#/properties/wordEvidence/items/properties/status/anyOf/1/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                                                              if (vErrors === null) {
-                                                                vErrors = [err30];
+                                                          if (errors === _errs72) {
+                                                            if (typeof data22 === "string") {
+                                                              if (func2(data22) > 80) {
+                                                                validate13.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/word", schemaPath: "#/properties/wordEvidence/items/properties/word/maxLength", keyword: "maxLength", params: { limit: 80 }, message: "must NOT have more than 80 characters" }];
+                                                                return false;
                                                               } else {
-                                                                vErrors.push(err30);
-                                                              }
-                                                              errors++;
-                                                            }
-                                                            if ("needs_retry" !== data22) {
-                                                              const err31 = { instancePath: instancePath + "/wordEvidence/" + i2 + "/status", schemaPath: "#/properties/wordEvidence/items/properties/status/anyOf/1/const", keyword: "const", params: { allowedValue: "needs_retry" }, message: "must be equal to constant" };
-                                                              if (vErrors === null) {
-                                                                vErrors = [err31];
-                                                              } else {
-                                                                vErrors.push(err31);
-                                                              }
-                                                              errors++;
-                                                            }
-                                                            var _valid4 = _errs76 === errors;
-                                                            valid10 = valid10 || _valid4;
-                                                            if (!valid10) {
-                                                              const _errs78 = errors;
-                                                              if (typeof data22 !== "string") {
-                                                                const err32 = { instancePath: instancePath + "/wordEvidence/" + i2 + "/status", schemaPath: "#/properties/wordEvidence/items/properties/status/anyOf/2/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                                                                if (vErrors === null) {
-                                                                  vErrors = [err32];
-                                                                } else {
-                                                                  vErrors.push(err32);
-                                                                }
-                                                                errors++;
-                                                              }
-                                                              if ("skipped" !== data22) {
-                                                                const err33 = { instancePath: instancePath + "/wordEvidence/" + i2 + "/status", schemaPath: "#/properties/wordEvidence/items/properties/status/anyOf/2/const", keyword: "const", params: { allowedValue: "skipped" }, message: "must be equal to constant" };
-                                                                if (vErrors === null) {
-                                                                  vErrors = [err33];
-                                                                } else {
-                                                                  vErrors.push(err33);
-                                                                }
-                                                                errors++;
-                                                              }
-                                                              var _valid4 = _errs78 === errors;
-                                                              valid10 = valid10 || _valid4;
-                                                              if (!valid10) {
-                                                                const _errs80 = errors;
-                                                                if (typeof data22 !== "string") {
-                                                                  const err34 = { instancePath: instancePath + "/wordEvidence/" + i2 + "/status", schemaPath: "#/properties/wordEvidence/items/properties/status/anyOf/3/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                                                                  if (vErrors === null) {
-                                                                    vErrors = [err34];
-                                                                  } else {
-                                                                    vErrors.push(err34);
-                                                                  }
-                                                                  errors++;
-                                                                }
-                                                                if ("independent" !== data22) {
-                                                                  const err35 = { instancePath: instancePath + "/wordEvidence/" + i2 + "/status", schemaPath: "#/properties/wordEvidence/items/properties/status/anyOf/3/const", keyword: "const", params: { allowedValue: "independent" }, message: "must be equal to constant" };
-                                                                  if (vErrors === null) {
-                                                                    vErrors = [err35];
-                                                                  } else {
-                                                                    vErrors.push(err35);
-                                                                  }
-                                                                  errors++;
-                                                                }
-                                                                var _valid4 = _errs80 === errors;
-                                                                valid10 = valid10 || _valid4;
-                                                                if (!valid10) {
-                                                                  const _errs82 = errors;
-                                                                  if (typeof data22 !== "string") {
-                                                                    const err36 = { instancePath: instancePath + "/wordEvidence/" + i2 + "/status", schemaPath: "#/properties/wordEvidence/items/properties/status/anyOf/4/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                                                                    if (vErrors === null) {
-                                                                      vErrors = [err36];
-                                                                    } else {
-                                                                      vErrors.push(err36);
-                                                                    }
-                                                                    errors++;
-                                                                  }
-                                                                  if ("supported" !== data22) {
-                                                                    const err37 = { instancePath: instancePath + "/wordEvidence/" + i2 + "/status", schemaPath: "#/properties/wordEvidence/items/properties/status/anyOf/4/const", keyword: "const", params: { allowedValue: "supported" }, message: "must be equal to constant" };
-                                                                    if (vErrors === null) {
-                                                                      vErrors = [err37];
-                                                                    } else {
-                                                                      vErrors.push(err37);
-                                                                    }
-                                                                    errors++;
-                                                                  }
-                                                                  var _valid4 = _errs82 === errors;
-                                                                  valid10 = valid10 || _valid4;
-                                                                  if (!valid10) {
-                                                                    const _errs84 = errors;
-                                                                    if (typeof data22 !== "string") {
-                                                                      const err38 = { instancePath: instancePath + "/wordEvidence/" + i2 + "/status", schemaPath: "#/properties/wordEvidence/items/properties/status/anyOf/5/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-                                                                      if (vErrors === null) {
-                                                                        vErrors = [err38];
-                                                                      } else {
-                                                                        vErrors.push(err38);
-                                                                      }
-                                                                      errors++;
-                                                                    }
-                                                                    if ("retry" !== data22) {
-                                                                      const err39 = { instancePath: instancePath + "/wordEvidence/" + i2 + "/status", schemaPath: "#/properties/wordEvidence/items/properties/status/anyOf/5/const", keyword: "const", params: { allowedValue: "retry" }, message: "must be equal to constant" };
-                                                                      if (vErrors === null) {
-                                                                        vErrors = [err39];
-                                                                      } else {
-                                                                        vErrors.push(err39);
-                                                                      }
-                                                                      errors++;
-                                                                    }
-                                                                    var _valid4 = _errs84 === errors;
-                                                                    valid10 = valid10 || _valid4;
-                                                                  }
+                                                                if (func2(data22) < 1) {
+                                                                  validate13.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/word", schemaPath: "#/properties/wordEvidence/items/properties/word/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" }];
+                                                                  return false;
                                                                 }
                                                               }
-                                                            }
-                                                          }
-                                                          if (!valid10) {
-                                                            const err40 = { instancePath: instancePath + "/wordEvidence/" + i2 + "/status", schemaPath: "#/properties/wordEvidence/items/properties/status/anyOf", keyword: "anyOf", params: {}, message: "must match a schema in anyOf" };
-                                                            if (vErrors === null) {
-                                                              vErrors = [err40];
                                                             } else {
-                                                              vErrors.push(err40);
-                                                            }
-                                                            errors++;
-                                                            validate13.errors = vErrors;
-                                                            return false;
-                                                          } else {
-                                                            errors = _errs73;
-                                                            if (vErrors !== null) {
-                                                              if (_errs73) {
-                                                                vErrors.length = _errs73;
-                                                              } else {
-                                                                vErrors = null;
-                                                              }
+                                                              validate13.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/word", schemaPath: "#/properties/wordEvidence/items/properties/word/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                                                              return false;
                                                             }
                                                           }
                                                           var valid9 = _errs72 === errors;
@@ -3260,59 +3189,194 @@ var require_validators = __commonJS({
                                                           var valid9 = true;
                                                         }
                                                         if (valid9) {
-                                                          if (data19.firstSeenAt !== void 0) {
-                                                            let data23 = data19.firstSeenAt;
-                                                            const _errs86 = errors;
-                                                            if (errors === _errs86) {
-                                                              if (errors === _errs86) {
-                                                                if (typeof data23 === "string") {
-                                                                  if (func2(data23) > 30) {
-                                                                    validate13.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/firstSeenAt", schemaPath: "#/properties/wordEvidence/items/properties/firstSeenAt/maxLength", keyword: "maxLength", params: { limit: 30 }, message: "must NOT have more than 30 characters" }];
-                                                                    return false;
+                                                          if (data19.status !== void 0) {
+                                                            let data23 = data19.status;
+                                                            const _errs74 = errors;
+                                                            const _errs75 = errors;
+                                                            let valid10 = false;
+                                                            const _errs76 = errors;
+                                                            if (typeof data23 !== "string") {
+                                                              const err28 = { instancePath: instancePath + "/wordEvidence/" + i2 + "/status", schemaPath: "#/properties/wordEvidence/items/properties/status/anyOf/0/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                                              if (vErrors === null) {
+                                                                vErrors = [err28];
+                                                              } else {
+                                                                vErrors.push(err28);
+                                                              }
+                                                              errors++;
+                                                            }
+                                                            if ("unpracticed" !== data23) {
+                                                              const err29 = { instancePath: instancePath + "/wordEvidence/" + i2 + "/status", schemaPath: "#/properties/wordEvidence/items/properties/status/anyOf/0/const", keyword: "const", params: { allowedValue: "unpracticed" }, message: "must be equal to constant" };
+                                                              if (vErrors === null) {
+                                                                vErrors = [err29];
+                                                              } else {
+                                                                vErrors.push(err29);
+                                                              }
+                                                              errors++;
+                                                            }
+                                                            var _valid4 = _errs76 === errors;
+                                                            valid10 = valid10 || _valid4;
+                                                            if (!valid10) {
+                                                              const _errs78 = errors;
+                                                              if (typeof data23 !== "string") {
+                                                                const err30 = { instancePath: instancePath + "/wordEvidence/" + i2 + "/status", schemaPath: "#/properties/wordEvidence/items/properties/status/anyOf/1/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                                                if (vErrors === null) {
+                                                                  vErrors = [err30];
+                                                                } else {
+                                                                  vErrors.push(err30);
+                                                                }
+                                                                errors++;
+                                                              }
+                                                              if ("needs_retry" !== data23) {
+                                                                const err31 = { instancePath: instancePath + "/wordEvidence/" + i2 + "/status", schemaPath: "#/properties/wordEvidence/items/properties/status/anyOf/1/const", keyword: "const", params: { allowedValue: "needs_retry" }, message: "must be equal to constant" };
+                                                                if (vErrors === null) {
+                                                                  vErrors = [err31];
+                                                                } else {
+                                                                  vErrors.push(err31);
+                                                                }
+                                                                errors++;
+                                                              }
+                                                              var _valid4 = _errs78 === errors;
+                                                              valid10 = valid10 || _valid4;
+                                                              if (!valid10) {
+                                                                const _errs80 = errors;
+                                                                if (typeof data23 !== "string") {
+                                                                  const err32 = { instancePath: instancePath + "/wordEvidence/" + i2 + "/status", schemaPath: "#/properties/wordEvidence/items/properties/status/anyOf/2/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                                                  if (vErrors === null) {
+                                                                    vErrors = [err32];
                                                                   } else {
-                                                                    if (!pattern0.test(data23)) {
-                                                                      validate13.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/firstSeenAt", schemaPath: "#/properties/wordEvidence/items/properties/firstSeenAt/pattern", keyword: "pattern", params: { pattern: "Z$" }, message: 'must match pattern "Z$"' }];
-                                                                      return false;
+                                                                    vErrors.push(err32);
+                                                                  }
+                                                                  errors++;
+                                                                }
+                                                                if ("skipped" !== data23) {
+                                                                  const err33 = { instancePath: instancePath + "/wordEvidence/" + i2 + "/status", schemaPath: "#/properties/wordEvidence/items/properties/status/anyOf/2/const", keyword: "const", params: { allowedValue: "skipped" }, message: "must be equal to constant" };
+                                                                  if (vErrors === null) {
+                                                                    vErrors = [err33];
+                                                                  } else {
+                                                                    vErrors.push(err33);
+                                                                  }
+                                                                  errors++;
+                                                                }
+                                                                var _valid4 = _errs80 === errors;
+                                                                valid10 = valid10 || _valid4;
+                                                                if (!valid10) {
+                                                                  const _errs82 = errors;
+                                                                  if (typeof data23 !== "string") {
+                                                                    const err34 = { instancePath: instancePath + "/wordEvidence/" + i2 + "/status", schemaPath: "#/properties/wordEvidence/items/properties/status/anyOf/3/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                                                    if (vErrors === null) {
+                                                                      vErrors = [err34];
                                                                     } else {
-                                                                      if (!formats4.validate(data23)) {
-                                                                        validate13.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/firstSeenAt", schemaPath: "#/properties/wordEvidence/items/properties/firstSeenAt/format", keyword: "format", params: { format: "date-time" }, message: 'must match format "date-time"' }];
-                                                                        return false;
+                                                                      vErrors.push(err34);
+                                                                    }
+                                                                    errors++;
+                                                                  }
+                                                                  if ("independent" !== data23) {
+                                                                    const err35 = { instancePath: instancePath + "/wordEvidence/" + i2 + "/status", schemaPath: "#/properties/wordEvidence/items/properties/status/anyOf/3/const", keyword: "const", params: { allowedValue: "independent" }, message: "must be equal to constant" };
+                                                                    if (vErrors === null) {
+                                                                      vErrors = [err35];
+                                                                    } else {
+                                                                      vErrors.push(err35);
+                                                                    }
+                                                                    errors++;
+                                                                  }
+                                                                  var _valid4 = _errs82 === errors;
+                                                                  valid10 = valid10 || _valid4;
+                                                                  if (!valid10) {
+                                                                    const _errs84 = errors;
+                                                                    if (typeof data23 !== "string") {
+                                                                      const err36 = { instancePath: instancePath + "/wordEvidence/" + i2 + "/status", schemaPath: "#/properties/wordEvidence/items/properties/status/anyOf/4/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                                                      if (vErrors === null) {
+                                                                        vErrors = [err36];
+                                                                      } else {
+                                                                        vErrors.push(err36);
                                                                       }
+                                                                      errors++;
+                                                                    }
+                                                                    if ("supported" !== data23) {
+                                                                      const err37 = { instancePath: instancePath + "/wordEvidence/" + i2 + "/status", schemaPath: "#/properties/wordEvidence/items/properties/status/anyOf/4/const", keyword: "const", params: { allowedValue: "supported" }, message: "must be equal to constant" };
+                                                                      if (vErrors === null) {
+                                                                        vErrors = [err37];
+                                                                      } else {
+                                                                        vErrors.push(err37);
+                                                                      }
+                                                                      errors++;
+                                                                    }
+                                                                    var _valid4 = _errs84 === errors;
+                                                                    valid10 = valid10 || _valid4;
+                                                                    if (!valid10) {
+                                                                      const _errs86 = errors;
+                                                                      if (typeof data23 !== "string") {
+                                                                        const err38 = { instancePath: instancePath + "/wordEvidence/" + i2 + "/status", schemaPath: "#/properties/wordEvidence/items/properties/status/anyOf/5/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+                                                                        if (vErrors === null) {
+                                                                          vErrors = [err38];
+                                                                        } else {
+                                                                          vErrors.push(err38);
+                                                                        }
+                                                                        errors++;
+                                                                      }
+                                                                      if ("retry" !== data23) {
+                                                                        const err39 = { instancePath: instancePath + "/wordEvidence/" + i2 + "/status", schemaPath: "#/properties/wordEvidence/items/properties/status/anyOf/5/const", keyword: "const", params: { allowedValue: "retry" }, message: "must be equal to constant" };
+                                                                        if (vErrors === null) {
+                                                                          vErrors = [err39];
+                                                                        } else {
+                                                                          vErrors.push(err39);
+                                                                        }
+                                                                        errors++;
+                                                                      }
+                                                                      var _valid4 = _errs86 === errors;
+                                                                      valid10 = valid10 || _valid4;
                                                                     }
                                                                   }
-                                                                } else {
-                                                                  validate13.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/firstSeenAt", schemaPath: "#/properties/wordEvidence/items/properties/firstSeenAt/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
-                                                                  return false;
                                                                 }
                                                               }
                                                             }
-                                                            var valid9 = _errs86 === errors;
+                                                            if (!valid10) {
+                                                              const err40 = { instancePath: instancePath + "/wordEvidence/" + i2 + "/status", schemaPath: "#/properties/wordEvidence/items/properties/status/anyOf", keyword: "anyOf", params: {}, message: "must match a schema in anyOf" };
+                                                              if (vErrors === null) {
+                                                                vErrors = [err40];
+                                                              } else {
+                                                                vErrors.push(err40);
+                                                              }
+                                                              errors++;
+                                                              validate13.errors = vErrors;
+                                                              return false;
+                                                            } else {
+                                                              errors = _errs75;
+                                                              if (vErrors !== null) {
+                                                                if (_errs75) {
+                                                                  vErrors.length = _errs75;
+                                                                } else {
+                                                                  vErrors = null;
+                                                                }
+                                                              }
+                                                            }
+                                                            var valid9 = _errs74 === errors;
                                                           } else {
                                                             var valid9 = true;
                                                           }
                                                           if (valid9) {
-                                                            if (data19.lastSeenAt !== void 0) {
-                                                              let data24 = data19.lastSeenAt;
+                                                            if (data19.firstSeenAt !== void 0) {
+                                                              let data24 = data19.firstSeenAt;
                                                               const _errs88 = errors;
                                                               if (errors === _errs88) {
                                                                 if (errors === _errs88) {
                                                                   if (typeof data24 === "string") {
                                                                     if (func2(data24) > 30) {
-                                                                      validate13.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/lastSeenAt", schemaPath: "#/properties/wordEvidence/items/properties/lastSeenAt/maxLength", keyword: "maxLength", params: { limit: 30 }, message: "must NOT have more than 30 characters" }];
+                                                                      validate13.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/firstSeenAt", schemaPath: "#/properties/wordEvidence/items/properties/firstSeenAt/maxLength", keyword: "maxLength", params: { limit: 30 }, message: "must NOT have more than 30 characters" }];
                                                                       return false;
                                                                     } else {
                                                                       if (!pattern0.test(data24)) {
-                                                                        validate13.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/lastSeenAt", schemaPath: "#/properties/wordEvidence/items/properties/lastSeenAt/pattern", keyword: "pattern", params: { pattern: "Z$" }, message: 'must match pattern "Z$"' }];
+                                                                        validate13.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/firstSeenAt", schemaPath: "#/properties/wordEvidence/items/properties/firstSeenAt/pattern", keyword: "pattern", params: { pattern: "Z$" }, message: 'must match pattern "Z$"' }];
                                                                         return false;
                                                                       } else {
                                                                         if (!formats4.validate(data24)) {
-                                                                          validate13.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/lastSeenAt", schemaPath: "#/properties/wordEvidence/items/properties/lastSeenAt/format", keyword: "format", params: { format: "date-time" }, message: 'must match format "date-time"' }];
+                                                                          validate13.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/firstSeenAt", schemaPath: "#/properties/wordEvidence/items/properties/firstSeenAt/format", keyword: "format", params: { format: "date-time" }, message: 'must match format "date-time"' }];
                                                                           return false;
                                                                         }
                                                                       }
                                                                     }
                                                                   } else {
-                                                                    validate13.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/lastSeenAt", schemaPath: "#/properties/wordEvidence/items/properties/lastSeenAt/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
+                                                                    validate13.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/firstSeenAt", schemaPath: "#/properties/wordEvidence/items/properties/firstSeenAt/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
                                                                     return false;
                                                                   }
                                                                 }
@@ -3322,17 +3386,28 @@ var require_validators = __commonJS({
                                                               var valid9 = true;
                                                             }
                                                             if (valid9) {
-                                                              if (data19.independentCount !== void 0) {
-                                                                let data25 = data19.independentCount;
+                                                              if (data19.lastSeenAt !== void 0) {
+                                                                let data25 = data19.lastSeenAt;
                                                                 const _errs90 = errors;
-                                                                if (!(typeof data25 == "number" && (!(data25 % 1) && !isNaN(data25)) && isFinite(data25))) {
-                                                                  validate13.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/independentCount", schemaPath: "#/properties/wordEvidence/items/properties/independentCount/type", keyword: "type", params: { type: "integer" }, message: "must be integer" }];
-                                                                  return false;
-                                                                }
                                                                 if (errors === _errs90) {
-                                                                  if (typeof data25 == "number" && isFinite(data25)) {
-                                                                    if (data25 < 0 || isNaN(data25)) {
-                                                                      validate13.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/independentCount", schemaPath: "#/properties/wordEvidence/items/properties/independentCount/minimum", keyword: "minimum", params: { comparison: ">=", limit: 0 }, message: "must be >= 0" }];
+                                                                  if (errors === _errs90) {
+                                                                    if (typeof data25 === "string") {
+                                                                      if (func2(data25) > 30) {
+                                                                        validate13.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/lastSeenAt", schemaPath: "#/properties/wordEvidence/items/properties/lastSeenAt/maxLength", keyword: "maxLength", params: { limit: 30 }, message: "must NOT have more than 30 characters" }];
+                                                                        return false;
+                                                                      } else {
+                                                                        if (!pattern0.test(data25)) {
+                                                                          validate13.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/lastSeenAt", schemaPath: "#/properties/wordEvidence/items/properties/lastSeenAt/pattern", keyword: "pattern", params: { pattern: "Z$" }, message: 'must match pattern "Z$"' }];
+                                                                          return false;
+                                                                        } else {
+                                                                          if (!formats4.validate(data25)) {
+                                                                            validate13.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/lastSeenAt", schemaPath: "#/properties/wordEvidence/items/properties/lastSeenAt/format", keyword: "format", params: { format: "date-time" }, message: 'must match format "date-time"' }];
+                                                                            return false;
+                                                                          }
+                                                                        }
+                                                                      }
+                                                                    } else {
+                                                                      validate13.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/lastSeenAt", schemaPath: "#/properties/wordEvidence/items/properties/lastSeenAt/type", keyword: "type", params: { type: "string" }, message: "must be string" }];
                                                                       return false;
                                                                     }
                                                                   }
@@ -3342,17 +3417,17 @@ var require_validators = __commonJS({
                                                                 var valid9 = true;
                                                               }
                                                               if (valid9) {
-                                                                if (data19.supportedCount !== void 0) {
-                                                                  let data26 = data19.supportedCount;
+                                                                if (data19.independentCount !== void 0) {
+                                                                  let data26 = data19.independentCount;
                                                                   const _errs92 = errors;
                                                                   if (!(typeof data26 == "number" && (!(data26 % 1) && !isNaN(data26)) && isFinite(data26))) {
-                                                                    validate13.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/supportedCount", schemaPath: "#/properties/wordEvidence/items/properties/supportedCount/type", keyword: "type", params: { type: "integer" }, message: "must be integer" }];
+                                                                    validate13.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/independentCount", schemaPath: "#/properties/wordEvidence/items/properties/independentCount/type", keyword: "type", params: { type: "integer" }, message: "must be integer" }];
                                                                     return false;
                                                                   }
                                                                   if (errors === _errs92) {
                                                                     if (typeof data26 == "number" && isFinite(data26)) {
                                                                       if (data26 < 0 || isNaN(data26)) {
-                                                                        validate13.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/supportedCount", schemaPath: "#/properties/wordEvidence/items/properties/supportedCount/minimum", keyword: "minimum", params: { comparison: ">=", limit: 0 }, message: "must be >= 0" }];
+                                                                        validate13.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/independentCount", schemaPath: "#/properties/wordEvidence/items/properties/independentCount/minimum", keyword: "minimum", params: { comparison: ">=", limit: 0 }, message: "must be >= 0" }];
                                                                         return false;
                                                                       }
                                                                     }
@@ -3360,6 +3435,27 @@ var require_validators = __commonJS({
                                                                   var valid9 = _errs92 === errors;
                                                                 } else {
                                                                   var valid9 = true;
+                                                                }
+                                                                if (valid9) {
+                                                                  if (data19.supportedCount !== void 0) {
+                                                                    let data27 = data19.supportedCount;
+                                                                    const _errs94 = errors;
+                                                                    if (!(typeof data27 == "number" && (!(data27 % 1) && !isNaN(data27)) && isFinite(data27))) {
+                                                                      validate13.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/supportedCount", schemaPath: "#/properties/wordEvidence/items/properties/supportedCount/type", keyword: "type", params: { type: "integer" }, message: "must be integer" }];
+                                                                      return false;
+                                                                    }
+                                                                    if (errors === _errs94) {
+                                                                      if (typeof data27 == "number" && isFinite(data27)) {
+                                                                        if (data27 < 0 || isNaN(data27)) {
+                                                                          validate13.errors = [{ instancePath: instancePath + "/wordEvidence/" + i2 + "/supportedCount", schemaPath: "#/properties/wordEvidence/items/properties/supportedCount/minimum", keyword: "minimum", params: { comparison: ">=", limit: 0 }, message: "must be >= 0" }];
+                                                                          return false;
+                                                                        }
+                                                                      }
+                                                                    }
+                                                                    var valid9 = _errs94 === errors;
+                                                                  } else {
+                                                                    var valid9 = true;
+                                                                  }
                                                                 }
                                                               }
                                                             }
@@ -3410,7 +3506,7 @@ var require_validators = __commonJS({
       return errors === 0;
     }
     exports.ReviewItem = validate14;
-    var schema15 = { "type": "object", "required": ["id", "familyId", "childId", "sourceRecordId", "wordKey", "word", "dueAt", "status", "completedAt"], "properties": { "id": { "type": "string", "format": "uuid", "minLength": 36, "maxLength": 36 }, "familyId": { "type": "string", "format": "uuid", "minLength": 36, "maxLength": 36 }, "childId": { "type": "string", "format": "uuid", "minLength": 36, "maxLength": 36 }, "sourceRecordId": { "type": "string", "format": "uuid", "minLength": 36, "maxLength": 36 }, "wordKey": { "type": "string", "minLength": 1, "maxLength": 120 }, "word": { "type": "string", "minLength": 1, "maxLength": 80 }, "dueAt": { "type": "string", "format": "date-time", "pattern": "Z$", "maxLength": 30 }, "status": { "anyOf": [{ "type": "string", "const": "due" }, { "type": "string", "const": "completed" }, { "type": "string", "const": "skipped" }] }, "completedAt": { "anyOf": [{ "type": "string", "format": "date-time", "pattern": "Z$", "maxLength": 30 }, { "type": "null" }] } }, "additionalProperties": false };
+    var schema15 = { "type": "object", "required": ["id", "familyId", "childId", "sourceRecordId", "wordKey", "word", "dueAt", "status", "completedAt"], "properties": { "id": { "type": "string", "format": "uuid", "minLength": 36, "maxLength": 36 }, "familyId": { "type": "string", "format": "uuid", "minLength": 36, "maxLength": 36 }, "childId": { "type": "string", "format": "uuid", "minLength": 36, "maxLength": 36 }, "sourceRecordId": { "type": "string", "format": "uuid", "minLength": 36, "maxLength": 36 }, "wordKey": { "type": "string", "minLength": 1, "maxLength": 400 }, "word": { "type": "string", "minLength": 1, "maxLength": 80 }, "dueAt": { "type": "string", "format": "date-time", "pattern": "Z$", "maxLength": 30 }, "status": { "anyOf": [{ "type": "string", "const": "due" }, { "type": "string", "const": "completed" }, { "type": "string", "const": "skipped" }] }, "completedAt": { "anyOf": [{ "type": "string", "format": "date-time", "pattern": "Z$", "maxLength": 30 }, { "type": "null" }] } }, "additionalProperties": false };
     function validate14(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
       let vErrors = null;
       let errors = 0;
@@ -3423,7 +3519,7 @@ var require_validators = __commonJS({
           } else {
             const _errs1 = errors;
             for (const key0 in data) {
-              if (!func13.call(schema15.properties, key0)) {
+              if (!func15.call(schema15.properties, key0)) {
                 validate14.errors = [{ instancePath, schemaPath: "#/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" }];
                 return false;
                 break;
@@ -3559,8 +3655,8 @@ var require_validators = __commonJS({
                         const _errs10 = errors;
                         if (errors === _errs10) {
                           if (typeof data4 === "string") {
-                            if (func2(data4) > 120) {
-                              validate14.errors = [{ instancePath: instancePath + "/wordKey", schemaPath: "#/properties/wordKey/maxLength", keyword: "maxLength", params: { limit: 120 }, message: "must NOT have more than 120 characters" }];
+                            if (func2(data4) > 400) {
+                              validate14.errors = [{ instancePath: instancePath + "/wordKey", schemaPath: "#/properties/wordKey/maxLength", keyword: "maxLength", params: { limit: 400 }, message: "must NOT have more than 400 characters" }];
                               return false;
                             } else {
                               if (func2(data4) < 1) {
@@ -4018,7 +4114,7 @@ var require_validators = __commonJS({
           } else {
             const _errs1 = errors;
             for (const key0 in data) {
-              if (!func13.call(schema17.properties, key0)) {
+              if (!func15.call(schema17.properties, key0)) {
                 validate16.errors = [{ instancePath, schemaPath: "#/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" }];
                 return false;
                 break;
@@ -4748,7 +4844,7 @@ var require_validators = __commonJS({
           } else {
             const _errs1 = errors;
             for (const key0 in data) {
-              if (!func13.call(schema19.properties, key0)) {
+              if (!func15.call(schema19.properties, key0)) {
                 validate18.errors = [{ instancePath, schemaPath: "#/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" }];
                 return false;
                 break;
@@ -5331,7 +5427,7 @@ var require_validators = __commonJS({
           } else {
             const _errs1 = errors;
             for (const key0 in data) {
-              if (!func13.call(schema21.properties, key0)) {
+              if (!func15.call(schema21.properties, key0)) {
                 validate20.errors = [{ instancePath, schemaPath: "#/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" }];
                 return false;
                 break;
@@ -6258,7 +6354,7 @@ var require_validators = __commonJS({
           } else {
             const _errs1 = errors;
             for (const key0 in data) {
-              if (!func13.call(schema23.properties, key0)) {
+              if (!func15.call(schema23.properties, key0)) {
                 validate22.errors = [{ instancePath, schemaPath: "#/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" }];
                 return false;
                 break;

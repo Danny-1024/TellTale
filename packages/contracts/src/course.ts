@@ -122,7 +122,10 @@ export interface CourseSnapshot {
   mistakes: MistakeReview[];
   mode: 'adult' | 'child';
   phase: 'prepare' | 'review' | 'learning' | 'finished';
-  kind: 'sample' | 'class';
+  kind: 'sample' | 'class' | 'family';
+  // 儿童页面只收到课堂类型，成人设置才包含复习词和授权状态。
+  familyPreparation?: { voiceInput: boolean; reviewWords: string[]; suggestion?: string };
+  requiresAdultCode?: boolean;
   settings: CourseSettings;
   lesson: StoryLesson | null;
   job: CourseJob | null;

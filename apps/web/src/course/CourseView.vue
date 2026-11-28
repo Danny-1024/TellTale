@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { adjacentSentence, REVIEW_TABS } from './experience';
 import { useCourse } from './useCourse';
 import MistakeReviewList from './MistakeReviewList.vue';
+import AdultProof from '../family/AdultProof.vue';
 import AdultRecordingPanel from './AdultRecordingPanel.vue';
 import { SAMPLE_CATALOG } from './sampleCatalog';
 import type { StoryExercise } from '@telltale/contracts';
@@ -14,6 +15,7 @@ import {
 } from '@telltale/contracts';
 
 const {
+  proof,
   stage,
   session,
   review,
@@ -278,6 +280,7 @@ function matchAnswer(item: StoryExercise, id: string) {
     class="course-app"
     :class="{ 'reduce-motion': settings.reduceMotion, 'child-course': isChild }"
   >
+    <AdultProof ref="proof" />
     <a class="skip-link" href="#course-main" @click.prevent="focusTitle">跳到当前任务</a>
     <header class="topbar">
       <a
@@ -330,6 +333,12 @@ function matchAnswer(item: StoryExercise, id: string) {
         <h1 data-title tabindex="-1">{{ title }}</h1>
         <p v-if="selectedClassic">《{{ selectedClassic.title }}》 · 选择本课的学习支持。</p>
         <p v-else>选择适合本课的学习支持，然后准备故事。</p>
+        <p v-if="session?.kind === 'family'" class="notice">
+          家庭课程 · 本课记录仅保存到已选择的儿童档案。<span
+            v-if="session.familyPreparation?.reviewWords.length"
+            >复习词 {{ session.familyPreparation.reviewWords.join('、') }}</span
+          >
+        </p>
         <p v-if="nextLessonSuggestion" class="notice">
           已采用的陪伴建议：{{ nextLessonSuggestion }} 本次沿用上课难度
           {{ { L: '轻松', M: '适中', H: '挑战' }[difficulty] }}，可以在故事输入页调整。
@@ -1233,7 +1242,13 @@ function matchAnswer(item: StoryExercise, id: string) {
           </article>
         </div>
         <div class="action-row">
-          <p class="soft small">本课记录只在当前课堂保留，请在结束前保存作品。</p>
+          <p class="soft small">
+            {{
+              session?.kind === 'family'
+                ? '本课练习记录已保存到家庭档案。返回成人模式需要个人登录码。'
+                : '本课记录只在当前课堂保留，请在结束前保存作品。'
+            }}
+          </p>
           <!-- 结课后的配图读取仍可能未结束，等待操作完成再确认清理，避免对话框被旧操作覆盖。 -->
           <button class="button outline" :disabled="busy" @click="dialog = 'close'">
             结束并清理本课
@@ -1401,7 +1416,13 @@ function matchAnswer(item: StoryExercise, id: string) {
         </button>
       </template>
       <template v-else-if="dialog === 'close'">
-        <p>本课故事、练习和记录将关闭访问并从在线课堂清理。请先下载需要保留的作品。</p>
+        <p>
+          {{
+            session?.kind === 'family'
+              ? '将关闭本课，已保存的家庭学习记录仍可由成人验证查看。'
+              : '本课故事、练习和记录将关闭访问并从在线课堂清理。请先下载需要保留的作品。'
+          }}
+        </p>
         <button class="button outline" @click="dialog = null">留在本课</button
         ><button class="button primary" :disabled="busy" @click="close">
           确认结束本课

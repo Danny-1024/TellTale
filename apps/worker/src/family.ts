@@ -1,3 +1,4 @@
+import { delayedEvidence, type ApprovedEvidence, type FamilyCourse } from './learning';
 import { FamilyAccounts, type AccountSession, type LoginRequest } from './family-accounts';
 import { DurableObject } from 'cloudflare:workers';
 import { hasContactInformation } from '@telltale/contracts';
@@ -75,6 +76,8 @@ export class FamilyStore extends DurableObject<Env> {
         id TEXT PRIMARY KEY, operation_id TEXT NOT NULL UNIQUE, request_hash TEXT NOT NULL,
         child_id TEXT NOT NULL, finished_at TEXT NOT NULL, value TEXT NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS family_approved (record_id TEXT PRIMARY KEY,child_id TEXT NOT NULL,value TEXT NOT NULL);
+      CREATE INDEX IF NOT EXISTS record_by_child_time ON family_learning_records(child_id,finished_at);
       CREATE TABLE IF NOT EXISTS family_reviews (
         id TEXT PRIMARY KEY, child_id TEXT NOT NULL, source_record_id TEXT NOT NULL,
         word_key TEXT NOT NULL, value TEXT NOT NULL,
@@ -285,6 +288,7 @@ export class FamilyStore extends DurableObject<Env> {
 
   #clearChildData(childId: string) {
     this.#accounts.removeChild(childId);
+    this.ctx.storage.sql.exec('DELETE FROM family_approved WHERE child_id=?', childId);
     this.ctx.storage.sql.exec('DELETE FROM family_operations');
     this.ctx.storage.sql.exec('DELETE FROM family_learning_records WHERE child_id=?', childId);
     this.ctx.storage.sql.exec(
@@ -304,9 +308,128 @@ export class FamilyStore extends DurableObject<Env> {
     );
   }
 
+  // 课堂只交给家庭存储已审核的版本快照，禁止导入原始中文故事、答案、录音或成人凭据。
+  #saveEvidence(record: LearningRecord, approved: ApprovedEvidence) {
+    const sql = this.ctx.storage.sql;
+    const previous = sql
+      .exec<{ record: string; approved: string }>(
+        'SELECT r.value AS record,a.value AS approved FROM family_learning_records r JOIN family_approved a ON a.record_id=r.id WHERE r.child_id=? AND r.finished_at<=? ORDER BY r.finished_at DESC',
+        record.childId,
+        new Date(Date.parse(record.finishedAt) - 86400000).toISOString(),
+      )
+      .toArray();
+    for (const evidence of record.wordEvidence) {
+      if (!evidence.independentCount) continue;
+      for (const source of previous) {
+        const earlier = JSON.parse(source.record) as LearningRecord;
+        if (
+          !delayedEvidence(earlier, JSON.parse(source.approved), record, approved, evidence.wordKey)
+        )
+          continue;
+        evidence.previousEvidenceId = earlier.id;
+        // 未在家庭记录页打开过的到期项目也要标记，避免学习后才重复生成。
+        for (const row of previous) {
+          const candidate = JSON.parse(row.record) as LearningRecord;
+          if (
+            !delayedEvidence(
+              candidate,
+              JSON.parse(row.approved),
+              record,
+              approved,
+              evidence.wordKey,
+            )
+          )
+            continue;
+          const existing = this.#jsonRows<ReviewItem>(
+            'family_reviews',
+            ' WHERE source_record_id=? AND word_key=?',
+            [candidate.id, evidence.wordKey],
+          )[0];
+          const item: ReviewItem = {
+            id: existing?.id ?? crypto.randomUUID(),
+            familyId: record.familyId,
+            childId: record.childId,
+            sourceRecordId: candidate.id,
+            wordKey: evidence.wordKey,
+            word: evidence.word,
+            dueAt: new Date(Date.parse(candidate.finishedAt) + 86400000).toISOString(),
+            status: 'completed',
+            completedAt: record.finishedAt,
+          };
+          assertFamilyContract('ReviewItem', item);
+          if (!existing || existing.status === 'due')
+            sql.exec(
+              'INSERT INTO family_reviews VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET value=excluded.value',
+              item.id,
+              item.childId,
+              item.sourceRecordId,
+              item.wordKey,
+              JSON.stringify(item),
+            );
+        }
+        break;
+      }
+    }
+    sql.exec(
+      'INSERT INTO family_approved(record_id,child_id,value) VALUES(?,?,?)',
+      record.id,
+      record.childId,
+      JSON.stringify(approved),
+    );
+    sql.exec('DELETE FROM family_suggestions WHERE child_id=?', record.childId);
+  }
+
+  openCourse(
+    familyId: string,
+    sessionHash: string,
+    courseId: string,
+    childId: string,
+    reviewKeys: string[],
+  ): FamilyResult<FamilyCourse> {
+    return this.#result(() =>
+      this.ctx.storage.transactionSync(() => {
+        const session = this.#accounts.session(familyId, sessionHash);
+        const principal = this.#principal(session.principal);
+        const state = this.#child(principal, childId, 'learningRecords');
+        const reviewWords = reviewKeys.map((key) => {
+          const record = this.ctx.storage.sql
+            .exec<{ word: string }>(
+              "SELECT json_extract(e.value,'$.word') AS word FROM family_learning_records r,json_each(r.value,'$.wordEvidence') e WHERE r.child_id=? AND json_extract(e.value,'$.wordKey')=? LIMIT 1",
+              childId,
+              key,
+            )
+            .toArray()[0];
+          requireCondition(
+            record && key.includes('|'),
+            404,
+            'RESOURCE_NOT_FOUND',
+            '请选择当前儿童的历史词语。',
+          );
+          return { word: record.word, meaning: key.slice(key.indexOf('|') + 1) };
+        });
+        const tip = this.#jsonRows<FamilySuggestion>('family_suggestions', ' WHERE child_id=?', [
+          childId,
+        ])[0];
+        this.#accounts.bindCourse(sessionHash, courseId, childId);
+        return {
+          familyId,
+          sessionHash,
+          adultId: principal.adultId,
+          childId,
+          voiceInput: state.consents.adultVoice.granted,
+          reviewWords,
+          ...(tip?.adoptedAt && tip.feedback !== 'not_helpful'
+            ? { suggestion: tip.title + '。' + tip.reason }
+            : {}),
+        };
+      }),
+    );
+  }
+
   async recordLearning(
     identity: unknown,
     input: unknown,
+    approved?: ApprovedEvidence,
   ): Promise<FamilyResult<LearningRecordReceipt>> {
     const validated = this.#result(() => {
       const principal = this.#principal(identity);
@@ -315,7 +438,7 @@ export class FamilyStore extends DurableObject<Env> {
     });
     if (!validated.ok) return validated;
     const { principal, record } = validated.value;
-    const hash = await digest(canonical(record));
+    const hash = await digest(canonical({ record, approved: approved ?? null }));
     return this.#result(() =>
       this.ctx.storage.transactionSync(() => {
         const state = this.#child(principal, record.childId, 'learningRecords');
@@ -347,6 +470,7 @@ export class FamilyStore extends DurableObject<Env> {
           attempts: record.attempts,
           wordEvidence: record.wordEvidence,
         };
+        if (approved) this.#saveEvidence(value, approved);
         assertFamilyContract('LearningRecord', value);
         this.ctx.storage.sql.exec(
           'INSERT INTO family_learning_records(id,operation_id,request_hash,child_id,finished_at,value) VALUES(?,?,?,?,?,?)',
@@ -391,7 +515,8 @@ export class FamilyStore extends DurableObject<Env> {
           const dueAt = Date.parse(record.finishedAt) + 24 * 60 * 60_000;
           if (dueAt > now) continue;
           for (const evidence of record.wordEvidence) {
-            if (evidence.status === 'independent') continue;
+            // 上次独立完成的词同样进入计划；普通复练不直接获得延迟独立证据。
+            if (evidence.status === 'unpracticed') continue;
             const exists = this.ctx.storage.sql
               .exec<{ id: string }>(
                 'SELECT id FROM family_reviews WHERE source_record_id=? AND word_key=?',
@@ -509,7 +634,7 @@ export class FamilyStore extends DurableObject<Env> {
       if (!records.length) return null;
       const word = records
         .flatMap((record) => record.wordEvidence)
-        .find((item) => item.status !== 'independent');
+        .find((item) => ['supported', 'retry', 'needs_retry', 'skipped'].includes(item.status));
       const supported = records.some((record) =>
         record.attempts.some((attempt) => attempt.support.length > 0),
       );
@@ -563,10 +688,33 @@ export class FamilyStore extends DurableObject<Env> {
         requireCondition(row, 404, 'RESOURCE_NOT_FOUND', '找不到建议。');
         const suggestion = JSON.parse(row.value) as FamilySuggestion;
         this.#child(principal, suggestion.childId, 'learningRecords');
-        if (action.action === 'adopt') suggestion.adoptedAt = new Date().toISOString();
+        // 同一次提交重放不会重复采用，也不能用其他动作覆盖回执。
+        const prior = this.ctx.storage.sql
+          .exec<{ request_hash: string; value: string }>(
+            'SELECT request_hash,value FROM family_operations WHERE operation_id=? AND expires_at>?',
+            action.operationId,
+            Date.now(),
+          )
+          .toArray()[0];
+        if (prior) {
+          requireCondition(
+            prior.request_hash === hash,
+            409,
+            'IDEMPOTENCY_CONFLICT',
+            '同一操作编号不能提交不同内容。',
+          );
+          return JSON.parse(prior.value) as FamilySuggestion;
+        }
+        if (action.action === 'adopt') {
+          suggestion.adoptedAt = new Date().toISOString();
+          if (suggestion.feedback === 'not_helpful') suggestion.feedback = null;
+        }
         if (action.action === 'clear') suggestion.adoptedAt = null;
         if (action.action === 'helpful') suggestion.feedback = 'helpful';
-        if (action.action === 'not_helpful') suggestion.feedback = 'not_helpful';
+        if (action.action === 'not_helpful') {
+          suggestion.feedback = 'not_helpful';
+          suggestion.adoptedAt = null;
+        }
         assertFamilyContract('FamilySuggestion', suggestion);
         this.ctx.storage.sql.exec(
           "UPDATE family_suggestions SET value=? WHERE json_extract(value,'$.id')=?",
@@ -789,6 +937,9 @@ export class FamilyStore extends DurableObject<Env> {
             },
             childId: task.childId,
             records,
+            approved: this.#jsonRows<ApprovedEvidence>('family_approved', ' WHERE child_id=?', [
+              task.childId,
+            ]),
             reviews: this.#jsonRows<ReviewItem>('family_reviews', ' WHERE child_id=?', [
               task.childId,
             ]),
@@ -831,7 +982,9 @@ export class FamilyStore extends DurableObject<Env> {
           task.total = 1;
           task.completed = 1;
         } else {
-          this.ctx.storage.sql.exec('DELETE FROM family_learning_records');
+          this.ctx.storage.sql.exec(
+            'DELETE FROM family_approved; DELETE FROM family_learning_records;',
+          );
           this.ctx.storage.sql.exec('DELETE FROM family_reviews');
           this.ctx.storage.sql.exec('DELETE FROM family_suggestions');
           this.ctx.storage.sql.exec('DELETE FROM family_shares');
@@ -1131,7 +1284,9 @@ export class FamilyStore extends DurableObject<Env> {
           this.#accounts.removeChild();
           // 撤回记录授权会同步关闭长期记录、复习、建议、分享和导出，防止旧回执重新返回资料。
           state.children = [];
-          this.ctx.storage.sql.exec('DELETE FROM family_learning_records');
+          this.ctx.storage.sql.exec(
+            'DELETE FROM family_approved; DELETE FROM family_learning_records;',
+          );
           this.ctx.storage.sql.exec('DELETE FROM family_reviews');
           this.ctx.storage.sql.exec('DELETE FROM family_suggestions');
           this.ctx.storage.sql.exec('DELETE FROM family_shares');
