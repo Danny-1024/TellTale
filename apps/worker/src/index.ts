@@ -1,5 +1,5 @@
 import type { LiveResponse } from '@telltale/contracts';
-import { COURSE_MEDIA_PATH, TELLTALE_VERSION } from '@telltale/contracts';
+import { COURSE_AUDIO_PATH, COURSE_MEDIA_PATH, TELLTALE_VERSION } from '@telltale/contracts';
 import { parseCookie, stringifySetCookie } from 'cookie';
 import { z } from 'zod';
 import {
@@ -85,12 +85,52 @@ export default {
               'COURSE_REQUIRED',
               '请在已审核的课堂中播放朗读。',
             );
+            requireWrite(request, account);
+            requireCondition(
+              account.childId && account.courseId,
+              403,
+              'COURSE_REQUIRED',
+              '请从家庭档案开始一节课。',
+            );
             const quota = await env.QUOTAS.getByName(
               'speech:' + account.principal.familyId,
             ).reserve('asr', 30, 3600000, crypto.randomUUID());
             requireCondition(quota, 429, 'RATE_LIMITED', '转写次数过多，请稍后重试。');
           }
-          return familySpeechHttp(request, env, account, service);
+          return await familySpeechHttp(request, env, account, service, {
+            async verifyCourse() {
+              const latest = await readAccount(request, env);
+              requireCondition(
+                latest &&
+                  account &&
+                  latest.principal.mode === 'adult' &&
+                  latest.sessionHash === account.sessionHash &&
+                  latest.courseId &&
+                  latest.courseId === account.courseId &&
+                  latest.childId === account.childId,
+                403,
+                'COURSE_REQUIRED',
+                '请重新选择家庭课堂。',
+              );
+              const cookieName = secureCookies(request, env)
+                ? '__Host-telltale_session'
+                : 'telltale_session';
+              const [id, secret] = (
+                parseCookie(request.headers.get('cookie') ?? '')[cookieName] ?? ''
+              ).split('.');
+              requireCondition(
+                id === latest.courseId &&
+                  secret &&
+                  (await env.COURSES.getByName(id).allowsRecording(
+                    await digest(secret),
+                    latest.sessionHash,
+                  )),
+                403,
+                'COURSE_REQUIRED',
+                '请在准备故事时确认录音。',
+              );
+            },
+          });
         }
         if (account && service && account.principal.mode === 'adult') {
           if (
@@ -126,6 +166,9 @@ export default {
         });
       }
       const url = new URL(request.url);
+      const audioId = pathname.startsWith(COURSE_AUDIO_PATH)
+        ? uuid.safeParse(pathname.slice(COURSE_AUDIO_PATH.length)).data
+        : undefined;
       const assetId = pathname.startsWith(COURSE_MEDIA_PATH)
         ? uuid.safeParse(pathname.slice(COURSE_MEDIA_PATH.length)).data
         : undefined;
@@ -141,6 +184,7 @@ export default {
           'edit',
           'focus',
           'illustrate',
+          'audio',
           'approve',
           'event',
           'answer',
@@ -151,7 +195,7 @@ export default {
         ].map((name) => `course/${name}`),
       ];
       requireCondition(
-        assetId || routes.includes(pathname.slice('/api/v1/'.length)),
+        audioId || assetId || routes.includes(pathname.slice('/api/v1/'.length)),
         404,
         'NOT_FOUND',
         '找不到该操作。',
@@ -244,16 +288,18 @@ export default {
         '请成人准备一节新课。',
       );
       const [id, secret] = cookie.split('.');
-      const action = assetId
-        ? 'media'
-        : pathname === '/api/v1/session'
-          ? 'session'
-          : pathname.startsWith('/api/v1/course/')
-            ? pathname.slice('/api/v1/course/'.length)
-            : '';
+      const action = audioId
+        ? 'play'
+        : assetId
+          ? 'media'
+          : pathname === '/api/v1/session'
+            ? 'session'
+            : pathname.startsWith('/api/v1/course/')
+              ? pathname.slice('/api/v1/course/'.length)
+              : '';
       requireCondition(
         action &&
-          (['session', 'review', 'report', 'media'].includes(action)
+          (['session', 'review', 'report', 'media', 'play'].includes(action)
             ? request.method === 'GET'
             : write),
         404,
@@ -262,7 +308,7 @@ export default {
       );
       const response = await env.COURSES.getByName(id!).handle(
         action,
-        assetId ?? input,
+        audioId ?? assetId ?? input,
         {
           cookieHash: await digest(secret!),
           csrf: request.headers.get('x-csrf-token') ?? '',

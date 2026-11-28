@@ -15,6 +15,7 @@ export interface StoryWord {
   meaning: string;
   sentenceId: string;
   imageUrl: string | null;
+  audioUrl?: string | null;
 }
 
 export interface StoryOption {
@@ -103,7 +104,8 @@ export interface PracticeReport {
 
 export interface CourseJob {
   id: string;
-  kind?: 'images';
+  kind?: 'images' | 'audio';
+  audioProgress?: { checked: number; total: number };
   status: 'queued' | 'running' | 'ready' | 'failed' | 'cancelled';
   stage: string;
   error: string | null;
@@ -113,6 +115,7 @@ export interface CourseJob {
 }
 
 export const TELLTALE_VERSION = '1.8.0';
+export const COURSE_AUDIO_PATH = '/api/v1/course/audio/';
 export const COURSE_MEDIA_PATH = '/api/v1/course/media/';
 export type IllustrationStatus = 'disabled' | 'required' | 'ready' | 'unavailable';
 
@@ -149,6 +152,7 @@ export interface ReviewContent {
 export interface CourseReview extends ReviewContent {
   raw: StoryDraft | null;
   illustrations: IllustrationStatus;
+  narration?: 'required' | 'ready';
 }
 
 export interface StoryDraft {

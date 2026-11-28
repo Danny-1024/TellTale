@@ -114,7 +114,12 @@ const title = computed(
       setup: '先由成人准备',
       choose: '选择本课故事',
       input: '把故事讲给我们',
-      waiting: session.value?.job?.kind === 'images' ? '正在准备配图' : '故事正在准备',
+      waiting:
+        session.value?.job?.kind === 'audio'
+          ? '正在准备英语朗读'
+          : session.value?.job?.kind === 'images'
+            ? '正在准备配图'
+            : '故事正在准备',
       review: '把关每一句话',
       report: '本课练习报告',
       cover: '今天的故事',
@@ -438,7 +443,16 @@ function matchAnswer(item: StoryExercise, id: string) {
         <p class="soft small">提示只帮助组织中文故事，仍需检查全文、难度和发送确认。</p>
         <h1 data-title tabindex="-1">{{ title }}</h1>
         <p>今天发生了什么？也可以编一个小故事。建议20–150字。</p>
-        <AdultRecordingPanel :disabled="busy || Boolean(dialog)" />
+        <AdultRecordingPanel
+          :disabled="busy || Boolean(dialog)"
+          :voice-enabled="!!session?.familyPreparation?.voiceInput"
+          @transcribed="
+            (text) => {
+              story = [story.trim(), text].filter(Boolean).join('\n');
+              confirmed = false;
+            }
+          "
+        />
         <label for="story">中文故事</label
         ><textarea
           id="story"
@@ -509,6 +523,18 @@ function matchAnswer(item: StoryExercise, id: string) {
           <p class="soft" aria-live="polite">
             已检查 {{ session.job.imageProgress.checked }} /
             {{ session.job.imageProgress.total }} 张配图
+          </p>
+        </template>
+        <template v-else-if="session?.job?.audioProgress">
+          <progress
+            class="image-progress"
+            aria-label="朗读准备进度"
+            :value="session.job.audioProgress.checked"
+            :max="session.job.audioProgress.total"
+          />
+          <p role="status">
+            已准备 {{ session.job.audioProgress.checked }} /
+            {{ session.job.audioProgress.total }} 段 AI 朗读。最多等待两分钟。
           </p>
         </template>
         <p v-else class="soft">生成完成后，请成人检查每句话和每道练习。</p>
@@ -813,6 +839,21 @@ function matchAnswer(item: StoryExercise, id: string) {
           </section>
           <section class="approval paper-card">
             <h2>我已逐项检查</h2>
+            <p v-if="review.narration === 'required'" class="notice">
+              确认后仅将本版本的英文句子和词卡发送给 OpenAI，生成 AI
+              朗读。请先删除姓名、住址等个人信息。
+            </p>
+            <p
+              v-if="session?.job?.kind === 'audio' && session.job.status === 'failed'"
+              role="alert"
+            >
+              朗读未完成，已保留
+              {{ session.job.audioProgress?.checked ?? 0 }}
+              段。可以重试其余部分，或者修改故事后重新审核。
+            </p>
+            <p v-else-if="review.narration === 'ready'" role="status">
+              本版英语句子和五张词卡的 AI 朗读已准备好。
+            </p>
             <label v-for="(label, index) in checkLabels" :key="label" class="check"
               ><input v-model="checks[index]" type="checkbox" />{{ label }}</label
             >
@@ -830,7 +871,9 @@ function matchAnswer(item: StoryExercise, id: string) {
                 "
                 @click="start"
               >
-                确认内容，交给孩子
+                {{
+                  review.narration === 'required' ? '批准内容并准备 AI 朗读' : '确认内容，交给孩子'
+                }}
               </button>
             </div>
           </section>
@@ -919,7 +962,11 @@ function matchAnswer(item: StoryExercise, id: string) {
           >
             {{ playback === 'audio' ? '■ 停止播放' : '▶ 播放这句话' }}
           </button>
+          <p v-if="sentence.audioUrl?.startsWith('/api/v1/course/audio/')" class="small">
+            本课声音由 AI 生成
+          </p>
           <button
+            v-else
             type="button"
             class="button outline"
             @click="playback === 'speech' ? toggleAudio(null) : speakText(sentence.en)"
@@ -958,8 +1005,12 @@ function matchAnswer(item: StoryExercise, id: string) {
               >
                 收藏词卡
               </button>
-              <button type="button" class="button outline compact" @click="speakText(word.word)">
-                朗读这个词
+              <button
+                type="button"
+                class="button outline compact"
+                @click="word.audioUrl ? toggleAudio(word.audioUrl) : speakText(word.word)"
+              >
+                {{ word.audioUrl && playback === 'audio' ? '停止播放' : '朗读这个词' }}
               </button>
             </div>
             <button class="word-close" aria-label="关闭词卡" @click="showWord(null)">×</button>
@@ -1440,20 +1491,21 @@ function matchAnswer(item: StoryExercise, id: string) {
         <button class="button primary" @click="dialog = null">知道了</button></template
       >
       <template v-else-if="dialog === 'privacy'">
-        <p>无需注册，不收集儿童姓名、学校、生日或诊断信息。</p>
+        <p>临时课堂免注册。家庭课程使用昵称，请勿输入姓名、学校、生日或诊断信息。</p>
         <p>
           自编故事仅在成人确认后发送给
           DeepSeek，生成英语句子、词卡和练习。请使用虚构情节，并删除可识别个人的信息。模型输出需要成人逐项审核。
         </p>
-        <p>使用配图时，成人另行确认将教学文字交给 OpenAI 生成和审核。原始经历不会发送给 OpenAI。</p>
         <p>
-          课堂内容存储在
-          Cloudflare，最多保留4小时；连续15分钟无活动后关闭。结束课堂会清理在线课程数据。Cloudflare
-          的恢复机制可能保留最近30天的存储历史，恢复后的课程仍受原有效期限制。
+          经成人确认后，OpenAI
+          处理用于转写的成人录音、需要生成配图的教学文字或需要朗读的英文内容。请勿录入儿童声音。
         </p>
         <p>
-          本版本不保存跨课程的个人学习档案。下载的故事书由设备使用者保管。DeepSeek
-          对已接收输入的处理遵循其服务政策。
+          临时课堂在 OpenGust 最多保留 4 小时，连续 15
+          分钟无活动后失效。成人关闭课堂时清理临时数据。
+        </p>
+        <p>
+          家庭课程仅在授权后保存跨课记录。成人可在家庭档案页撤回授权、导出或删除资料。下载的故事书由设备使用者保管。
         </p>
         <button class="button primary" @click="dialog = null">我已了解</button></template
       >

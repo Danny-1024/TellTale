@@ -70,6 +70,10 @@ export class AdultRecording {
   private stream: MediaStream | undefined;
   private recorder: MediaRecorder | undefined;
   private chunks: Blob[] = [];
+  private recorded: Blob | undefined;
+  recording() {
+    return this.state.phase === 'ready' ? this.recorded : undefined;
+  }
   private startedAt = 0;
   private cancelTimer: (() => void) | undefined;
 
@@ -98,6 +102,7 @@ export class AdultRecording {
     }
     this.releaseTracks();
     this.chunks = [];
+    this.recorded = undefined;
     if (this.state.url) this.env.revokeUrl(this.state.url);
     this.state = { ...initial(), notice };
     this.emit();
@@ -154,6 +159,7 @@ export class AdultRecording {
         this.recorder = undefined;
         if (!this.state.error && this.chunks.length) {
           const blob = new Blob(this.chunks, { type: recorder.mimeType || type });
+          this.recorded = blob;
           this.state.url = this.env.createUrl(blob);
           this.state.phase = 'ready';
         } else {

@@ -11,7 +11,12 @@ export * from './validation.js';
 export * from './story-input.js';
 export * from './review-validation.js';
 export * from './classic-stories.js';
-export { COURSE_MEDIA_PATH, TELLTALE_VERSION, wordResultLabels } from './course.js';
+export {
+  COURSE_AUDIO_PATH,
+  COURSE_MEDIA_PATH,
+  TELLTALE_VERSION,
+  wordResultLabels,
+} from './course.js';
 export type {
   StoryLesson,
   StorySentence,

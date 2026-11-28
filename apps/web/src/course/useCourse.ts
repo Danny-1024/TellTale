@@ -181,7 +181,8 @@ export function useCourse() {
     review.value = await api.getReview();
     consentToIllustrate.value = false;
     focusWordIds.value = [...savedFocus.value];
-    checks.value = [false, false, false, false, false];
+    // 同一审核版本完成音频后保留已确认的检查项，修改故事后由服务端重置。
+    checks.value = Array(5).fill(review.value.narration === 'ready');
     reviewTab.value = 'story';
     move('review');
     await loadPictures(review.value.lesson);
@@ -277,7 +278,7 @@ export function useCourse() {
   async function cancelGeneration() {
     await act(async () => {
       const result = await api.command('cancel', { jobId: session.value?.job?.id });
-      if (result.session.job?.kind === 'images') await apply(result);
+      if (result.session.job?.kind) await apply(result);
       else {
         session.value = result.session;
         move('input');
@@ -317,6 +318,17 @@ export function useCourse() {
   }
   async function start() {
     await act(async () => {
+      if (review.value?.narration === 'required') {
+        await apply(
+          await api.command('audio', {
+            lessonId: review.value.lesson.id,
+            revision: review.value.lesson.revision,
+            checks: checks.value,
+            confirmed: true,
+          }),
+        );
+        return;
+      }
       const result = await api.command('approve', {
         revision: review.value!.lesson.revision,
         checks: checks.value,
@@ -375,7 +387,12 @@ export function useCourse() {
     await act(async () => {
       if (!url) return;
       if (isReplay && exercise.value) await api.recordEvent('replay', exercise.value.id);
-      await audio.play(url, settings.value.volume);
+      await audio.play(
+        url,
+        settings.value.volume,
+        api.getCourseAudio,
+        speechRate(lesson.value?.difficulty ?? difficulty.value),
+      );
     });
   }
   function resetQuestion() {

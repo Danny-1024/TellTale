@@ -183,7 +183,7 @@ export async function verifyLearning(origin, transport, hooks = {}) {
     const review = await req('course/review');
     const { lesson, answers } = review;
     const revision = lesson.revision;
-    if (hooks.audio) await hooks.audio({ ...work, lesson });
+    if (hooks.audio) await hooks.audio({ ...work, lesson, review });
     const approval = await command('approve', { revision, checks: Array(5).fill(true), settings });
     inChild = true;
     assert.equal(approval.session.mode, 'child');
@@ -222,6 +222,7 @@ export async function verifyLearning(origin, transport, hooks = {}) {
     await req('course/finish', finish);
     await req('course/unlock', {}, 200, { verify: true });
     inChild = false;
+    if (hooks.unlocked) await hooks.unlocked({ ...work, lesson: approval.session.lesson });
     await req('course/close', {});
     await parent.authorize(first);
     const records = await req('family/records?childId=' + first);

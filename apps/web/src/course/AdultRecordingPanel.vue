@@ -2,7 +2,46 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { AdultRecording, browserRecordingEnvironment, type RecordingState } from './recording';
 
-const props = defineProps<{ disabled: boolean }>();
+const props = defineProps<{ disabled: boolean; voiceEnabled?: boolean }>();
+const emit = defineEmits<{ transcribed: [text: string] }>();
+const editingTranscript = ref(false);
+const sending = ref(false),
+  transcript = ref(''),
+  transcriptionError = ref('');
+let controller: AbortController | undefined;
+async function transcribe() {
+  const blob = recorder.recording();
+  if (!props.voiceEnabled || !consent.value || !blob || sending.value || props.disabled) return; // 只发送已确认的本次录音。
+  preview.value?.pause();
+  const request = new AbortController();
+  controller = request;
+  sending.value = true;
+  transcriptionError.value = '';
+  try {
+    const { transcribeVoice } = await import('./voice');
+    const text = await transcribeVoice(blob, request.signal);
+    if (request.signal.aborted || controller !== request) return;
+    recorder.clear('录音已删除，请编辑转写文字后再填入故事。');
+    transcript.value = text;
+    editingTranscript.value = true;
+  } catch (cause) {
+    if (!request.signal.aborted)
+      transcriptionError.value =
+        cause instanceof Error ? cause.message : '转写暂时不可用，请重试。';
+  } finally {
+    if (controller === request) {
+      sending.value = false;
+      controller = undefined;
+    }
+  }
+}
+function insertText() {
+  if (!transcript.value.trim()) return;
+  emit('transcribed', transcript.value.trim());
+  transcript.value = '';
+  editingTranscript.value = false;
+  recorder.clear('已添加到故事，请检查完整文字。');
+}
 const consent = ref(false);
 const state = ref<RecordingState>({
   phase: 'idle',
@@ -28,6 +67,12 @@ const status = computed(
     })[state.value.phase],
 );
 function clear(notice = '') {
+  controller?.abort();
+  controller = undefined;
+  sending.value = false;
+  transcriptionError.value = '';
+  transcript.value = '';
+  editingTranscript.value = false;
   preview.value?.pause();
   recorder.clear(notice);
 }
@@ -39,6 +84,13 @@ function hide() {
   if (document.hidden) clear('页面已隐藏，录音和试听已停止，音频已删除。');
 }
 const pageHide = () => clear();
+watch(
+  () => props.voiceEnabled,
+  (enabled, wasEnabled) => {
+    if (wasEnabled && !enabled) clear('语音授权已变化，录音已清除。');
+  },
+  { flush: 'sync' },
+);
 watch(consent, (allowed) => {
   if (!allowed) clear('已撤回本页录音授权，音频已删除。');
 });
@@ -55,7 +107,7 @@ onMounted(() => {
 });
 onUnmounted(() => {
   // 录入页离开后不保留音轨、音频地址或待处理的权限请求结果。
-  preview.value?.pause();
+  clear();
   recorder.dispose();
   document.removeEventListener('visibilitychange', hide);
   window.removeEventListener('pagehide', pageHide);
@@ -65,7 +117,11 @@ onUnmounted(() => {
 <template>
   <section class="recording-panel" aria-labelledby="recording-title">
     <h2 id="recording-title">成人录音与试听</h2>
-    <p class="small">
+    <p v-if="voiceEnabled" class="small">
+      请只由成人讲述虚构故事。确认发送后，录音会交给 OpenAI
+      转写，转写后可编辑。隐藏或离开页面会停止并清除录音。
+    </p>
+    <p v-else class="small">
       音频仅在当前页面试听，不会上传或转写。请在下方输入故事文字。隐藏或离开页面会删除录音。
     </p>
     <label class="consent"
@@ -84,7 +140,7 @@ onUnmounted(() => {
       <button
         type="button"
         class="button outline compact"
-        :disabled="disabled || !consent || active"
+        :disabled="disabled || !consent || active || sending || editingTranscript"
         @click="start"
       >
         {{ state.url ? '重新录制' : '开始录音' }}
@@ -106,12 +162,21 @@ onUnmounted(() => {
         {{ state.phase === 'requesting' ? '取消等待麦克风' : '取消录音' }}
       </button>
       <button
+        v-if="state.url && voiceEnabled && !sending"
+        type="button"
+        class="button primary compact"
+        :disabled="disabled || !consent"
+        @click="transcribe"
+      >
+        确认发送给 OpenAI 转写
+      </button>
+      <button
         v-if="state.url"
         type="button"
         class="button outline compact"
         @click="clear('录音已删除。')"
       >
-        删除录音
+        {{ sending ? '取消转写并删除录音' : '删除录音' }}
       </button>
     </div>
     <audio
@@ -122,6 +187,21 @@ onUnmounted(() => {
       preload="metadata"
       aria-label="本页录音试听"
     />
+    <p v-if="sending" role="status">正在转写，请稍候。</p>
+    <p v-if="transcriptionError" role="alert">{{ transcriptionError }}</p>
+    <div v-if="editingTranscript" class="recording-actions">
+      <label for="transcript">转写文字（可编辑）</label>
+      <textarea id="transcript" v-model="transcript" rows="4" maxlength="2000" />
+      <button
+        type="button"
+        class="button primary compact"
+        :disabled="!transcript.trim()"
+        @click="insertText"
+      >
+        添加到故事，继续检查
+      </button>
+      <button type="button" class="button outline compact" @click="clear()">放弃转写文字</button>
+    </div>
     <p v-if="state.error" role="alert">{{ state.error }}</p>
     <p v-if="state.notice" role="status">{{ state.notice }}</p>
   </section>

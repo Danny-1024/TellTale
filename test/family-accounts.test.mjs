@@ -3,7 +3,13 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
+import { setTimeout as delay } from 'node:timers/promises';
+import {
+  Miniflare,
+  convertV4MiniflareOptions,
+  Response as WorkerResponse,
+  WebSocketPair,
+} from 'miniflare';
 import { verifyLearning, verifyAccounts } from './family-browser-client.mjs';
 
 // 打包正式入口，避免使用本地固定身份的演示适配器。
@@ -77,3 +83,83 @@ test('容器传入的本地 HTTP 请求仍然设置 Secure 及主机限制', { t
     );
   }
 });
+
+test(
+  '正式课堂对模拟语音检查审批、缺失媒体重试、运行令牌和结束清理',
+  { timeout: 90000 },
+  async (t) => {
+    let calls = 0,
+      invalid = true;
+    const mf = createFamilyWorker(t, {
+      bindings: { OPENAI_SPEECH_API_KEY: 'test' },
+      outboundService: async (req) => {
+        assert.equal(new URL(req.url).hostname, 'api.openai.com');
+        const pair = new WebSocketPair();
+        const socket = pair[1];
+        socket.accept();
+        socket.addEventListener('message', ({ data }) => {
+          const input = JSON.parse(data).response.input[0].content[0].text;
+          const emit = (event) => socket.send(JSON.stringify(event));
+          calls++;
+          const samples = new Int16Array(12000).fill(1024);
+          emit({
+            type: 'response.output_audio.delta',
+            delta: Buffer.from(samples.buffer).toString('base64'),
+          });
+          emit({ type: 'response.output_audio.done' });
+          emit({
+            type: 'response.output_audio_transcript.done',
+            transcript: invalid && input.length < 7 ? 'other words' : input,
+          });
+          emit({ type: 'response.done', response: { status: 'completed' } });
+        });
+        return new WorkerResponse(null, { status: 101, webSocket: pair[0] });
+      },
+    });
+    const origin = 'https://telltale.test';
+    await verifyLearning(origin, (url, options) => mf.dispatchFetch(url, options), {
+      async audio({ lesson, review, req, command, settings }) {
+        assert.equal(review.narration, 'required');
+        const { revision, id: lessonId } = lesson,
+          checks = Array(5).fill(true);
+        await command('approve', { revision, checks, settings }, 409);
+        await command('audio', { revision, checks, lessonId, confirmed: true, text: 'other' }, 400);
+        await command('audio', { revision: revision + 1, checks, lessonId, confirmed: true }, 409);
+        const execute = async () => {
+          await command('audio', { revision, checks, lessonId, confirmed: true });
+          for (let poll = 0; poll < 150; poll++) {
+            await delay(100);
+            const {
+              session: { job },
+            } = await req('session');
+            if (!['running', 'queued'].includes(job.status)) return job;
+          }
+          assert.fail('audio job timeout');
+        };
+        const failed = await execute();
+        assert.equal(failed.error, 'OPENAI_TTS_TEXT_MISMATCH');
+        assert(failed.audioProgress.checked > 0);
+        await command('approve', { revision, checks, settings }, 409);
+        const received = calls;
+        invalid = false;
+        const ready = await execute();
+        assert.equal(ready.status, 'ready', ready.error);
+        assert.equal(calls - received, ready.audioProgress.total - failed.audioProgress.checked);
+        await req('course/audio/' + lesson.words[0].id, undefined, 403);
+      },
+      async child({ lesson, req }) {
+        for (const target of [...lesson.sentences, ...lesson.words]) {
+          assert.equal(target.audioUrl, '/api/v1/course/audio/' + target.id);
+          const path = 'course/audio/' + target.id;
+          const bytes = await req(path);
+          assert(bytes.length > 4096);
+          await req(path, undefined, 403, { headers: { 'X-Runtime-Token': '' } });
+        }
+        await req('course/audio/' + crypto.randomUUID(), undefined, 404);
+      },
+      async unlocked({ req, lesson }) {
+        await req('course/audio/' + lesson.words[0].id, undefined, 403);
+      },
+    });
+  },
+);

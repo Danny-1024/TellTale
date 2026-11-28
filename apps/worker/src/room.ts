@@ -1,4 +1,6 @@
 import { learningEvidence, meaningKey, type FamilyCourse } from './learning';
+import { CourseAudio, AUDIO_DEADLINE } from './course-audio';
+import { SpeechProviderError } from './speech';
 import { unwrap } from './account-http';
 import { DurableObject } from 'cloudflare:workers';
 import { z } from 'zod';
@@ -52,6 +54,14 @@ interface RoomState {
   kind: CourseSnapshot['kind'];
   family?: FamilyCourse;
   learningStarted?: number;
+  approval?: {
+    lessonId: string;
+    revision: number;
+    approvedAt: number;
+    adultId: string;
+    checks: boolean[];
+  };
+  audioCount?: number;
   settings: CourseSnapshot['settings'];
   content: ReviewContent | null;
   raw: GeneratedStory | null;
@@ -121,6 +131,7 @@ function mistakeReviews(state: RoomState): MistakeReview[] {
 
 export class CourseRoom extends DurableObject<IllustrationEnvironment> {
   private readonly images: CourseImages;
+  private readonly audio: CourseAudio;
   private imageRequest: { id: string; controller: AbortController } | null = null;
 
   constructor(ctx: DurableObjectState, env: IllustrationEnvironment) {
@@ -129,6 +140,7 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
       'CREATE TABLE IF NOT EXISTS room (id INTEGER PRIMARY KEY CHECK(id=1), value TEXT NOT NULL)',
     );
     this.images = new CourseImages(ctx.storage.sql);
+    this.audio = new CourseAudio(ctx.storage.sql);
   }
   private read(): RoomState | null {
     const row = this.ctx.storage.sql
@@ -157,6 +169,9 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
   private discardIllustrations(state: RoomState, keepCancelledJob: boolean) {
     // 编辑或换课使旧修订版及正在处理的配图失效，后续返回的图片不能写回。
     this.imageRequest?.controller.abort();
+    this.audio.cancel();
+    delete state.approval;
+    if (state.job?.kind === 'audio') state.job = null;
     state.illustrationReview = null;
     if (state.job?.kind === 'images' && !keepCancelledJob) state.job = null;
     if (state.content?.lesson.source === 'custom') {
@@ -172,6 +187,7 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
     this.imageRequest?.controller.abort();
     this.ctx.storage.transactionSync(() => {
       this.images.clear();
+      this.audio.clear();
       this.ctx.storage.sql.exec('DELETE FROM room');
     });
   }
@@ -203,7 +219,8 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
       job: state.job
         ? {
             id: state.job.id,
-            ...(state.job.kind === 'images' ? { kind: 'images' as const } : {}),
+            ...(state.job.kind ? { kind: state.job.kind } : {}),
+            ...(state.job.audioProgress ? { audioProgress: state.job.audioProgress } : {}),
             status: state.job.status,
             stage: state.job.stage,
             error: state.job.error,
@@ -289,6 +306,21 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
       );
     return state;
   }
+  // 成人会话、课堂 Cookie 和准备阶段必须同时有效，防止跨标签切换后误传转写内容。
+  allowsRecording(cookieHash: string, sessionHash: string): boolean {
+    const state = this.read();
+    return Boolean(
+      state &&
+      state.family &&
+      state.mode === 'adult' &&
+      state.phase === 'prepare' &&
+      !['running', 'queued'].includes(state.job?.status ?? '') &&
+      state.leaseUntil > Date.now() &&
+      state.expiresAt > Date.now() &&
+      equalToken(cookieHash, state.cookieHash) &&
+      equalToken(sessionHash, state.family.sessionHash),
+    );
+  }
   private async storeLearning(state: RoomState) {
     if (!state.family || !state.summary || !state.content) return;
     const { familyId, adultId, childId } = state.family;
@@ -351,7 +383,7 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
   ): Promise<Response> {
     let state = this.authorize(
       identity,
-      !['session', 'review', 'report', 'media'].includes(action),
+      !['session', 'review', 'report', 'media', 'play'].includes(action),
     );
     const adult = () =>
       requireCondition(state.mode === 'adult', 403, 'ADULT_REQUIRED', '请先进入课程设置。');
@@ -376,8 +408,34 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
         ...state.content,
         raw: state.raw,
         illustrations: this.illustrationStatus(state),
+        ...(this.env.OPENAI_SPEECH_API_KEY
+          ? {
+              narration:
+                state.job?.kind === 'audio' && state.job.status === 'ready'
+                  ? ('ready' as const)
+                  : ('required' as const),
+            }
+          : {}),
       };
       return Response.json(result);
+    }
+    if (action === 'play') {
+      child();
+      const lesson = state.content?.lesson;
+      requireCondition(
+        lesson &&
+          ['learning', 'finished'].includes(state.phase) &&
+          state.approval?.lessonId === lesson.id &&
+          state.approval.revision === lesson.revision,
+        404,
+        'MEDIA_NOT_FOUND',
+        '找不到当前课程音频。',
+      );
+      const data = this.audio.read(lesson, uuid.parse(input));
+      requireCondition(data, 404, 'MEDIA_NOT_FOUND', '当前版本没有这段音频。');
+      return new Response(data, {
+        headers: { 'Content-Type': 'audio/mpeg', 'Cross-Origin-Resource-Policy': 'same-origin' },
+      });
     }
     if (action === 'media') {
       if (state.mode === 'child') child();
@@ -460,7 +518,8 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
         '同一次操作的内容发生变化。',
       );
       // 重复提交仍执行当前权限检查。
-      if (['sample', 'generate', 'cancel', 'edit', 'focus', 'illustrate'].includes(action)) adult();
+      if (['sample', 'generate', 'cancel', 'edit', 'focus', 'illustrate', 'audio'].includes(action))
+        adult();
       else if (action === 'approve') {
         // 批准响应丢失时可重取当前运行令牌；成人重新进入后旧回执失效。
         const receipt = existing.value as { runtime: string };
@@ -614,7 +673,8 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
       );
       state.job.status = 'cancelled';
       state.job.stage = '已取消';
-      if (state.job.kind === 'images') discardImages = true;
+      if (state.job.kind === 'audio') this.audio.cancel();
+      else if (state.job.kind === 'images') discardImages = true;
       else {
         state.content = null;
         state.raw = null;
@@ -787,6 +847,104 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
       state.raw = data.raw;
       discardImages = true;
       value = { session: this.snapshot(state, '') };
+    } else if (action === 'audio') {
+      adult();
+      const data = z
+        .strictObject({
+          operationId: uuid,
+          lessonId: uuid,
+          revision: z.number().int(),
+          checks: z.array(z.literal(true)).length(5),
+          confirmed: z.literal(true),
+        })
+        .parse(input);
+      const canPrepare = () => {
+        const lesson = state.content?.lesson;
+        requireCondition(
+          lesson &&
+            state.phase === 'review' &&
+            lesson.id === data.lessonId &&
+            lesson.revision === data.revision,
+          409,
+          'REVISION_CONFLICT',
+          '内容已更新，请重新审核。',
+        );
+        requireCondition(
+          this.env.OPENAI_SPEECH_API_KEY,
+          503,
+          'SPEECH_PROVIDER_NOT_CONFIGURED',
+          '朗读服务尚未配置。',
+        );
+        requireCondition(
+          !state.illustrationsRequired || this.illustrationStatus(state) === 'ready',
+          409,
+          'ILLUSTRATIONS_NOT_READY',
+          '请先完成本课配图审核。',
+        );
+        requireCondition(
+          !['queued', 'running'].includes(state.job?.status ?? '') &&
+            !(state.job?.kind === 'audio' && state.job.status === 'ready'),
+          409,
+          'AUDIO_JOB_EXISTS',
+          '音频已准备或正在准备。',
+        );
+        requireCondition(
+          (state.audioCount ?? 0) < 10,
+          429,
+          'AUDIO_LIMIT',
+          '本课已达到音频准备次数上限。',
+        );
+        requireCondition(
+          !hasContactInformation(JSON.stringify(lesson.sentences.map((s) => s.en))) &&
+            !hasContactInformation(JSON.stringify(lesson.words.map((w) => w.word))),
+          422,
+          'PERSONAL_INFORMATION',
+          '请先删除英语中的联系方式。',
+        );
+        return lesson;
+      };
+      canPrepare();
+      const reserved = await this.env.QUOTAS.getByName('generation-budget').reserve(
+        'narration',
+        100,
+        24 * 60 * 60_000,
+        state.id + ':' + operationId,
+      );
+      requireCondition(reserved, 429, 'AUDIO_LIMIT', '今天的朗读额度已用完。');
+      state = this.authorize(identity, true);
+      adult();
+      const repeated = state.seen[operationId];
+      if (repeated) {
+        requireCondition(
+          repeated.hash === requestHash,
+          409,
+          'IDEMPOTENCY_CONFLICT',
+          '同一次操作的内容发生变化。',
+        );
+        return Response.json(repeated.value);
+      }
+      const lesson = canPrepare();
+      state.approval ??= {
+        lessonId: lesson.id,
+        revision: data.revision,
+        adultId: state.family?.adultId ?? state.id,
+        approvedAt: Date.now(),
+        checks: data.checks,
+      };
+      state.audioCount = (state.audioCount ?? 0) + 1;
+      state.job = {
+        id: crypto.randomUUID(),
+        kind: 'audio',
+        revision: lesson.revision,
+        deadline: Date.now() + AUDIO_DEADLINE,
+        stage: '等待生成已审核句子和词卡的 AI 朗读',
+        status: 'queued',
+        error: null,
+        attempts: 0,
+        difficulty: lesson.difficulty,
+        audioProgress: this.audio.progress(lesson),
+      };
+      value = { session: this.snapshot(state, '') };
     } else if (action === 'approve') {
       adult();
       const data = z
@@ -815,6 +973,25 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
         'ILLUSTRATIONS_NOT_READY',
         '请先生成本课配图并通过文字和图片安全检查。',
       );
+      if (this.env.OPENAI_SPEECH_API_KEY || state.job?.kind === 'audio') {
+        requireCondition(
+          state.job?.kind === 'audio' &&
+            state.job.status === 'ready' &&
+            state.approval?.lessonId === state.content.lesson.id &&
+            state.approval.revision === data.revision &&
+            this.audio.bind(state.content.lesson),
+          409,
+          'AUDIO_NOT_READY',
+          '请先准备本版本全部句子和词卡朗读。',
+        );
+      }
+      state.approval ??= {
+        lessonId: state.content.lesson.id,
+        revision: data.revision,
+        adultId: state.family?.adultId ?? state.id,
+        approvedAt: Date.now(),
+        checks: data.checks,
+      };
       if (state.family) {
         const { familyId, sessionHash, reviewWords } = state.family;
         const lesson = state.content.lesson;
@@ -996,7 +1173,10 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
     }
     state.seen[operationId] = { hash: requestHash, value };
     this.ctx.storage.transactionSync(() => {
-      if (discardImages) this.images.clear();
+      if (discardImages) {
+        this.images.clear();
+        this.audio.clear();
+      }
       this.save(state);
     });
     await this.ctx.storage.setAlarm(
@@ -1175,6 +1355,83 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
     }
   }
 
+  private async runAudio(state: RoomState) {
+    const lesson = state.content!.lesson;
+    const job = state.job!;
+    const current = () => {
+      const latest = this.read();
+      return latest?.job?.id === job.id &&
+        latest.job.status === 'running' &&
+        latest.phase === 'review' &&
+        latest.mode === 'adult' &&
+        latest.content?.lesson.id === lesson.id &&
+        latest.content.lesson.revision === lesson.revision &&
+        latest.approval?.lessonId === lesson.id &&
+        latest.approval.revision === lesson.revision
+        ? latest
+        : null;
+    };
+    if (job.status === 'running') {
+      job.status = 'failed';
+      job.error = 'AUDIO_RESULT_UNKNOWN';
+      job.stage = '音频准备中断，请重试剩余部分。';
+      this.save(state);
+      return;
+    }
+    job.status = 'running';
+    job.stage = '正在合成英语句子和词卡';
+    this.save(state);
+    const valid = async () => {
+      const room = current();
+      if (!room || Math.min(room.leaseUntil, room.expiresAt) <= Date.now()) return false;
+      if (!room.family) return true;
+      const { familyId, sessionHash, childId } = room.family;
+      const live = await this.env.FAMILIES.getByName(familyId).accountSession(
+        familyId,
+        sessionHash,
+      );
+      return (
+        live.ok &&
+        live.value.principal.mode === 'adult' &&
+        live.value.courseId === room.id &&
+        live.value.childId === childId &&
+        Boolean(current())
+      );
+    };
+    const progress = (attempt: number) => {
+      const latest = current();
+      if (!latest || Date.now() >= job.deadline) return false;
+      latest.job!.attempts = Math.max(attempt, latest.job!.attempts);
+      latest.job!.audioProgress = this.audio.progress(lesson);
+      this.save(latest);
+      return true;
+    };
+    try {
+      await this.audio.prepare(lesson, this.env, job.deadline, valid, progress);
+      const latest = current();
+      if (!latest) return;
+      const count = this.audio.progress(lesson);
+      if (count.checked !== count.total || Date.now() >= job.deadline)
+        throw new SpeechProviderError('AUDIO_TIMEOUT', false, '朗读准备超时。');
+      latest.job!.status = 'ready';
+      latest.job!.stage = '英语朗读已就绪';
+      latest.job!.audioProgress = count;
+      this.save(latest);
+    } catch (cause) {
+      const latest = current();
+      if (!latest) return;
+      if (
+        !(cause instanceof SpeechProviderError) &&
+        !(cause instanceof Error && ['TimeoutError', 'AbortError'].includes(cause.name))
+      )
+        throw cause;
+      latest.job!.status = 'failed';
+      latest.job!.stage = '本课朗读暂未完成，请重试剩余部分。';
+      latest.job!.error = cause instanceof SpeechProviderError ? cause.code : 'AUDIO_TIMEOUT';
+      latest.job!.audioProgress = this.audio.progress(lesson);
+      this.save(latest);
+    }
+  }
   async alarm(): Promise<void> {
     let state = this.read();
     if (!state) return;
@@ -1182,7 +1439,9 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
       this.deleteCourse();
       return;
     }
-    if (state.job?.kind === 'images' && ['queued', 'running'].includes(state.job.status)) {
+    if (state.job?.kind === 'audio' && ['queued', 'running'].includes(state.job.status)) {
+      await this.runAudio(state);
+    } else if (state.job?.kind === 'images' && ['queued', 'running'].includes(state.job.status)) {
       await this.runIllustrations(state);
     } else if (state.job?.status === 'running') {
       state.job.status = 'failed';
@@ -1190,7 +1449,7 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
       state.job.stage = '生成中断，请重新发起';
       this.save(state);
     }
-    if (state.job?.status === 'queued' && state.job.kind !== 'images') {
+    if (state.job?.status === 'queued' && !state.job.kind) {
       const id = state.job.id;
       state.job.status = 'running';
       state.job.stage = '正在生成英语故事与练习';
