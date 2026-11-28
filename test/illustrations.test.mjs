@@ -169,6 +169,7 @@ test('workerd isolates current lesson illustrations and enforces safety approval
           Cookie: cookie,
           'X-CSRF-Token': csrf,
           'X-Runtime-Token': runtime,
+          ...(route === '/api/v1/course/unlock' ? { 'X-Adult-Code': '523017' } : {}),
           ...headers,
         },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -189,7 +190,7 @@ test('workerd isolates current lesson illustrations and enforces safety approval
       request,
       state: () => request('session').then(({ session }) => session),
       prepare: async () => {
-        await request('session', { kind: 'class', settings }, 201);
+        await request('session', { kind: 'class', adultCode: '523017', settings }, 201);
         await request('course/generate', {
           operationId: crypto.randomUUID(),
           source,
@@ -276,6 +277,8 @@ test('workerd isolates current lesson illustrations and enforces safety approval
   await person.request('course/review', undefined, 403);
   assert.equal((await person.fetch(asset, undefined, { 'X-Runtime-Token': '' })).status, 403);
   assert.equal((await person.fetch(asset)).status, 200);
+  await person.request('course/close', {}, 403);
+  await person.request('course/unlock', {});
   await person.close();
   assert.equal((await person.fetch(asset)).status, 401);
   assert.equal((await storage.exec('SELECT id FROM course_image')).length, 0);

@@ -81,6 +81,7 @@ test('real workerd rejects invalid input before outbound calls and sends normali
     'session',
     {
       kind: 'class',
+      adultCode: '523017',
       settings: { showChinese: true, volume: 0.8, reduceMotion: true },
     },
     201,

@@ -52,8 +52,8 @@ async function request<T>(path: string, body?: unknown, adultCode = ''): Promise
   return data as T;
 }
 export const loadSession = () => request<CourseResult>('session');
-export const createSession = (settings: CourseSnapshot['settings']) =>
-  request<CourseResult>('session', { kind: 'class', settings });
+export const createSession = (settings: CourseSnapshot['settings'], adultCode: string) =>
+  request<CourseResult>('session', { kind: 'class', settings, adultCode });
 export const getReview = () => request<CourseReview>('course/review');
 export async function getCourseImage(path: string) {
   if (!path.startsWith(COURSE_MEDIA_PATH)) throw new Error('课程图片地址无效。');

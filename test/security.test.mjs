@@ -131,6 +131,7 @@ test('real workerd enforces security, lifecycle and isolated provider failure bo
           'X-CSRF-Token': value.csrf,
           'X-Runtime-Token': value.runtime,
           'CF-Connecting-IP': value.ip,
+          ...(route === 'course/unlock' ? { 'X-Adult-Code': '523017' } : {}),
           ...overrides,
         },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -153,7 +154,8 @@ test('real workerd enforces security, lifecycle and isolated provider failure bo
     };
     value.command = (action, body = {}, expected = 200) =>
       value.request(`course/${action}`, { operationId: crypto.randomUUID(), ...body }, expected);
-    value.create = () => value.request('session', { kind: 'class', settings }, 201);
+    value.create = () =>
+      value.request('session', { kind: 'class', adultCode: '523017', settings }, 201);
     value.close = async () => {
       await value.request('course/unlock', {});
       await value.request('course/close', {});
@@ -325,7 +327,7 @@ test('real workerd enforces security, lifecycle and isolated provider failure bo
   await t.test('same-origin, CSRF, cookie and runtime ownership protect course data', async () => {
     const first = client(),
       second = client();
-    await first.request('session', { kind: 'class', settings }, 403, {
+    await first.request('session', { kind: 'class', adultCode: '523017', settings }, 403, {
       Origin: 'https://untrusted.example',
     });
     await first.create();
@@ -385,6 +387,34 @@ test('real workerd enforces security, lifecycle and isolated provider failure bo
       await person.close();
     },
   );
+  await t.test('机构课堂要求六位成人口令，五次失败后锁定十分钟，关闭后释放容量', async () => {
+    const a = client(),
+      b = client(a.ip),
+      c = client(a.ip);
+    await a.request('session', { kind: 'class', settings }, 400);
+    await a.request('session', { kind: 'class', settings, adultCode: '12345' }, 400);
+    await a.create();
+    await learning(a);
+    await b.create();
+    await c.request('session', { kind: 'class', settings, adultCode: '000031' }, 429);
+    const initial = await state(a);
+    assert(initial.classLock.verifier.length === 64);
+    assert(!JSON.stringify((await a.request('session')).session).includes('classLock'));
+    await a.request('course/close', {}, 403);
+    for (let count = 1; count <= 5; count++)
+      await a.request('course/unlock', {}, count === 5 ? 429 : 403, { 'X-Adult-Code': '123456' });
+    await a.request('course/unlock', {}, 429);
+    const current = await state(a);
+    assert(current.classLock.blockedUntil - Date.now() > 590000);
+    // 隔离环境只推进锁定时刻，验证等待期满后仍需本课口令。
+    await patch(a, { classLock: { ...current.classLock, blockedUntil: Date.now() - 1 } });
+    await a.request('course/unlock', {}, 403, { 'X-Adult-Code': '' });
+    await a.request('course/unlock', {});
+    await a.request('course/close', {});
+    await c.create();
+    await c.close();
+    await b.close();
+  });
   await t.test(
     'quota reservations are atomic and creation, generation and operation limits reject excess',
     async () => {
@@ -398,7 +428,7 @@ test('real workerd enforces security, lifecycle and isolated provider failure bo
         await repeated.create();
         await repeated.close();
       }
-      await repeated.request('session', { kind: 'class', settings }, 429);
+      await repeated.request('session', { kind: 'class', adultCode: '523017', settings }, 429);
       const person = client();
       await person.create();
       await patch(person, { generationCount: 10 });

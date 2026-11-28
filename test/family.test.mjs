@@ -421,6 +421,7 @@ test('家庭档案及授权通过真实workerd和SQLite验收', { timeout: 90_00
       },
       body: JSON.stringify({
         kind: 'class',
+        adultCode: '523017',
         settings: { showChinese: true, volume: 0, reduceMotion: true },
       }),
     });

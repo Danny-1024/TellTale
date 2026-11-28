@@ -1,4 +1,5 @@
 import { learningEvidence, meaningKey, type FamilyCourse } from './learning';
+import { validateClassLock, type ClassroomLock } from './class-code';
 import { CourseAudio, AUDIO_DEADLINE } from './course-audio';
 import { SpeechProviderError } from './speech';
 import { unwrap } from './account-http';
@@ -53,6 +54,7 @@ interface RoomState {
   phase: CourseSnapshot['phase'];
   kind: CourseSnapshot['kind'];
   family?: FamilyCourse;
+  classLock?: ClassroomLock;
   learningStarted?: number;
   approval?: {
     lessonId: string;
@@ -204,6 +206,7 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
       mode: state.mode,
       phase: state.phase,
       kind: state.kind,
+      ...(state.classLock ? { requiresAdultCode: true } : {}),
       ...(state.family && state.mode === 'adult'
         ? {
             familyPreparation: {
@@ -242,6 +245,7 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
     cookieHash: string;
     kind: RoomState['kind'];
     family?: FamilyCourse;
+    classLock?: ClassroomLock;
     settings: RoomState['settings'];
   }) {
     requireCondition(!this.read(), 409, 'SESSION_EXISTS', '课程已存在。');
@@ -471,6 +475,8 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
     }
     if (action === 'unlock') {
       z.strictObject({}).parse(input);
+      if (state.classLock && state.mode === 'child')
+        validateClassLock(state.classLock, identity.adultProof ?? '', () => this.save(state));
       if (state.family && state.mode === 'child') {
         const { familyId, sessionHash } = state.family;
         unwrap(
@@ -499,13 +505,20 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
       this.save(state);
       if (!state.job || !['queued', 'running'].includes(state.job.status))
         await this.ctx.storage.setAlarm(state.leaseUntil);
+      if (state.classLock)
+        await this.env.QUOTAS.getByName(state.classLock.quota).claimClass(
+          state.id,
+          state.leaseUntil,
+        );
       return Response.json({ expiresAt: state.leaseUntil });
     }
     if (action === 'close') {
-      if (state.family) adult();
+      if (state.family || state.classLock) adult();
       if (state.mode === 'child') child();
       this.deleteCourse();
       await this.ctx.storage.deleteAlarm();
+      if (state.classLock)
+        await this.env.QUOTAS.getByName(state.classLock.quota).releaseClass(state.id);
       return Response.json({ closed: true });
     }
     const { operationId } = bodyWithOperation.parse(input);
@@ -1558,6 +1571,27 @@ export class TrafficQuota extends DurableObject<Env> {
     ctx.storage.sql.exec(
       'CREATE TABLE IF NOT EXISTS quota (key TEXT PRIMARY KEY, used INTEGER NOT NULL, expires INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS reservations (id TEXT PRIMARY KEY, expires INTEGER NOT NULL)',
     );
+  }
+  // 每个来源的课堂配额独立于图像并发槽。关闭立即释放，离线时根据租约淘汰。
+  claimClass(id: string, expires: number) {
+    const sql = this.ctx.storage.sql;
+    return this.ctx.storage.transactionSync(() => {
+      sql.exec(
+        'CREATE TABLE IF NOT EXISTS live_classes (id TEXT PRIMARY KEY,expires INTEGER NOT NULL)',
+      );
+      sql.exec('DELETE FROM live_classes WHERE expires<=?', Date.now());
+      if (
+        sql
+          .exec<{ total: number }>('SELECT COUNT(*) AS total FROM live_classes WHERE id<>?', id)
+          .one().total >= 2
+      )
+        return false;
+      sql.exec('INSERT OR REPLACE INTO live_classes VALUES(?,?)', id, expires);
+      return true;
+    });
+  }
+  releaseClass(id: string) {
+    this.ctx.storage.sql.exec('DELETE FROM live_classes WHERE id=?', id);
   }
   acquireImageSlot(id: string, expires: number): boolean {
     const now = Date.now();

@@ -15,7 +15,11 @@ export const settingsSchema = z.strictObject({
   reduceMotion: z.boolean(),
 });
 export const createSchema = z.discriminatedUnion('kind', [
-  z.strictObject({ kind: z.enum(['sample', 'class']), settings: settingsSchema }),
+  z.strictObject({
+    kind: z.enum(['sample', 'class']),
+    settings: settingsSchema,
+    adultCode: z.string().regex(/^\d{6}$/),
+  }),
   z.strictObject({
     kind: z.literal('family'),
     settings: settingsSchema,

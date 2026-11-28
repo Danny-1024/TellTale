@@ -13,6 +13,7 @@ import {
   uuid,
 } from './security';
 import type { IllustrationEnvironment } from './openai-images';
+import { createClassLock } from './class-code';
 import { familyHttp } from './family-http';
 import { familySpeechHttp } from './speech-http';
 import { accountHttp, readAccount, requireWrite, unwrap, verifyAdult } from './account-http';
@@ -231,6 +232,13 @@ export default {
           );
           requireWrite(request, account);
         }
+        if (data.kind !== 'family')
+          requireCondition(
+            !account,
+            403,
+            'FAMILY_ACTIVE',
+            '请从家庭档案开始课程，或先退出家庭再使用临时课堂。',
+          );
         const ipHash = await digest(
           data.kind === 'family'
             ? 'family:' + account!.principal.familyId
@@ -257,8 +265,19 @@ export default {
                 ),
               )
             : undefined;
+        const slot = 'classroom:' + ipHash;
+        if (data.kind !== 'family')
+          requireCondition(
+            await env.QUOTAS.getByName(slot).claimClass(id, Date.now() + 15 * 60_000),
+            429,
+            'CLASS_CAPACITY',
+            '同一来源最多同时使用两间临时课堂，请先关闭其他课堂。',
+          );
         const response = await env.COURSES.getByName(id).initialize({
           ...(family ? { family } : {}),
+          ...(data.kind !== 'family'
+            ? { classLock: createClassLock(await digest(data.adultCode), slot) }
+            : {}),
           id,
           cookieHash: await digest(secret),
           kind: data.kind,

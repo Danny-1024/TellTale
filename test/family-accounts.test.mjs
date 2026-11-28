@@ -69,7 +69,14 @@ test('容器传入的本地 HTTP 请求仍然设置 Secure 及主机限制', { t
   const origin = 'http://127.0.0.1';
   for (const [route, input] of [
     ['family/session', { action: 'register' }],
-    ['session', { kind: 'class', settings: { showChinese: true, volume: 1, reduceMotion: true } }],
+    [
+      'session',
+      {
+        kind: 'class',
+        adultCode: '523017',
+        settings: { showChinese: true, volume: 1, reduceMotion: true },
+      },
+    ],
   ]) {
     const response = await mf.dispatchFetch(origin + '/api/v1/' + route, {
       method: 'POST',
