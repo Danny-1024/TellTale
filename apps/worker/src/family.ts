@@ -1,3 +1,4 @@
+import { FamilyAccounts, type AccountSession, type LoginRequest } from './family-accounts';
 import { DurableObject } from 'cloudflare:workers';
 import { hasContactInformation } from '@telltale/contracts';
 import {
@@ -57,8 +58,10 @@ function canonical(value: unknown): string {
 
 /** 仅由已验证家庭身份的服务端调用；不能把HTTP请求正文或临时课堂Cookie作为principal。 */
 export class FamilyStore extends DurableObject<Env> {
+  readonly #accounts: FamilyAccounts;
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
+    this.#accounts = new FamilyAccounts(ctx.storage.sql);
     ctx.storage.sql.exec(`
       CREATE TABLE IF NOT EXISTS family (id INTEGER PRIMARY KEY CHECK(id=1), value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS family_operations (
@@ -93,6 +96,76 @@ export class FamilyStore extends DurableObject<Env> {
         id INTEGER PRIMARY KEY CHECK(id=1), status TEXT NOT NULL
       );
     `);
+  }
+
+  // 完成注册、邀请消费和会话签发后再统一提交，避免并发接受同一个邀请。
+  login(input: LoginRequest): FamilyResult<AccountSession> {
+    return this.#result(() =>
+      this.ctx.storage.transactionSync(() => {
+        const current = this.#accounts.login(input, (principal, issuer) => {
+          if (issuer) {
+            const invited = this.registerAdult(
+              { ...principal, adultId: issuer },
+              principal.adultId,
+            );
+            if (!invited.ok)
+              throw new HttpError(invited.error.status, invited.error.code, invited.error.message);
+          } else {
+            this.#mutate(
+              principal,
+              { action: 'createFamily', operationId: crypto.randomUUID() },
+              input.sessionHash,
+            );
+          }
+        });
+        this.#owned(current.principal, this.#load());
+        return current;
+      }),
+    );
+  }
+  accountSession(familyId: string, sessionHash: string): FamilyResult<AccountSession> {
+    return this.#result(() => {
+      const session = this.#accounts.session(familyId, sessionHash);
+      this.#owned(session.principal, this.#load());
+      return session;
+    });
+  }
+  accountAction(
+    familyId: string,
+    sessionHash: string,
+    action: 'logout' | 'invite' | 'reverify' | 'view' | 'verifyView' | 'course' | 'lock' | 'unlock',
+    keyHash: string,
+    value = '',
+    childId = '',
+  ): FamilyResult<boolean> {
+    return this.#result(() =>
+      this.ctx.storage.transactionSync(() => {
+        const session = this.#accounts.session(familyId, sessionHash);
+        const principal = session.principal;
+        this.#owned(principal, this.#load());
+        if (action === 'logout') {
+          this.#accounts.logout(sessionHash);
+          return true;
+        }
+        if (action === 'unlock') {
+          this.#accounts.checkKey(session, keyHash);
+          this.#accounts.setMode(sessionHash, value, 'adult');
+          return true;
+        }
+        this.#principal(principal);
+        if (['invite', 'reverify', 'view'].includes(action))
+          this.#accounts.checkKey(session, keyHash);
+        if (action === 'invite') this.#accounts.invite(session, value);
+        if (action === 'view' || action === 'verifyView' || action === 'course') {
+          this.#child(principal, childId, 'learningRecords');
+          if (action === 'view') this.#accounts.grantView(sessionHash, childId, value);
+          if (action === 'verifyView') this.#accounts.requireView(sessionHash, childId, value);
+          if (action === 'course') this.#accounts.bindCourse(sessionHash, value, childId);
+        }
+        if (action === 'lock') this.#accounts.setMode(sessionHash, value, 'child');
+        return true;
+      }),
+    );
   }
 
   #result<T>(operation: () => T): FamilyResult<T> {
@@ -211,6 +284,8 @@ export class FamilyStore extends DurableObject<Env> {
   }
 
   #clearChildData(childId: string) {
+    this.#accounts.removeChild(childId);
+    this.ctx.storage.sql.exec('DELETE FROM family_operations');
     this.ctx.storage.sql.exec('DELETE FROM family_learning_records WHERE child_id=?', childId);
     this.ctx.storage.sql.exec(
       'DELETE FROM family_reviews WHERE child_id=? OR source_record_id NOT IN (SELECT id FROM family_learning_records)',
@@ -769,10 +844,17 @@ export class FamilyStore extends DurableObject<Env> {
           state.updatedAt = now.toISOString();
           assertFamilyContract('FamilySnapshot', state);
           this.ctx.storage.sql.exec('UPDATE family SET value=? WHERE id=1', JSON.stringify(state));
-          if (task.kind === 'familyDeletion')
+          this.#accounts.removeChild();
+          this.ctx.storage.sql.exec('DELETE FROM family_operations');
+          if (task.kind === 'familyDeletion') {
+            this.#accounts.removeAll();
+            this.ctx.storage.sql.exec(
+              'DELETE FROM family_consent_events; DELETE FROM family_data_tasks;',
+            );
             this.ctx.storage.sql.exec(
               "INSERT INTO family_lifecycle(id,status) VALUES(1,'deleted') ON CONFLICT(id) DO UPDATE SET status='deleted'",
             );
+          }
           task.total = 1;
           task.completed = 1;
         }
@@ -1046,6 +1128,7 @@ export class FamilyStore extends DurableObject<Env> {
           changedAt: timestamp,
         };
         if (command.kind === 'learningRecords' && !command.granted) {
+          this.#accounts.removeChild();
           // 撤回记录授权会同步关闭长期记录、复习、建议、分享和导出，防止旧回执重新返回资料。
           state.children = [];
           this.ctx.storage.sql.exec('DELETE FROM family_learning_records');
@@ -1107,6 +1190,7 @@ export class FamilyStore extends DurableObject<Env> {
             });
             childId = child.id;
           } else {
+            this.#clearChildData(child.id);
             state.children = state.children.filter((item) => item.id !== child.id);
             this.ctx.storage.sql.exec('DELETE FROM family_operations');
           }

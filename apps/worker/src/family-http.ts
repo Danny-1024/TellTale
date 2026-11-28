@@ -62,13 +62,14 @@ export async function familyHttp(
   request: Request,
   session?: VerifiedFamilySession,
   service?: FamilyService,
+  reverify?: () => Promise<void>,
 ): Promise<Response> {
   try {
     requireCondition(
       session,
       401,
       'FAMILY_IDENTITY_REQUIRED',
-      '家庭登录尚未开放，当前课程可继续免注册使用。',
+      '请先登录家庭，临时课堂可以免注册使用。',
     );
     requireCondition(
       session.principal.mode === 'adult',
@@ -213,6 +214,14 @@ export async function familyHttp(
         'POLICY_CHANGED',
         '授权说明已更新，请重新读取后确认。',
       );
+    if (
+      input &&
+      typeof input === 'object' &&
+      'action' in input &&
+      (input.action === 'deleteChild' ||
+        (input.action === 'setConsent' && 'granted' in input && !input.granted))
+    )
+      await reverify?.();
     const result = await service.apply(session.principal, input);
     if (!result.ok)
       throw new HttpError(result.error.status, result.error.code, result.error.message);

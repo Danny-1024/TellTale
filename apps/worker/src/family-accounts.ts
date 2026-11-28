@@ -1,0 +1,206 @@
+import type { FamilyPrincipal } from '@telltale/contracts/family';
+import { equalToken, requireCondition } from './security';
+
+export const SESSION_SECONDS = 7 * 24 * 3600;
+export const INVITE_SECONDS = 15 * 60;
+const DAY = 86400000;
+
+export interface LoginRequest {
+  kind: 'register' | 'join' | 'login';
+  familyId: string;
+  credential: string;
+  newCredential: string;
+  sessionHash: string;
+  csrf: string;
+}
+export interface AccountSession {
+  principal: FamilyPrincipal;
+  sessionHash: string;
+  csrf: string;
+  expiresAt: number;
+  courseId: string | null;
+  childId: string | null;
+}
+type Entry = {
+  adult_id: string;
+  csrf: string;
+  expires: number;
+  course_id: string | null;
+  child_id: string | null;
+  mode: 'adult' | 'child';
+};
+
+/** 成人登录码、邀请和会话分表，只存随机凭据的摘要。所有写入与家庭归属变更共用一个 SQLite 事务。 */
+export class FamilyAccounts {
+  constructor(private sql: SqlStorage) {
+    sql.exec(`
+      CREATE TABLE IF NOT EXISTS adult_credentials (adult_id TEXT PRIMARY KEY, digest TEXT UNIQUE NOT NULL);
+      CREATE TABLE IF NOT EXISTS adult_invitations (digest TEXT PRIMARY KEY, issuer TEXT NOT NULL, expires INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS adult_sessions (
+        digest TEXT PRIMARY KEY, adult_id TEXT NOT NULL, csrf TEXT NOT NULL, expires INTEGER NOT NULL,
+        idle INTEGER NOT NULL, mode TEXT NOT NULL DEFAULT 'adult', course_id TEXT, child_id TEXT,
+        view_hash TEXT, view_child TEXT, view_expires INTEGER
+      );
+      CREATE INDEX IF NOT EXISTS adult_sessions_by_member ON adult_sessions(adult_id);
+    `);
+  }
+  cleanup(now = Date.now()) {
+    this.sql.exec('DELETE FROM adult_sessions WHERE expires<=? OR idle<=?', now, now);
+    this.sql.exec('DELETE FROM adult_invitations WHERE expires<=?', now);
+  }
+  login(input: LoginRequest, create: (principal: FamilyPrincipal, issuer?: string) => void) {
+    const now = Date.now();
+    this.cleanup(now);
+    let adultId: string;
+    if (input.kind === 'login') {
+      const row = this.sql
+        .exec<{ adult_id: string }>(
+          'SELECT adult_id FROM adult_credentials WHERE digest=?',
+          input.credential,
+        )
+        .toArray()[0];
+      requireCondition(row, 401, 'LOGIN_INVALID', '登录码不正确或已经失效。');
+      adultId = row.adult_id;
+    } else {
+      let issuer: string | undefined;
+      if (input.kind === 'join') {
+        const invite = this.sql
+          .exec<{ issuer: string }>(
+            'SELECT issuer FROM adult_invitations WHERE digest=? AND expires>?',
+            input.credential,
+            now,
+          )
+          .toArray()[0];
+        requireCondition(invite, 401, 'INVITE_EXPIRED', '邀请码无效、已使用或已过期。');
+        issuer = invite.issuer;
+        this.sql.exec('DELETE FROM adult_invitations WHERE digest=?', input.credential);
+      }
+      adultId = crypto.randomUUID();
+      create({ familyId: input.familyId, adultId, mode: 'adult' }, issuer);
+      this.sql.exec('INSERT INTO adult_credentials VALUES(?,?)', adultId, input.newCredential);
+    }
+    const expiresAt = now + SESSION_SECONDS * 1000;
+    this.sql.exec(
+      'INSERT INTO adult_sessions(digest,adult_id,csrf,expires,idle) VALUES(?,?,?,?,?)',
+      input.sessionHash,
+      adultId,
+      input.csrf,
+      expiresAt,
+      now + DAY,
+    );
+    return this.session(input.familyId, input.sessionHash);
+  }
+  session(familyId: string, sessionHash: string): AccountSession {
+    const now = Date.now();
+    const row = this.sql
+      .exec<Entry>(
+        'SELECT adult_id,csrf,expires,mode,course_id,child_id FROM adult_sessions WHERE digest=? AND idle>? AND expires>?',
+        sessionHash,
+        now,
+        now,
+      )
+      .toArray()[0];
+    requireCondition(row, 401, 'SESSION_EXPIRED', '请重新登录家庭。');
+    this.sql.exec('UPDATE adult_sessions SET idle=? WHERE digest=?', now + DAY, sessionHash);
+    return {
+      principal: { familyId, adultId: row.adult_id, mode: row.mode },
+      sessionHash,
+      csrf: row.csrf,
+      expiresAt: row.expires,
+      courseId: row.course_id,
+      childId: row.child_id,
+    };
+  }
+  checkKey(session: AccountSession, credential: string) {
+    const current = this.sql
+      .exec<{ digest: string }>(
+        'SELECT digest FROM adult_credentials WHERE adult_id=?',
+        session.principal.adultId,
+      )
+      .toArray()[0];
+    requireCondition(
+      current && equalToken(current.digest, credential),
+      403,
+      'REVERIFY_REQUIRED',
+      '请使用当前成人的个人登录码再次验证。',
+    );
+  }
+  invite(session: AccountSession, tokenHash: string) {
+    // 一名成人同时只有一个有效邀请。重新签发和手动撤销均立即停用上一份。
+    this.sql.exec('DELETE FROM adult_invitations WHERE issuer=?', session.principal.adultId);
+    if (tokenHash)
+      this.sql.exec(
+        'INSERT INTO adult_invitations VALUES(?,?,?)',
+        tokenHash,
+        session.principal.adultId,
+        Date.now() + INVITE_SECONDS * 1000,
+      );
+  }
+  logout(sessionHash: string) {
+    this.sql.exec('DELETE FROM adult_sessions WHERE digest=?', sessionHash);
+  }
+  grantView(sessionHash: string, childId: string, viewHash: string) {
+    this.sql.exec(
+      'UPDATE adult_sessions SET view_hash=?, view_child=?, view_expires=? WHERE digest=?',
+      viewHash,
+      childId,
+      Date.now() + 600000,
+      sessionHash,
+    );
+  }
+  requireView(sessionHash: string, childId: string, viewHash: string) {
+    requireCondition(
+      viewHash &&
+        this.sql
+          .exec(
+            "SELECT 1 FROM adult_sessions WHERE digest=? AND mode='adult' AND view_hash=? AND view_child=? AND view_expires>?",
+            sessionHash,
+            viewHash,
+            childId,
+            Date.now(),
+          )
+          .toArray().length,
+      403,
+      'RECORD_VIEW_REQUIRED',
+      '请再次验证后查看本儿童的记录。',
+    );
+  }
+  bindCourse(sessionHash: string, courseId: string, childId: string) {
+    this.sql.exec(
+      "UPDATE adult_sessions SET course_id=?,child_id=?,view_hash=NULL,view_child=NULL,view_expires=NULL WHERE digest=? AND mode='adult'",
+      courseId,
+      childId,
+      sessionHash,
+    );
+  }
+  setMode(sessionHash: string, courseId: string, mode: 'adult' | 'child') {
+    const result = this.sql.exec(
+      'UPDATE adult_sessions SET mode=?,view_hash=NULL,view_child=NULL,view_expires=NULL WHERE digest=? AND course_id=? AND idle>? AND expires>?',
+      mode,
+      sessionHash,
+      courseId,
+      Date.now(),
+      Date.now(),
+    );
+    requireCondition(result.rowsWritten === 1, 401, 'SESSION_EXPIRED', '家庭课堂已过期。');
+  }
+  removeChild(childId?: string) {
+    this.sql.exec(
+      "UPDATE adult_sessions SET mode='adult',child_id=NULL,course_id=NULL,view_hash=NULL,view_child=NULL,view_expires=NULL WHERE mode='adult' AND (? IS NULL OR child_id=? OR view_child=?)",
+      childId ?? null,
+      childId ?? null,
+      childId ?? null,
+    );
+    // 学习中撤回授权时直接注销儿童会话，不能让儿童自动获得成人权限。
+    this.sql.exec(
+      "DELETE FROM adult_sessions WHERE mode='child' AND (? IS NULL OR child_id=?)",
+      childId ?? null,
+      childId ?? null,
+    );
+  }
+  removeAll() {
+    this.sql.exec(
+      'DELETE FROM adult_credentials; DELETE FROM adult_invitations; DELETE FROM adult_sessions;',
+    );
+  }
+}

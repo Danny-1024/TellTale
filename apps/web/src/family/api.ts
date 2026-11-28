@@ -39,6 +39,53 @@ export interface FamilyClient {
 }
 export class FamilyApi implements FamilyClient {
   #csrf = '';
+  #view = '';
+  confirmCode?: (purpose: string) => Promise<string>;
+  async #proof(purpose: string) {
+    const code = await this.confirmCode?.(purpose);
+    if (!code) throw new FamilyApiError(400, 'CANCELLED', '已取消本次操作。');
+    return { 'X-Adult-Code': code };
+  }
+  async authenticate(action: 'register' | 'login' | 'join', code: string) {
+    this.clear();
+    const result = await this.#requestPath<{ csrf: string; code?: string }>(
+      '/api/v1/family/session',
+      action === 'register' ? { action } : { action, code },
+    );
+    this.#csrf = result.csrf;
+    return result.code ?? '';
+  }
+  async logout() {
+    await this.#requestPath('/api/v1/family/session', undefined, 'DELETE');
+    this.clear();
+  }
+  async invitation(revoke: boolean) {
+    const headers = await this.#proof(
+      revoke
+        ? '撤销尚未使用的邀请码'
+        : '邀请新的成人成员。对方加入后可以查看和管理整个家庭的资料。',
+    );
+    return this.#requestPath<{ code?: string }>(
+      '/api/v1/family/invitations',
+      revoke ? undefined : {},
+      revoke ? 'DELETE' : undefined,
+      headers,
+    );
+  }
+  async openRecords(childId: string) {
+    const generation = this.#generation;
+    const result = await this.#requestPath<{ view: string }>(
+      '/api/v1/family/record-access',
+      { childId },
+      undefined,
+      await this.#proof('查看所选儿童的记录，十分钟后自动关闭。'),
+    );
+    if (generation !== this.#generation) return;
+    this.#view = result.view;
+  }
+  closeRecords() {
+    this.#view = '';
+  }
   #generation = 0;
   // 浏览器原生fetch要求Window接收者，不能把原函数直接作为实例方法调用。
   constructor(
@@ -47,9 +94,15 @@ export class FamilyApi implements FamilyClient {
   clear() {
     this.#generation++;
     this.#csrf = '';
+    this.closeRecords();
   }
   async #request(command?: FamilyCommand) {
     const generation = this.#generation;
+    const proof =
+      command &&
+      (command.action === 'deleteChild' || (command.action === 'setConsent' && !command.granted))
+        ? await this.#proof('确认删除档案或撤回授权。')
+        : {};
     let response: Response;
     try {
       response = await this.transport(command ? '/api/v1/family/commands' : '/api/v1/family', {
@@ -60,6 +113,7 @@ export class FamilyApi implements FamilyClient {
           'Content-Type': 'application/json',
           'X-Telltale-Request': '1',
           'X-CSRF-Token': this.#csrf,
+          ...proof,
         },
         ...(command ? { body: JSON.stringify(command) } : {}),
         signal: AbortSignal.timeout(15_000),
@@ -84,7 +138,7 @@ export class FamilyApi implements FamilyClient {
       );
     const data = await response.json();
     if (!response.ok) {
-      if ([401, 403].includes(response.status)) this.clear();
+      if (response.status === 401 || data.error?.code === 'ADULT_REQUIRED') this.clear();
       throw new FamilyApiError(
         response.status,
         data.error?.code ?? 'SERVICE_ERROR',
@@ -119,19 +173,36 @@ export class FamilyApi implements FamilyClient {
     return this.#requestPath(`/api/v1/family/shares?childId=${encodeURIComponent(childId)}`);
   }
   async createShare(input: ShareCreateInput): Promise<{ share: FamilyShare; token: string }> {
-    return this.#requestPath('/api/v1/family/shares', input);
+    return this.#requestPath(
+      '/api/v1/family/shares',
+      input,
+      undefined,
+      await this.#proof('为当前儿童创建指定范围的分享。'),
+    );
   }
   async revokeShare(shareId: string): Promise<FamilyShare> {
     return this.#requestPath(
       `/api/v1/family/shares/${encodeURIComponent(shareId)}`,
       undefined,
       'DELETE',
+      await this.#proof('撤销此次分享。'),
     );
   }
   async createDataTask(
     input: DataTaskCreateInput,
   ): Promise<{ task: DataTask; export?: FamilyExport }> {
-    return this.#requestPath('/api/v1/family/data-tasks', input);
+    return this.#requestPath(
+      '/api/v1/family/data-tasks',
+      input,
+      undefined,
+      await this.#proof(
+        input.kind === 'export'
+          ? '导出当前儿童资料。'
+          : input.kind === 'childDeletion'
+            ? '删除当前儿童的全部资料。'
+            : '注销本家庭，所有成员的访问将失效。',
+      ),
+    );
   }
   async downloadExport(exportId: string): Promise<Blob> {
     const generation = this.#generation;
@@ -156,7 +227,7 @@ export class FamilyApi implements FamilyClient {
     }
     if (!response.ok) {
       const data = await response.json();
-      if ([401, 403].includes(response.status)) this.clear();
+      if (response.status === 401 || data.error?.code === 'ADULT_REQUIRED') this.clear();
       throw new FamilyApiError(
         response.status,
         data.error?.code ?? 'SERVICE_ERROR',
@@ -167,7 +238,12 @@ export class FamilyApi implements FamilyClient {
       throw new FamilyApiError(0, 'STALE_RESPONSE', '页面已更新，请重新读取。');
     return response.blob();
   }
-  async #requestPath<T>(path: string, input?: unknown, method?: 'DELETE'): Promise<T> {
+  async #requestPath<T>(
+    path: string,
+    input?: unknown,
+    method?: 'DELETE',
+    extra: Record<string, string> = {},
+  ): Promise<T> {
     const generation = this.#generation;
     let response: Response;
     try {
@@ -179,6 +255,8 @@ export class FamilyApi implements FamilyClient {
           'Content-Type': 'application/json',
           'X-Telltale-Request': '1',
           'X-CSRF-Token': this.#csrf,
+          ...(this.#view && !input && !method ? { 'X-Record-View': this.#view } : {}),
+          ...extra,
         },
         ...(input ? { body: JSON.stringify(input) } : {}),
         signal: AbortSignal.timeout(15_000),
@@ -197,7 +275,7 @@ export class FamilyApi implements FamilyClient {
     }
     const data = await response.json();
     if (!response.ok) {
-      if ([401, 403].includes(response.status)) this.clear();
+      if (response.status === 401 || data.error?.code === 'ADULT_REQUIRED') this.clear();
       throw new FamilyApiError(
         response.status,
         data.error?.code ?? 'SERVICE_ERROR',

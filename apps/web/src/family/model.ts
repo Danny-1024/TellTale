@@ -78,7 +78,8 @@ export function familyModel(api: FamilyClient = new FamilyApi()) {
   }
   function failure(value: unknown) {
     if (!(value instanceof FamilyApiError)) throw value;
-    if ([401, 403].includes(value.status)) clear();
+    if (value.status === 401 || (value.status === 403 && value.code !== 'REVERIFY_REQUIRED'))
+      clear();
     error.value = value.message;
     errorCode.value = value.code;
     conflict.value = value.status === 409;
