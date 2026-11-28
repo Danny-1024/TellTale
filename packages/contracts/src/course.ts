@@ -41,6 +41,7 @@ export interface StoryLesson {
   title: string;
   titleEn: string;
   source: 'sample' | 'custom';
+  illustrationSource?: 'local' | 'openai';
   classicStoryId?: ClassicStoryId;
   difficulty: 'L' | 'M' | 'H';
   sentences: StorySentence[];
@@ -152,6 +153,7 @@ export interface ReviewContent {
 export interface CourseReview extends ReviewContent {
   raw: StoryDraft | null;
   illustrations: IllustrationStatus;
+  illustrationSource?: 'local' | 'openai';
   narration?: 'required' | 'ready';
 }
 

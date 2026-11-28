@@ -9,6 +9,7 @@
   "dependencies": {
     "@breezystack/lamejs": "1.2.7",
     "@noble/hashes": "2.5.1",
+    "@resvg/resvg-wasm": "2.6.2",
     "@telltale/contracts": "workspace:*",
     "cookie": "^2.0.1",
     "csv-stringify": "6.9.0",

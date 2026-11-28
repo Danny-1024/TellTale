@@ -15,6 +15,7 @@ umask 077
 exec pnpm exec wrangler dev \
   --local \
   --var TELLTALE_SECURE_COOKIES:1 \
+  --var TELLTALE_LOCAL_ILLUSTRATIONS:1 \
   --ip 0.0.0.0 \
   --port "${PORT:-8787}" \
   --config /app/wrangler.jsonc \

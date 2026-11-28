@@ -209,7 +209,9 @@ export async function renderBook(
   context.fillText(
     lesson.source === 'custom'
       ? images.some(Boolean)
-        ? 'AI 生成文字和配图 · 成人已审核'
+        ? lesson.illustrationSource === 'local'
+          ? 'AI 生成文字 · 素材配图 · 成人已审核'
+          : 'AI 生成文字和配图 · 成人已审核'
         : 'AI 生成文字 · 成人已审核'
       : lesson.classicStoryId
         ? `改编自《伊索寓言》 · 插图 ${AESOP_ART_CREDIT}`

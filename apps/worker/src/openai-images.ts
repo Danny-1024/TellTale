@@ -12,6 +12,7 @@ export const IMAGE_MIME = 'image/png';
 export type IllustrationEnvironment = Env &
   SpeechEnvironment & {
     OPENAI_API_KEY?: string;
+    TELLTALE_LOCAL_ILLUSTRATIONS?: string;
     FAMILY_SESSION_SECRET?: string;
   };
 const SOURCE_SIZE = 1024;
