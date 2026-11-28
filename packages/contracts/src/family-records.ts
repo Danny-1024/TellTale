@@ -138,12 +138,19 @@ export const SuggestionActionInputSchema = Type.Object(
   closed,
 );
 
+// 分享固定课程记录编号；所选范围只决定接收端允许读取的字段。
+const shareScope = Type.Union([
+  Type.Literal('course'),
+  Type.Literal('words'),
+  Type.Literal('artwork'),
+]);
 export const FamilyShareSchema = Type.Object(
   {
     id: IdentifierSchema,
     familyId: IdentifierSchema,
     childId: IdentifierSchema,
     schemaVersion: Type.Literal(1),
+    scope: Type.Optional(shareScope),
     objectIds: Type.Array(IdentifierSchema, { minItems: 1, maxItems: 50 }),
     recipientHint: Type.String({ minLength: 1, maxLength: 40 }),
     expiresAt: UtcTimestampSchema,
@@ -157,6 +164,7 @@ export const ShareCreateInputSchema = Type.Object(
   {
     operationId: IdentifierSchema,
     childId: IdentifierSchema,
+    scope: Type.Optional(shareScope),
     objectIds: Type.Array(IdentifierSchema, { minItems: 1, maxItems: 50 }),
     recipientHint: Type.String({ minLength: 1, maxLength: 40 }),
     expiresInDays: Type.Integer({ minimum: 1, maximum: 30 }),

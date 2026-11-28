@@ -381,6 +381,10 @@ test('家庭档案及授权通过真实workerd和SQLite验收', { timeout: 90_00
       }),
     );
     assert(share.token.length >= 32);
+    const inspection = await family.inspectForTest();
+    assert(!inspection.includes(share.token) && !inspection.includes(share.code));
+    await family.expireShareForTest(share.share.id);
+    rejected(await family.readShareToken(share.token), 410, 'SHARE_REVOKED');
     assert.equal(
       value(await family.revokeShare(principal, share.share.id)).revokedAt !== null,
       true,
@@ -388,6 +392,20 @@ test('家庭档案及授权通过真实workerd和SQLite验收', { timeout: 90_00
     rejected(await family.readShareToken(share.token), 410, 'SHARE_REVOKED');
     // 超过旧版 200 条查询上限，凭同一份虚构模板写入独立课程。
     assert(await family.fillRecordsForTest(principal, recordInput, 202));
+    const pageA = value(await family.listLearningRecords(principal, recordChildId));
+    const pageB = value(
+      await family.listLearningRecords(principal, recordChildId, pageA.at(-1).id),
+    );
+    const pageC = value(
+      await family.listLearningRecords(principal, recordChildId, pageB.at(-1).id),
+    );
+    assert.deepEqual([pageA.length, pageB.length, pageC.length], [100, 100, 3]);
+    assert.equal(new Set([...pageA, ...pageB, ...pageC].map((r) => r.id)).size, 203);
+    rejected(
+      await family.listLearningRecords(principal, secondChild.childId, pageA.at(-1).id),
+      404,
+      'RESOURCE_NOT_FOUND',
+    );
     const exported = value(
       await family.createDataTask(principal, {
         operationId: randomUUID(),

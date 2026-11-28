@@ -15,6 +15,7 @@ interface FamilyService {
   listLearningRecords(
     identity: unknown,
     childId: string,
+    before?: string,
   ): FamilyResult<LearningRecord[]> | Promise<FamilyResult<LearningRecord[]>>;
   reviewPlan(
     identity: unknown,
@@ -102,7 +103,13 @@ export async function familyHttp(
     const shareMatch = url.pathname.match(/^\/api\/v1\/family\/shares\/([0-9a-f-]{36})$/i);
     if (url.pathname === '/api/v1/family/records' && request.method === 'GET') {
       requireCondition(childId, 400, 'INPUT_INVALID', '需要指定儿童档案。');
-      return respond(await service.listLearningRecords(session.principal, childId));
+      return respond(
+        await service.listLearningRecords(
+          session.principal,
+          childId,
+          url.searchParams.get('before') ?? '',
+        ),
+      );
     }
     if (url.pathname === '/api/v1/family/reviews' && request.method === 'GET') {
       requireCondition(childId, 400, 'INPUT_INVALID', '需要指定儿童档案。');
@@ -169,7 +176,7 @@ export async function familyHttp(
         const result = await service.createShare(session.principal, input);
         if (result.ok)
           return Response.json(
-            { share: result.value.share, token: result.value.token },
+            { share: result.value.share, token: result.value.token, code: result.value.code },
             { headers },
           );
         return respond(result);

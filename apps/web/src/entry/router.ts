@@ -13,6 +13,7 @@ export const router = createRouter({
     { path: '/guide', name: 'guide', component: GuidePage },
     { path: '/privacy', name: 'privacy', component: PrivacyPage },
     { path: '/about', name: 'about', component: AboutPage },
+    { path: '/shared', name: 'shared', component: () => import('../pages/SharedPage.vue') },
     { path: '/family', name: 'family', component: () => import('../pages/FamilyPage.vue') },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],

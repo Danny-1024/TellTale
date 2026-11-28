@@ -104,7 +104,16 @@ function closeRecords() {
   reviews.value = [];
   suggestion.value = null;
   shares.value = [];
-  shareToken.value = shareRecipient.value = recordsError.value = '';
+  shareToken.value =
+    shareCode.value =
+    activeShare.value =
+    shareRecipient.value =
+    recordsError.value =
+      '';
+  wordFilter.value = fromDate.value = toDate.value = artworkRecord.value = '';
+  selectedRecords.value = [];
+  shareScope.value = 'course';
+  dataNotice.value = '';
 }
 async function openRecords() {
   closeRecords();
@@ -144,8 +153,61 @@ const records = ref<LearningRecord[]>([]),
   shareRecipient = ref(''),
   shareDays = ref(7),
   shareToken = ref(''),
+  shareCode = ref(''),
+  activeShare = ref(''),
+  shareScope = ref<'course' | 'words' | 'artwork'>('course'),
+  selectedRecords = ref<string[]>([]),
+  artworkRecord = ref(''),
+  fromDate = ref(''),
+  toDate = ref(''),
+  wordFilter = ref(''),
   dataBusy = ref(false),
   dataNotice = ref('');
+const dayFormat = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'Asia/Shanghai',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+const withinDates = computed(() =>
+  records.value.filter((row) => {
+    const day = dayFormat.format(new Date(row.finishedAt));
+    return (!fromDate.value || day >= fromDate.value) && (!toDate.value || day <= toDate.value);
+  }),
+);
+const visibleRecords = computed(() =>
+  withinDates.value.filter(
+    (row) =>
+      !wordFilter.value.trim() ||
+      row.wordEvidence.some((w) =>
+        w.wordKey.toLowerCase().includes(wordFilter.value.trim().toLowerCase()),
+      ),
+  ),
+);
+const shareIds = computed(() =>
+  shareScope.value === 'artwork'
+    ? artworkRecord.value
+      ? [artworkRecord.value]
+      : []
+    : shareScope.value === 'course'
+      ? selectedRecords.value
+      : withinDates.value.filter((row) => row.wordEvidence.length).map((row) => row.id),
+);
+const scopeLabel = { artwork: '绘本', course: '课程', words: '词语记录' };
+const shareUrl = computed(() =>
+  shareToken.value ? location.origin + '/shared#' + shareToken.value : '',
+);
+const shareSummary = computed(() =>
+  shareScope.value === 'artwork'
+    ? '仅分享一份已保存的绘本。'
+    : shareScope.value === 'words'
+      ? '按当前起止日期分享全部词语记录，包含每次练习的支持条件和次数。'
+      : '仅分享勾选课程的英中句子、完成时间和作答次数。',
+);
+watch([fromDate, toDate, shareScope, wordFilter], () => {
+  selectedRecords.value = [];
+  artworkRecord.value = '';
+});
 let recordsGeneration = 0;
 const modal = ref<HTMLDialogElement | null>(null),
   confirmation = ref('');
@@ -225,7 +287,10 @@ async function loadRecords() {
 }
 async function createShare() {
   if (!selectedId.value || !model.createShare) return;
-  const objectIds = records.value.map((record) => record.id).slice(0, 50);
+  const objectIds = [...shareIds.value],
+    generation = recordsGeneration,
+    id = selectedId.value;
+  if (objectIds.length > 50) return;
   if (!objectIds.length) {
     recordsError.value = '至少需要一条学习记录才能创建指定范围的分享。';
     return;
@@ -240,30 +305,38 @@ async function createShare() {
   try {
     const result = await model.createShare({
       operationId: crypto.randomUUID(),
-      childId: selectedId.value,
+      childId: id,
+      scope: shareScope.value,
       objectIds,
       recipientHint,
       expiresInDays: shareDays.value,
     });
-    if (!result) return;
+    if (!result || generation !== recordsGeneration || id !== selectedId.value) return;
     shareToken.value = result.token;
+    shareCode.value = result.code;
+    activeShare.value = result.share.id;
     shares.value = [result.share, ...shares.value.filter((share) => share.id !== result.share.id)];
     dataNotice.value = '分享凭证已生成。请通过安全渠道交给指定接收人。';
   } catch (value) {
-    recordsError.value = value instanceof Error ? value.message : '分享没有生成。';
+    if (generation === recordsGeneration)
+      recordsError.value = value instanceof Error ? value.message : '分享没有生成。';
   } finally {
     dataBusy.value = false;
   }
 }
 async function revokeShare(share: FamilyShare) {
   if (!model.revokeShare) return;
+  const generation = recordsGeneration;
   dataBusy.value = true;
   try {
     const result = await model.revokeShare(share.id);
+    if (generation !== recordsGeneration) return;
+    if (share.id === activeShare.value) shareToken.value = shareCode.value = activeShare.value = '';
     if (result) shares.value = shares.value.map((item) => (item.id === result.id ? result : item));
     dataNotice.value = '分享已撤销，新的访问会立即失效。';
   } catch (value) {
-    recordsError.value = value instanceof Error ? value.message : '分享没有撤销。';
+    if (generation === recordsGeneration)
+      recordsError.value = value instanceof Error ? value.message : '分享没有撤销。';
   } finally {
     dataBusy.value = false;
   }
@@ -638,7 +711,26 @@ const startLabels = { new: '刚刚开始', words: '认识一些词语', sentence
               带着所选词准备新课
             </button>
           </fieldset>
-          <article v-for="record in records" :key="record.id" class="family-record">
+          <fieldset v-if="records.length" class="family-data-card">
+            <legend>查找课程和词语（北京时间）</legend>
+            <label
+              >开始日期<input v-model="fromDate" type="date" :max="toDate || undefined"
+            /></label>
+            <label
+              >结束日期<input v-model="toDate" type="date" :min="fromDate || undefined"
+            /></label>
+            <label
+              >英语词语或中文释义<input
+                v-model="wordFilter"
+                type="search"
+                maxlength="80"
+                placeholder="输入词语查找相关课程"
+            /></label>
+            <span role="status"
+              >符合条件的课程 {{ visibleRecords.length }} 节，共 {{ records.length }} 节</span
+            >
+          </fieldset>
+          <article v-for="record in visibleRecords" :key="record.id" class="family-record">
             <strong>{{ record.status === 'completed' ? '已完成课程' : '提前结束课程' }}</strong>
             <span class="small">{{ new Date(record.finishedAt).toLocaleString('zh-CN') }}</span>
             <span class="small"
@@ -698,7 +790,7 @@ const startLabels = { new: '刚刚开始', words: '认识一些词语', sentence
       <section v-if="selectedId" class="family-data" aria-labelledby="data-title">
         <h2 id="data-title">共享与数据管理</h2>
         <p class="small">
-          分享只包含当前儿童的学习记录编号范围。当前环境不会代发短信，接收人验证和媒体存储仍需可用的正式资源。
+          成人验证后，自己将链接和一次性接收码分开转交给指定的人。系统只能验证持有接收码的浏览器，不能确认接收人的真实身份。撤销会阻止后续访问，已经下载的副本无法收回。
         </p>
         <p v-if="dataNotice" class="family-message" role="status">{{ dataNotice }}</p>
         <p v-if="family.consents.artworkSharing.granted && !recordsOpen" class="small">
@@ -706,7 +798,56 @@ const startLabels = { new: '刚刚开始', words: '认识一些词语', sentence
         </p>
         <div v-if="family.consents.artworkSharing.granted && recordsOpen" class="family-data-card">
           <h3>创建指定分享</h3>
-          <label for="share-recipient">接收人提示</label>
+          <label for="share-scope">分享内容</label>
+          <select id="share-scope" v-model="shareScope">
+            <option value="course">指定课程</option>
+            <option value="artwork">一张已保存的绘本</option>
+            <option value="words">日期范围内的词语记录</option>
+          </select>
+          <p>{{ shareSummary }}</p>
+          <div v-if="shareScope === 'words'" class="date-range">
+            <label>从<input v-model="fromDate" type="date" :max="toDate || undefined" /></label>
+            <label>到<input v-model="toDate" type="date" :min="fromDate || undefined" /></label>
+            <p class="small">
+              按北京时间筛选，留空包含全部日期。不会按上方的单个搜索词缩小分享范围。
+            </p>
+          </div>
+          <fieldset v-else class="share-choices">
+            <legend>
+              {{ shareScope === 'artwork' ? '选择一节已保存绘本的课程' : '勾选想分享的课程' }}
+            </legend>
+            <label v-for="record in visibleRecords" :key="record.id" class="check">
+              <input
+                v-if="shareScope === 'artwork'"
+                v-model="artworkRecord"
+                name="book"
+                type="radio"
+                :value="record.id"
+              />
+              <input
+                v-else
+                v-model="selectedRecords"
+                type="checkbox"
+                :value="record.id"
+                :disabled="selectedRecords.length >= 50 && !selectedRecords.includes(record.id)"
+              />
+              <span
+                >{{ new Date(record.finishedAt).toLocaleString('zh-CN') }} ·
+                {{
+                  record.wordEvidence
+                    .slice(0, 3)
+                    .map((w) => w.word)
+                    .join(' / ') || '暂无词语'
+                }}</span
+              >
+            </label>
+          </fieldset>
+          <p role="status">
+            共选中 {{ shareIds.length }} 节课。<span v-if="shareIds.length > 50"
+              >一次最多 50 节，请缩短日期范围。</span
+            >
+          </p>
+          <label for="share-recipient">接收人称呼（仅自己可见，请勿填写联系方式）</label>
           <input
             id="share-recipient"
             v-model="shareRecipient"
@@ -718,20 +859,54 @@ const startLabels = { new: '刚刚开始', words: '认识一些词语', sentence
           <input id="share-days" v-model.number="shareDays" type="number" min="1" max="30" />
           <button
             class="button primary compact"
-            :disabled="dataBusy || !records.length"
+            :disabled="
+              dataBusy ||
+              !shareIds.length ||
+              shareIds.length > 50 ||
+              !shareRecipient.trim() ||
+              !Number.isInteger(shareDays) ||
+              shareDays < 1 ||
+              shareDays > 30
+            "
             @click="createShare"
           >
             生成分享凭证
           </button>
-          <p v-if="shareToken" class="small share-token">
-            本次凭证只显示一次，请通过安全渠道交给指定接收人。{{ shareToken }}
-          </p>
+          <div v-if="shareToken" class="share-token" role="status">
+            <p>
+              凭证只显示一次。先交付链接，再通过另一种方式告知接收码。接收码只能在一台浏览器使用。
+            </p>
+            <label
+              >分享链接<input
+                :value="shareUrl"
+                readonly
+                autocomplete="off"
+                @focus="($event.target as HTMLInputElement).select()"
+            /></label>
+            <label
+              >一次性接收码<input
+                :value="shareCode"
+                readonly
+                autocomplete="off"
+                @focus="($event.target as HTMLInputElement).select()"
+            /></label>
+            <button class="button outline compact" @click="shareToken = shareCode = ''">
+              已转交，隐藏凭证
+            </button>
+          </div>
           <ul v-if="shares.length" class="family-share-list">
             <li v-for="share in shares" :key="share.id">
               <span>
-                {{ share.recipientHint }} · 到期
+                {{ share.recipientHint }} · {{ scopeLabel[share.scope ?? 'course'] }}
+                {{ share.objectIds.length }} 项 · 到期
                 {{ new Date(share.expiresAt).toLocaleString('zh-CN') }}
-                <small>{{ share.revokedAt ? '已撤销' : '有效' }}</small>
+                <small>{{
+                  share.revokedAt
+                    ? '已撤销'
+                    : Date.parse(share.expiresAt) <= Date.now()
+                      ? '已过期'
+                      : '有效'
+                }}</small>
               </span>
               <button
                 v-if="!share.revokedAt"
@@ -953,7 +1128,23 @@ const startLabels = { new: '刚刚开始', words: '认识一些词语', sentence
   border-radius: 12px;
   background: white;
 }
-.family-data-card input {
+.share-choices {
+  display: grid;
+  min-width: 0;
+  gap: 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  max-height: 20rem;
+  overflow: auto;
+}
+.share-choices label {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  overflow-wrap: anywhere;
+}
+.family-data-card select,
+.family-data-card input:not([type='checkbox']):not([type='radio']) {
   width: 100%;
   min-width: 0;
   padding: 0.65rem;

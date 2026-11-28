@@ -1602,6 +1602,15 @@ export class TrafficQuota extends DurableObject<Env> {
       'CREATE TABLE IF NOT EXISTS quota (key TEXT PRIMARY KEY, used INTEGER NOT NULL, expires INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS reservations (id TEXT PRIMARY KEY, expires INTEGER NOT NULL)',
     );
   }
+  // 每个随机分享链接只有独立的路由对象；其中不保存家庭资料或凭证原文。
+  async bindShare(destination: string, expires: number) {
+    await this.ctx.storage.put('share', { destination, expires });
+    await this.ctx.storage.setAlarm(expires);
+  }
+  async shareDestination() {
+    const item = await this.ctx.storage.get<{ destination: string; expires: number }>('share');
+    return item && item.expires > Date.now() ? item.destination : null;
+  }
   // 每个来源的课堂配额独立于图像并发槽。关闭立即释放，离线时根据租约淘汰。
   claimClass(id: string, expires: number) {
     const sql = this.ctx.storage.sql;
@@ -1668,7 +1677,8 @@ export class TrafficQuota extends DurableObject<Env> {
     await this.ctx.storage.setAlarm(now + period);
     return allowed;
   }
-  alarm(): void {
+  async alarm() {
+    await this.ctx.storage.delete('share');
     this.ctx.storage.sql.exec('DELETE FROM quota; DELETE FROM reservations');
   }
 }

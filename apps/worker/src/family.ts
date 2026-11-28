@@ -38,6 +38,7 @@ export interface LearningRecordReceipt {
 export interface ShareReceipt {
   share: FamilyShare;
   token: string;
+  code: string;
 }
 interface ConsentEvent {
   id: string;
@@ -94,6 +95,15 @@ export class FamilyStore extends DurableObject<Env> {
       CREATE TABLE IF NOT EXISTS family_shares (
         id TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE, child_id TEXT NOT NULL, value TEXT NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS family_recipients (
+        share_id TEXT PRIMARY KEY,code_hash TEXT,session_hash TEXT,expires INTEGER NOT NULL
+      );
+      CREATE TRIGGER IF NOT EXISTS delete_recipient AFTER DELETE ON family_shares
+        BEGIN DELETE FROM family_recipients WHERE share_id=OLD.id; END;
+      CREATE TRIGGER IF NOT EXISTS revoke_recipient AFTER UPDATE ON family_shares
+        WHEN json_extract(NEW.value,'$.revokedAt') IS NOT NULL
+        BEGIN DELETE FROM family_recipients WHERE share_id=NEW.id; END;
+      DELETE FROM family_operations WHERE json_type(value,'$.token')='text';
       CREATE TABLE IF NOT EXISTS family_data_tasks (
         id TEXT PRIMARY KEY, kind TEXT NOT NULL, child_id TEXT, value TEXT NOT NULL
       );
@@ -334,10 +344,15 @@ export class FamilyStore extends DurableObject<Env> {
         "SELECT MIN(json_extract(value,'$.expiresAt')) AS expires FROM family_exports",
       )
       .one();
-    if (row.expires) await this.ctx.storage.setAlarm(Date.parse(row.expires));
+    const next = this.ctx.storage.sql
+      .exec<{ expires: number | null }>('SELECT MIN(expires) AS expires FROM family_recipients')
+      .one().expires;
+    const due = Math.min(row.expires ? Date.parse(row.expires) : Infinity, next ?? Infinity);
+    if (Number.isFinite(due)) await this.ctx.storage.setAlarm(due);
   }
   async alarm() {
     this.#purgeExpiredExports();
+    this.ctx.storage.sql.exec('DELETE FROM family_recipients WHERE expires<=?', Date.now());
     this.#accounts.cleanup();
     this.ctx.storage.sql.exec('DELETE FROM family_operations WHERE expires_at<=?', Date.now());
     await this.#scheduleCleanup();
@@ -643,13 +658,30 @@ export class FamilyStore extends DurableObject<Env> {
     }
   }
 
-  listLearningRecords(identity: unknown, childId: string): FamilyResult<LearningRecord[]> {
+  listLearningRecords(
+    identity: unknown,
+    childId: string,
+    before = '',
+  ): FamilyResult<LearningRecord[]> {
     return this.#result(() => {
       this.#child(this.#principal(identity), childId, 'learningRecords');
+      // 固定时间与编号双排序，翻页时新增记录不会把上一页的末项推回当前页。
+      const cursor = before
+        ? this.ctx.storage.sql
+            .exec<{ finished_at: string }>(
+              'SELECT finished_at FROM family_learning_records WHERE child_id=? AND id=?',
+              childId,
+              before,
+            )
+            .toArray()[0]
+        : null;
+      requireCondition(!before || cursor, 404, 'RESOURCE_NOT_FOUND', '课程已变更，请重新读取。');
       const records = this.#jsonRows<LearningRecord>(
         'family_learning_records',
-        ' WHERE child_id=? ORDER BY finished_at DESC LIMIT 200',
-        [childId],
+        ' WHERE child_id=?' +
+          (cursor ? ' AND (finished_at,id)<(?,?)' : '') +
+          ' ORDER BY finished_at DESC,id DESC LIMIT 100',
+        cursor ? [childId, cursor.finished_at, before] : [childId],
       );
       records.forEach((record) => assertFamilyContract('LearningRecord', record));
       return records;
@@ -664,8 +696,8 @@ export class FamilyStore extends DurableObject<Env> {
       return this.ctx.storage.transactionSync(() => {
         const records = this.#jsonRows<LearningRecord>(
           'family_learning_records',
-          ' WHERE child_id=? ORDER BY finished_at ASC LIMIT 200',
-          [childId],
+          ' WHERE child_id=? AND finished_at<=? ORDER BY finished_at ASC',
+          [childId, new Date(now - 86400000).toISOString()],
         );
         for (const record of records) {
           assertFamilyContract('LearningRecord', record);
@@ -706,7 +738,7 @@ export class FamilyStore extends DurableObject<Env> {
         }
         const items = this.#jsonRows<ReviewItem>(
           'family_reviews',
-          " WHERE child_id=? AND json_extract(value,'$.status')='due' ORDER BY json_extract(value,'$.dueAt') ASC LIMIT 100",
+          " WHERE child_id=? AND json_extract(value,'$.status')='due' ORDER BY json_extract(value,'$.dueAt') ASC",
           [childId],
         );
         items.forEach((item) => assertFamilyContract('ReviewItem', item));
@@ -899,26 +931,37 @@ export class FamilyStore extends DurableObject<Env> {
     });
     if (!validated.ok) return validated;
     const { principal, input: shareInput } = validated.value;
-    const hash = await digest(canonical(shareInput));
-    const token = randomToken();
-    const tokenHash = await digest(token);
-    return this.#result(() =>
+    const hash = await digest(canonical({ adult: principal.adultId, shareInput }));
+    const token = randomToken(),
+      code = randomToken().slice(0, 32);
+    const [tokenHash, codeHash] = await Promise.all([digest(token), digest(code)]);
+    const created = this.#result(() =>
       this.ctx.storage.transactionSync(() => {
         const state = this.#child(principal, shareInput.childId, 'artworkSharing');
-        const records = this.#jsonRows<LearningRecord>(
-          'family_learning_records',
-          ' WHERE child_id=?',
-          [shareInput.childId],
-        );
-        const allowedObjectIds = new Set(
-          records.flatMap((record) => [record.id, record.courseId, record.contentVersionId]),
+        const scope = shareInput.scope ?? 'course';
+        requireCondition(
+          shareInput.recipientHint.trim() && !hasContactInformation(shareInput.recipientHint),
+          400,
+          'INPUT_INVALID',
+          '请只写接收人称呼，不要填写联系方式。',
         );
         requireCondition(
-          shareInput.objectIds.every((objectId) => allowedObjectIds.has(objectId)),
-          404,
-          'RESOURCE_NOT_FOUND',
-          '分享范围中包含不属于当前儿童的对象。',
+          scope !== 'artwork' || shareInput.objectIds.length === 1,
+          400,
+          'INPUT_INVALID',
+          '一次只能分享一张绘本。',
         );
+        for (const recordId of shareInput.objectIds) {
+          const record = this.ctx.storage.sql
+            .exec(
+              'SELECT 1 FROM family_learning_records WHERE child_id=? AND id=?',
+              shareInput.childId,
+              recordId,
+            )
+            .toArray()[0];
+          requireCondition(record, 404, 'RESOURCE_NOT_FOUND', '分享范围包含不属于当前儿童的对象。');
+          if (scope === 'artwork') this.#sharedBook(shareInput.childId, recordId);
+        }
         const prior = this.ctx.storage.sql
           .exec<{ value: string; request_hash: string }>(
             'SELECT value, request_hash FROM family_operations WHERE operation_id=?',
@@ -932,13 +975,20 @@ export class FamilyStore extends DurableObject<Env> {
             'IDEMPOTENCY_CONFLICT',
             '同一操作编号不能提交不同内容。',
           );
-          return JSON.parse(prior.value) as ShareReceipt;
+          // 幂等回执只返还已建立的范围，不重复显示或持久化明文凭证。
+          const saved = JSON.parse(prior.value) as Pick<ShareReceipt, 'share'>;
+          const live = this.ctx.storage.sql
+            .exec<{ value: string }>('SELECT value FROM family_shares WHERE id=?', saved.share.id)
+            .toArray()[0];
+          requireCondition(live, 410, 'SHARE_REVOKED', '分享已失效。');
+          return { share: JSON.parse(live.value) as FamilyShare, token: '', code: '' };
         }
         const share: FamilyShare = {
           id: crypto.randomUUID(),
           familyId: state.id,
           childId: shareInput.childId,
           schemaVersion: 1,
+          scope,
           objectIds: [...new Set(shareInput.objectIds)],
           recipientHint: shareInput.recipientHint.trim(),
           expiresAt: new Date(
@@ -955,17 +1005,155 @@ export class FamilyStore extends DurableObject<Env> {
           share.childId,
           JSON.stringify(share),
         );
-        const receipt: ShareReceipt = { share, token };
+        this.ctx.storage.sql.exec(
+          'INSERT INTO family_recipients VALUES(?,?,NULL,?)',
+          share.id,
+          codeHash,
+          Date.parse(share.expiresAt),
+        );
+        const receipt: ShareReceipt = { share, token, code };
         this.ctx.storage.sql.exec(
           'INSERT INTO family_operations(operation_id,request_hash,value,expires_at) VALUES(?,?,?,?)',
           shareInput.operationId,
           hash,
-          JSON.stringify(receipt),
+          JSON.stringify({ share }),
           Date.now() + 24 * 60 * 60_000,
         );
         return receipt;
       }),
     );
+    if (created.ok && created.value.token) {
+      // 路由仅含内部对象位置和时限；先固定清单，且每次取内容时由所属家庭重新验证。
+      await this.env.QUOTAS.getByName('share-route:' + tokenHash).bindShare(
+        this.ctx.id.toString(),
+        Date.parse(created.value.share.expiresAt),
+      );
+      await this.#scheduleCleanup();
+    }
+    return created;
+  }
+
+  #sharedBook(childId: string, recordId: string) {
+    const row = this.ctx.storage.sql
+      .exec<{ value: string }>(
+        'SELECT value FROM family_approved WHERE record_id=? AND child_id=?',
+        recordId,
+        childId,
+      )
+      .toArray()[0];
+    requireCondition(row, 404, 'RESOURCE_NOT_FOUND', '该课程没有保存审核版本。');
+    const lesson = (JSON.parse(row.value) as ApprovedEvidence).lesson;
+    const file = this.#files.info(childId, 'artwork', recordId, bookVersion(lesson));
+    requireCondition(file, 409, 'BOOK_REQUIRED', '请先在当前儿童的记录中保存该绘本。');
+    return file;
+  }
+  #sharedSource(tokenHash: string) {
+    const state = this.#load();
+    const row = this.ctx.storage.sql
+      .exec<{ value: string; code_hash: string | null; session_hash: string | null }>(
+        `SELECT s.value,r.code_hash,r.session_hash FROM family_shares s JOIN family_recipients r ON r.share_id=s.id WHERE s.token_hash=? AND r.expires>?`,
+        tokenHash,
+        Date.now(),
+      )
+      .toArray()[0];
+    requireCondition(
+      row &&
+        state &&
+        state.consents.learningRecords.granted &&
+        state.consents.artworkSharing.granted,
+      410,
+      'SHARE_REVOKED',
+      '该分享已失效。',
+    );
+    const share = JSON.parse(row.value) as FamilyShare;
+    assertFamilyContract('FamilyShare', share);
+    requireCondition(
+      !share.revokedAt &&
+        Date.parse(share.expiresAt) > Date.now() &&
+        share.familyId === state.id &&
+        state.children.some((c) => c.id === share.childId),
+      410,
+      'SHARE_REVOKED',
+      '该分享已失效。',
+    );
+    return { share, code: row.code_hash, session: row.session_hash };
+  }
+  verifyRecipient(tokenHash: string, codeHash: string, sessionHash: string): FamilyResult<number> {
+    return this.#result(() =>
+      this.ctx.storage.transactionSync(() => {
+        const current = this.#sharedSource(tokenHash);
+        requireCondition(
+          current.code && current.code === codeHash,
+          403,
+          'RECIPIENT_INVALID',
+          '接收码不正确或已使用。',
+        );
+        this.ctx.storage.sql.exec(
+          'UPDATE family_recipients SET session_hash=?,code_hash=NULL WHERE share_id=?',
+          sessionHash,
+          current.share.id,
+        );
+        return Date.parse(current.share.expiresAt);
+      }),
+    );
+  }
+  readRecipient(tokenHash: string, sessionHash: string, media: boolean) {
+    return this.#result(() => {
+      const { share, session } = this.#sharedSource(tokenHash);
+      requireCondition(
+        session && session === sessionHash,
+        403,
+        'RECIPIENT_REQUIRED',
+        '请用已验证的浏览器打开。',
+      );
+      const scope = share.scope ?? 'course';
+      requireCondition(
+        !media || scope === 'artwork',
+        404,
+        'RESOURCE_NOT_FOUND',
+        '该分享不含绘本。',
+      );
+      // 不序列化内部课程、答案、身份、凭据或词义比较摘要。只按范围挑出接收人允许查看的字段。
+      const items = share.objectIds.map((recordId) => {
+        const row = this.ctx.storage.sql
+          .exec<{ record: string; approved: string | null }>(
+            'SELECT r.value AS record,a.value AS approved FROM family_learning_records r LEFT JOIN family_approved a ON a.record_id=r.id AND a.child_id=r.child_id WHERE r.id=? AND r.child_id=?',
+            recordId,
+            share.childId,
+          )
+          .toArray()[0];
+        requireCondition(row, 410, 'SHARE_REVOKED', '分享内容已删除。');
+        const record = JSON.parse(row.record) as LearningRecord;
+        const lesson = row.approved ? (JSON.parse(row.approved) as ApprovedEvidence).lesson : null;
+        const finishedAt = record.finishedAt;
+        if (scope === 'artwork') {
+          this.#sharedBook(share.childId, recordId);
+          return { title: lesson?.titleEn ?? '' };
+        }
+        if (scope === 'words')
+          return {
+            finishedAt,
+            words: record.wordEvidence.map(
+              ({ word, status, independentCount, supportedCount }) => ({
+                word,
+                status,
+                independentCount,
+                supportedCount,
+              }),
+            ),
+          };
+        return {
+          finishedAt,
+          title: lesson?.titleEn ?? '',
+          sentences: lesson?.sentences.map(({ en, zh }) => ({ en, zh })) ?? [],
+          status: record.status,
+          attemptCount: record.attempts.length,
+        };
+      });
+      if (media)
+        return this.#files.read(this.#sharedBook(share.childId, share.objectIds[0]!)).buffer;
+      return { scope, items, expiresAt: share.expiresAt };
+    });
   }
 
   revokeShare(identity: unknown, shareId: string): FamilyResult<FamilyShare> {
@@ -994,7 +1182,7 @@ export class FamilyStore extends DurableObject<Env> {
       this.#child(principal, childId, 'artworkSharing');
       const shares = this.#jsonRows<FamilyShare>(
         'family_shares',
-        ' WHERE child_id=? ORDER BY rowid DESC LIMIT 100',
+        ' WHERE child_id=? ORDER BY rowid DESC',
         [childId],
       );
       shares.forEach((share) => assertFamilyContract('FamilyShare', share));

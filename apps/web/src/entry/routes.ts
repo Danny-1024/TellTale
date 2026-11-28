@@ -1,4 +1,12 @@
-export const APP_PATHS = ['/', '/course', '/guide', '/privacy', '/about', '/family'] as const;
+export const APP_PATHS = [
+  '/',
+  '/course',
+  '/guide',
+  '/privacy',
+  '/about',
+  '/family',
+  '/shared',
+] as const;
 
 export type AppPath = (typeof APP_PATHS)[number];
 
