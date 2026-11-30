@@ -101,6 +101,12 @@ export async function accountHttp(
 ): Promise<Response> {
   const path = new URL(request.url).pathname;
   if (path === '/api/v1/family/session' && request.method === 'POST') {
+    requireCondition(
+      session?.principal.mode !== 'child',
+      403,
+      'ADULT_REQUIRED',
+      '请先由成人结束当前课堂。',
+    );
     requireWrite(request);
     const input = auth.parse(await readJson(request));
     const source = await digest(request.headers.get('cf-connecting-ip') ?? 'shared');
@@ -158,6 +164,7 @@ export async function accountHttp(
         { headers },
       );
     requireCondition(request.method === 'DELETE', 405, 'METHOD_NOT_ALLOWED', '不支持此操作。');
+    requireCondition(mode === 'adult', 403, 'ADULT_REQUIRED', '请先由成人结束当前课堂。');
     requireWrite(request, session);
     unwrap(await service.accountAction(familyId, session.sessionHash, 'logout', ''));
     return Response.json(

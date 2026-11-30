@@ -5,10 +5,14 @@
   "durable_objects": {
     "bindings": [
       { "name": "COURSES", "class_name": "SecurityTestRoom" },
+      { "name": "FAMILIES", "class_name": "FamilyStore" },
       { "name": "QUOTAS", "class_name": "TrafficQuota" },
     ],
   },
   "migrations": [
-    { "tag": "security-tests", "new_sqlite_classes": ["SecurityTestRoom", "TrafficQuota"] },
+    {
+      "tag": "security-tests",
+      "new_sqlite_classes": ["SecurityTestRoom", "TrafficQuota", "FamilyStore"],
+    },
   ],
 }

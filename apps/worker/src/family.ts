@@ -110,6 +110,13 @@ export class FamilyStore extends DurableObject<Env> {
       CREATE TABLE IF NOT EXISTS family_exports (
         id TEXT PRIMARY KEY, child_id TEXT, value TEXT NOT NULL, payload TEXT NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS family_owners(
+        object_id TEXT PRIMARY KEY,adult_id TEXT NOT NULL,operation_id TEXT NOT NULL
+      );
+      CREATE TRIGGER IF NOT EXISTS remove_share_owner AFTER DELETE ON family_shares
+        BEGIN DELETE FROM family_owners WHERE object_id=OLD.id; END;
+      CREATE TRIGGER IF NOT EXISTS remove_export_owner AFTER DELETE ON family_exports
+        BEGIN DELETE FROM family_owners WHERE object_id=OLD.id; END;
       CREATE TABLE IF NOT EXISTS family_lifecycle (
         id INTEGER PRIMARY KEY CHECK(id=1), status TEXT NOT NULL
       );
@@ -149,20 +156,21 @@ export class FamilyStore extends DurableObject<Env> {
       return session;
     });
   }
-  accountAction(
+  async accountAction(
     familyId: string,
     sessionHash: string,
     action: 'logout' | 'invite' | 'reverify' | 'view' | 'verifyView' | 'course' | 'lock' | 'unlock',
     keyHash: string,
     value = '',
     childId = '',
-  ): FamilyResult<boolean> {
-    return this.#result(() =>
+  ): Promise<FamilyResult<boolean>> {
+    const result = this.#result(() =>
       this.ctx.storage.transactionSync(() => {
         const session = this.#accounts.session(familyId, sessionHash);
         const principal = session.principal;
         this.#owned(principal, this.#load());
         if (action === 'logout') {
+          this.#accounts.queueCourses(familyId, { session: sessionHash });
           this.#accounts.logout(sessionHash);
           return true;
         }
@@ -185,6 +193,8 @@ export class FamilyStore extends DurableObject<Env> {
         return true;
       }),
     );
+    if (result.ok && action === 'logout') await this.#drainCourses();
+    return result;
   }
 
   #result<T>(operation: () => T): FamilyResult<T> {
@@ -302,10 +312,17 @@ export class FamilyStore extends DurableObject<Env> {
     return rows.map((row) => JSON.parse(row.value) as T);
   }
 
-  #clearChildData(childId: string) {
+  #clearChildData(familyId: string, childId: string) {
+    this.#accounts.queueCourses(familyId, { child: childId });
     this.#accounts.removeChild(childId);
     this.ctx.storage.sql.exec('DELETE FROM family_approved WHERE child_id=?', childId);
-    this.ctx.storage.sql.exec('DELETE FROM family_operations');
+    // 删除当前儿童对应的回执，其他儿童尚在重试的操作仍按原请求去重。
+    this.ctx.storage.sql.exec(
+      `DELETE FROM family_operations WHERE
+      COALESCE(json_extract(value,'$.childId'),json_extract(value,'$.share.childId'),json_extract(value,'$.task.childId'))=?`,
+      childId,
+    );
+    this.ctx.storage.sql.exec('DELETE FROM family_data_tasks WHERE child_id=?', childId);
     this.ctx.storage.sql.exec('DELETE FROM family_learning_records WHERE child_id=?', childId);
     this.ctx.storage.sql.exec(
       'DELETE FROM family_reviews WHERE child_id=? OR source_record_id NOT IN (SELECT id FROM family_learning_records)',
@@ -338,6 +355,45 @@ export class FamilyStore extends DurableObject<Env> {
       if (page.length < 50) return values;
     }
   }
+  async #drainCourses() {
+    const sql = this.ctx.storage.sql;
+    // 先保存重试时刻，跨对象操作只清除本家庭已经撤销的课堂。完成前不向调用方返回成功。
+    while (true) {
+      const pending = sql
+        .exec<{ course_id: string; family_id: string }>(
+          'SELECT course_id,family_id FROM family_pending_courses LIMIT 16',
+        )
+        .toArray();
+      if (!pending.length) {
+        // 独立课堂清理完成后，同步更新任务和幂等回执。进程在此之前重启时仍为处理中。
+        this.ctx.storage.transactionSync(() => {
+          const now = new Date().toISOString();
+          sql.exec(
+            `UPDATE family_data_tasks SET value=json_set(value,'$.status','completed','$.completed',json_extract(value,'$.total'),'$.updatedAt',?)
+            WHERE kind!='export' AND json_extract(value,'$.status')='running'`,
+            now,
+          );
+          sql.exec(
+            `UPDATE family_operations SET value=json_set(value,'$.task.status','completed','$.task.completed',json_extract(value,'$.task.total'),'$.task.updatedAt',?)
+            WHERE json_extract(value,'$.task.status')='running'`,
+            now,
+          );
+        });
+        return;
+      }
+      const currentAlarm = await this.ctx.storage.getAlarm();
+      await this.ctx.storage.setAlarm(
+        Math.min(
+          currentAlarm && currentAlarm > Date.now() ? currentAlarm : Infinity,
+          Date.now() + 60_000,
+        ),
+      );
+      for (const course of pending) {
+        await this.env.COURSES.getByName(course.course_id).revokeFamilyCourse(course.family_id);
+        sql.exec('DELETE FROM family_pending_courses WHERE course_id=?', course.course_id);
+      }
+    }
+  }
   async #scheduleCleanup() {
     const row = this.ctx.storage.sql
       .exec<{ expires: string | null }>(
@@ -347,13 +403,31 @@ export class FamilyStore extends DurableObject<Env> {
     const next = this.ctx.storage.sql
       .exec<{ expires: number | null }>('SELECT MIN(expires) AS expires FROM family_recipients')
       .one().expires;
-    const due = Math.min(row.expires ? Date.parse(row.expires) : Infinity, next ?? Infinity);
+    const pending = this.ctx.storage.sql
+      .exec('SELECT 1 FROM family_pending_courses LIMIT 1')
+      .toArray().length;
+    const expiry = this.ctx.storage.sql
+      .exec<{ at: string | null }>(
+        "SELECT MIN(json_extract(value,'$.expiresAt')) AS at FROM family_data_tasks",
+      )
+      .one().at;
+    const due = Math.min(
+      expiry ? Date.parse(expiry) : Infinity,
+      pending ? Date.now() + 60_000 : Infinity,
+      row.expires ? Date.parse(row.expires) : Infinity,
+      next ?? Infinity,
+    );
     if (Number.isFinite(due)) await this.ctx.storage.setAlarm(due);
   }
   async alarm() {
+    await this.#drainCourses();
     this.#purgeExpiredExports();
     this.ctx.storage.sql.exec('DELETE FROM family_recipients WHERE expires<=?', Date.now());
     this.#accounts.cleanup();
+    this.ctx.storage.sql.exec(
+      "DELETE FROM family_data_tasks WHERE json_extract(value,'$.expiresAt')<=?",
+      new Date().toISOString(),
+    );
     this.ctx.storage.sql.exec('DELETE FROM family_operations WHERE expires_at<=?', Date.now());
     await this.#scheduleCleanup();
   }
@@ -436,6 +510,9 @@ export class FamilyStore extends DurableObject<Env> {
     sql.exec('DELETE FROM family_suggestions WHERE child_id=?', record.childId);
   }
 
+  releaseCourse(sessionHash: string, courseId: string) {
+    this.ctx.storage.transactionSync(() => this.#accounts.releaseCourse(sessionHash, courseId));
+  }
   openCourse(
     familyId: string,
     sessionHash: string,
@@ -1011,6 +1088,12 @@ export class FamilyStore extends DurableObject<Env> {
           codeHash,
           Date.parse(share.expiresAt),
         );
+        this.ctx.storage.sql.exec(
+          'INSERT INTO family_owners VALUES(?,?,?)',
+          share.id,
+          principal.adultId,
+          shareInput.operationId,
+        );
         const receipt: ShareReceipt = { share, token, code };
         this.ctx.storage.sql.exec(
           'INSERT INTO family_operations(operation_id,request_hash,value,expires_at) VALUES(?,?,?,?)',
@@ -1231,6 +1314,36 @@ export class FamilyStore extends DurableObject<Env> {
       this.ctx.storage.transactionSync(() => {
         this.#purgeExpiredExports();
         const state = this.#owned(principal, this.#load());
+        if (sessionHash) {
+          const current = this.#accounts.session(principal.familyId, sessionHash);
+          requireCondition(
+            current.principal.mode === 'adult' && current.principal.adultId === principal.adultId,
+            403,
+            'ADULT_REQUIRED',
+            '请使用当前成人账号。',
+          );
+        }
+        if (taskInput.kind === 'adultDeletion' || taskInput.kind === 'familyDeletion')
+          requireCondition(
+            taskInput.childId === null,
+            400,
+            'INPUT_INVALID',
+            '注销时不能指定儿童。',
+          );
+        if (taskInput.kind === 'adultDeletion')
+          requireCondition(
+            state.adults.length > 1,
+            409,
+            'LAST_ADULT',
+            '家庭只剩一名成人，请先邀请其他成人，或确认删除整个家庭。',
+          );
+        if (taskInput.kind === 'familyDeletion')
+          requireCondition(
+            state.adults.length === 1,
+            409,
+            'SHARED_FAMILY',
+            '家庭有多位成人。请先注销个人账号，其他成员和儿童资料将保留。',
+          );
         if (taskInput.kind === 'childDeletion' || taskInput.kind === 'export')
           requireCondition(taskInput.childId, 400, 'INPUT_INVALID', '此操作需要指定儿童档案。');
         if (taskInput.childId)
@@ -1334,6 +1447,12 @@ export class FamilyStore extends DurableObject<Env> {
             JSON.stringify(exported),
             grant,
           );
+          this.ctx.storage.sql.exec(
+            'INSERT INTO family_owners VALUES(?,?,?)',
+            exported.id,
+            principal.adultId,
+            taskInput.operationId,
+          );
           const metadata = exported;
           this.#files.archive(childId, metadata.id, metadata.sha256, (push) =>
             buildFamilyExportZip(
@@ -1346,8 +1465,36 @@ export class FamilyStore extends DurableObject<Env> {
           );
           task.total = records.length;
           task.completed = records.length;
+        } else if (task.kind === 'adultDeletion') {
+          // 个人注销只移除该成人创建的授权和凭证，共用课程与其他成人创建的导出保留。
+          const sql = this.ctx.storage.sql;
+          const owner = principal.adultId;
+          this.#accounts.queueCourses(state.id, { adult: owner });
+          this.#accounts.removeAdult(owner);
+          sql.exec(
+            "DELETE FROM family_data_tasks WHERE id IN (SELECT json_extract(value,'$.task.id') FROM family_operations WHERE operation_id IN (SELECT operation_id FROM family_owners WHERE adult_id=?))",
+            owner,
+          );
+          sql.exec(
+            'DELETE FROM family_operations WHERE operation_id IN (SELECT operation_id FROM family_owners WHERE adult_id=?)',
+            owner,
+          );
+          sql.exec(
+            'DELETE FROM family_shares WHERE id IN (SELECT object_id FROM family_owners WHERE adult_id=?)',
+            owner,
+          );
+          sql.exec(
+            'DELETE FROM family_exports WHERE id IN (SELECT object_id FROM family_owners WHERE adult_id=?)',
+            owner,
+          );
+          state.adults = state.adults.filter((adult) => adult.id !== owner);
+          state.revision++;
+          state.updatedAt = now.toISOString();
+          assertFamilyContract('FamilySnapshot', state);
+          sql.exec('UPDATE family SET value=? WHERE id=1', JSON.stringify(state));
+          task.total = task.completed = 1;
         } else if (task.kind === 'childDeletion') {
-          this.#clearChildData(task.childId!);
+          this.#clearChildData(state.id, task.childId!);
           state.children = state.children.filter((child) => child.id !== task.childId);
           state.revision++;
           state.updatedAt = now.toISOString();
@@ -1371,12 +1518,13 @@ export class FamilyStore extends DurableObject<Env> {
           state.updatedAt = now.toISOString();
           assertFamilyContract('FamilySnapshot', state);
           this.ctx.storage.sql.exec('UPDATE family SET value=? WHERE id=1', JSON.stringify(state));
+          this.#accounts.queueCourses(state.id);
           this.#accounts.removeChild();
           this.ctx.storage.sql.exec('DELETE FROM family_operations');
           if (task.kind === 'familyDeletion') {
             this.#accounts.removeAll();
             this.ctx.storage.sql.exec(
-              'DELETE FROM family_consent_events; DELETE FROM family_data_tasks;',
+              'DELETE FROM family_consent_events; DELETE FROM family_data_tasks; DELETE FROM family;',
             );
             this.ctx.storage.sql.exec(
               "INSERT INTO family_lifecycle(id,status) VALUES(1,'deleted') ON CONFLICT(id) DO UPDATE SET status='deleted'",
@@ -1385,7 +1533,12 @@ export class FamilyStore extends DurableObject<Env> {
           task.total = 1;
           task.completed = 1;
         }
-        task.status = 'completed';
+        const clearing =
+          task.kind !== 'export' &&
+          this.ctx.storage.sql.exec('SELECT 1 FROM family_pending_courses LIMIT 1').toArray()
+            .length > 0;
+        task.status = clearing ? 'running' : 'completed';
+        if (clearing) task.completed = 0;
         task.updatedAt = new Date().toISOString();
         assertFamilyContract('DataTask', task);
         this.ctx.storage.sql.exec(
@@ -1406,7 +1559,22 @@ export class FamilyStore extends DurableObject<Env> {
         return result;
       }),
     );
-    if (!result.ok || !result.value.export) return result;
+    if (!result.ok) return result;
+    if (!result.value.export) {
+      await this.#drainCourses();
+      await this.#scheduleCleanup();
+      if (result.value.task.status === 'running') {
+        const row = this.ctx.storage.sql
+          .exec<{ value: string }>(
+            'SELECT value FROM family_data_tasks WHERE id=?',
+            result.value.task.id,
+          )
+          .toArray()[0];
+        requireCondition(row, 409, 'CLEANUP_CHANGED', '资料范围已更新，请重新读取。');
+        result.value.task = JSON.parse(row.value) as DataTask;
+      }
+      return result;
+    }
     await this.#scheduleCleanup();
     return { ok: true, value: { ...result.value, downloadToken } };
   }
@@ -1414,6 +1582,7 @@ export class FamilyStore extends DurableObject<Env> {
   dataTask(identity: unknown, taskId: string): FamilyResult<DataTask> {
     return this.#result(() => {
       const principal = this.#principal(identity);
+      this.#owned(principal, this.#load());
       const row = this.ctx.storage.sql
         .exec<{ value: string }>('SELECT value FROM family_data_tasks WHERE id=?', taskId)
         .toArray()[0];
@@ -1580,9 +1749,15 @@ export class FamilyStore extends DurableObject<Env> {
     const { principal, command } = validated.value;
     const hash = await digest(canonical(command));
     // 摘要计算完成后重新在事务中读取归属和版本；并发请求不会覆盖较新的修改。
-    return this.#result(() =>
+    const result = this.#result(() =>
       this.ctx.storage.transactionSync(() => this.#mutate(principal, command, hash)),
     );
+    if (
+      result.ok &&
+      (command.action === 'deleteChild' || (command.action === 'setConsent' && !command.granted))
+    )
+      await this.#drainCourses();
+    return result;
   }
 
   #mutate(principal: FamilyPrincipal, command: FamilyCommand, hash: string): MutationReceipt {
@@ -1657,6 +1832,7 @@ export class FamilyStore extends DurableObject<Env> {
           changedAt: timestamp,
         };
         if (command.kind === 'learningRecords' && !command.granted) {
+          this.#accounts.queueCourses(state.id);
           this.#accounts.removeChild();
           // 撤回记录授权会同步关闭长期记录、复习、建议、分享和导出，防止旧回执重新返回资料。
           state.children = [];
@@ -1721,9 +1897,8 @@ export class FamilyStore extends DurableObject<Env> {
             });
             childId = child.id;
           } else {
-            this.#clearChildData(child.id);
+            this.#clearChildData(state.id, child.id);
             state.children = state.children.filter((item) => item.id !== child.id);
-            this.ctx.storage.sql.exec('DELETE FROM family_operations');
           }
         }
       }

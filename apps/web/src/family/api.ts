@@ -1,3 +1,4 @@
+import { invalidateTabs } from '../entry/session-events';
 import type {
   FamilyCommand,
   FamilySnapshot,
@@ -165,7 +166,10 @@ export class FamilyApi implements FamilyClient {
     return (await this.#request()).family;
   }
   async command(input: FamilyCommand): Promise<{ family: FamilySnapshot; childId: string | null }> {
-    return this.#request(input);
+    const result = await this.#request(input);
+    if (input.action === 'deleteChild' || (input.action === 'setConsent' && !input.granted))
+      invalidateTabs('permission');
+    return result;
   }
   async records(childId: string): Promise<LearningRecord[]> {
     const records: LearningRecord[] = [];
@@ -226,7 +230,9 @@ export class FamilyApi implements FamilyClient {
           ? '导出当前儿童资料。'
           : input.kind === 'childDeletion'
             ? '删除当前儿童的全部资料。'
-            : '注销本家庭，所有成员的访问将失效。',
+            : input.kind === 'adultDeletion'
+              ? '仅注销我的成人账号，终止本人会话、邀请、分享及导出。'
+              : '注销最后一位成人并删除家庭全部资料。',
       ),
     );
   }
@@ -328,6 +334,16 @@ export class FamilyApi implements FamilyClient {
     }
     if (generation !== this.#generation)
       throw new FamilyApiError(0, 'STALE_RESPONSE', '页面已更新，请重新读取。');
+    if (path === '/api/v1/family/session' && (input || method)) invalidateTabs('account');
+    if (path === '/api/v1/session' && input) invalidateTabs('mode');
+    if (path === '/api/v1/family/record-access' && input) invalidateTabs('records');
+    if (
+      path === '/api/v1/family/data-tasks' &&
+      input &&
+      (input as DataTaskCreateInput).kind !== 'export'
+    )
+      invalidateTabs('permission');
+    if (method === 'DELETE' && path.includes('/shares/')) invalidateTabs('share');
     return data as T;
   }
 }

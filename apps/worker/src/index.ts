@@ -312,19 +312,42 @@ export default {
             'CLASS_CAPACITY',
             '同一来源最多同时使用两间临时课堂，请先关闭其他课堂。',
           );
-        const response = await env.COURSES.getByName(id).initialize({
-          ...(family ? { family } : {}),
-          ...(data.kind !== 'family'
-            ? {
-                classLock: createClassLock(await digest(data.adultCode), slot),
-                ...(data.groupSize ? { groupSize: data.groupSize } : {}),
-              }
-            : {}),
-          id,
-          cookieHash: await digest(secret),
-          kind: data.kind,
-          settings: data.settings,
-        });
+        const response = await env.COURSES.getByName(id)
+          .initialize({
+            // 绑定和初始化跨对象进行，初始化失败时只释放本次取得的位置。
+            ...(family ? { family } : {}),
+            ...(data.kind !== 'family'
+              ? {
+                  classLock: createClassLock(await digest(data.adultCode), slot),
+                  ...(data.groupSize ? { groupSize: data.groupSize } : {}),
+                }
+              : {}),
+            id,
+            cookieHash: await digest(secret),
+            kind: data.kind,
+            settings: data.settings,
+          })
+          .catch(async (cause: unknown) => {
+            if (family)
+              await env.FAMILIES.getByName(family.familyId).releaseCourse(family.sessionHash, id);
+            else await env.QUOTAS.getByName(slot).releaseClass(id);
+            throw cause;
+          });
+        // 初始化期间另一名成人可能已经撤回授权，释放刚创建的临时数据，避免留下不可达课堂。
+        if (family) {
+          const current = await env.FAMILIES.getByName(family.familyId).accountSession(
+            family.familyId,
+            family.sessionHash,
+          );
+          if (
+            !current.ok ||
+            current.value.courseId !== id ||
+            current.value.childId !== family.childId
+          ) {
+            await env.COURSES.getByName(id).revokeFamilyCourse(family.familyId);
+            throw new HttpError(409, 'COURSE_CHANGED', '家庭课堂已失效，请重新选择儿童。');
+          }
+        }
         return Response.json(response, {
           status: 201,
           headers: {

@@ -14,7 +14,7 @@ import {
   FAMILY_CONSENTS,
   FAMILY_POLICY_VERSION,
 } from '@telltale/contracts/family-options';
-import { FamilyApi } from '../family/api';
+import { FamilyApi, FamilyApiError } from '../family/api';
 import AdultProof from '../family/AdultProof.vue';
 import { familyModel } from '../family/model';
 import SitePage from './SitePage.vue';
@@ -40,7 +40,14 @@ async function startCourse() {
     await api.startCourse(selectedId.value, reviewKeys.value);
     if (token === recordsGeneration) await router.push('/course?mode=family');
   } catch (cause) {
-    if (token === recordsGeneration)
+    if (
+      token === recordsGeneration &&
+      cause instanceof FamilyApiError &&
+      cause.code === 'COURSE_ACTIVE'
+    ) {
+      // 保留原课程及儿童归属，必须由成人明确结束后才能切换。
+      await router.push('/course?mode=family');
+    } else if (token === recordsGeneration)
       recordsError.value = cause instanceof Error ? cause.message : '课程暂时无法开始。';
   } finally {
     dataBusy.value = false;
@@ -254,6 +261,9 @@ function hide() {
   if (document.hidden) {
     cancel();
     clearAccount();
+  } else {
+    // 后台时已清空资料。返回后只加载当前成人可见的档案，记录仍要求重新验证。
+    void model.load();
   }
 }
 async function loadRecords() {
@@ -398,39 +408,54 @@ async function exportChild() {
 function deleteChild() {
   if (!selectedId.value || !model.createDataTask) return;
   const childId = selectedId.value;
-  void ask('删除后会关闭该儿童的记录、复习、建议、分享和导出，是否继续？', async () => {
-    dataBusy.value = true;
-    try {
-      await model.createDataTask({
-        operationId: crypto.randomUUID(),
-        kind: 'childDeletion',
-        childId,
-        confirmation: true,
-      });
-      dataNotice.value = '儿童档案删除任务已完成。';
-      await model.load();
-    } catch (value) {
-      recordsError.value = value instanceof Error ? value.message : '儿童档案没有删除。';
-    } finally {
-      dataBusy.value = false;
-    }
-  });
+  void ask(
+    '删除后会结束该儿童的课程，清除档案、记录、复习、建议、作品、分享和导出。已下载的文件需要自行清理。是否继续？',
+    async () => {
+      dataBusy.value = true;
+      try {
+        const result = await model.createDataTask({
+          operationId: crypto.randomUUID(),
+          kind: 'childDeletion',
+          childId,
+          confirmation: true,
+        });
+        await model.load();
+        dataNotice.value =
+          result?.task.status === 'completed'
+            ? '儿童档案已完成在线清理。'
+            : '档案已关闭，课程还在清理。';
+      } catch (value) {
+        recordsError.value = value instanceof Error ? value.message : '儿童档案没有删除。';
+      } finally {
+        dataBusy.value = false;
+      }
+    },
+  );
 }
 function deleteFamily() {
   if (!model.createDataTask) return;
-  void ask('注销会删除当前家庭的儿童档案、记录、分享和导出，且无法恢复，是否继续？', async () => {
+  // 点击时固定操作范围。确认期间成员数量发生变化时由服务端拒绝，不能扩大删除范围。
+  const personal = (family.value?.adults.length ?? 0) > 1;
+  const warning = personal
+    ? '只注销我的成人账号，结束我准备的课堂，撤销本人的登录码、邀请、分享和导出。其余成人仍可管理家庭和儿童的档案、学习记录及作品。是否继续？'
+    : '这是家庭最后一个成人账号。注销将删除账号、全部儿童档案、课程、记录、作品、分享和导出，且无法恢复。是否继续？';
+  void ask(warning, async () => {
     dataBusy.value = true;
     try {
-      await model.createDataTask({
+      const result = await model.createDataTask({
         operationId: crypto.randomUUID(),
-        kind: 'familyDeletion',
+        kind: personal ? 'adultDeletion' : 'familyDeletion',
         childId: null,
         confirmation: true,
       });
+      if (result?.task.status !== 'completed')
+        throw new Error('在线清理尚未完成，请稍后重新检查。');
       clearAccount();
-      dataNotice.value = '家庭删除任务已完成。';
+      dataNotice.value = personal
+        ? '你的成人账号已注销，其他家庭成员仍可使用原有资料。'
+        : '家庭资料已完成在线清理。';
     } catch (value) {
-      recordsError.value = value instanceof Error ? value.message : '家庭资料没有删除。';
+      accountError.value = value instanceof Error ? value.message : '注销没有完成。';
     } finally {
       dataBusy.value = false;
     }
@@ -467,6 +492,7 @@ const startLabels = { new: '刚刚开始', words: '认识一些词语', sentence
   <SitePage title="家庭档案与授权">
     <p class="family-intro">由成人管理昵称和学习设置，逐项决定可以保存和使用的资料。</p>
     <AdultProof ref="proof" />
+    <p v-if="dataNotice && !family" class="family-message" role="status">{{ dataNotice }}</p>
     <p v-if="accountError" class="family-message" role="alert">{{ accountError }}</p>
     <section v-if="issuedCode || invitation" class="family-message" aria-live="polite">
       <h2>{{ issuedCode ? '请先保存你的个人登录码' : '一次性邀请码' }}</h2>
@@ -987,10 +1013,19 @@ const startLabels = { new: '刚刚开始', words: '认识一些词语', sentence
         <p class="small">说明版本：{{ FAMILY_POLICY_VERSION }}</p>
       </section>
       <section class="family-data family-danger" aria-labelledby="family-delete-title">
-        <h2 id="family-delete-title">家庭资料注销</h2>
-        <p class="small">这会删除当前家庭的全部儿童档案、记录、分享和导出，并立即关闭家庭访问。</p>
+        <h2 id="family-delete-title">注销成人账号</h2>
+        <p v-if="family.adults.length > 1" class="small">
+          仅停用本人的登录、会话和邀请，关闭本人创建的课堂、分享与导出。其他成人和儿童资料保留。
+        </p>
+        <p v-else class="small">
+          你是最后一位成人。注销会清理全部儿童档案、课程、记录、作品、分享及导出。如需保留资料，请先邀请其他成人加入。
+        </p>
+        <p class="small">
+          已下载的文件请在设备上自行删除。离线备份如有残留，最长保留 30
+          天，恢复时须再次执行删除清单。
+        </p>
         <button class="button outline compact" :disabled="dataBusy" @click="deleteFamily">
-          注销家庭资料
+          {{ family.adults.length > 1 ? '仅注销我的账号' : '注销账号并删除家庭资料' }}
         </button>
       </section>
     </template>
