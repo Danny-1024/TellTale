@@ -5,6 +5,8 @@ import { LessonAudio, speechRate } from '../src/course/media';
 import { SAMPLE_CATALOG, SAMPLE_IDS, samplesByTheme } from '../src/course/sampleCatalog';
 import { resolveAppPath } from '../src/entry/routes';
 import {
+  learningInstruction,
+  recordsLearningRest,
   adjacentSentence,
   appendStoryPrompt,
   courseEntry,
@@ -136,4 +138,56 @@ test('停止时取消私有音频，旧加载结果不能再创建播放器', as
   audio.stop();
   deliver(new Blob(['test']));
   await loading;
+});
+
+test('八个儿童页面都有独立指令，准备、预览和已结束状态不写入休息记录', () => {
+  const pages = ['choose', 'cover', 'listen', 'practice', 'rest', 'summary', 'book', 'report'];
+  assert.equal(new Set(pages.map((page) => learningInstruction(page))).size, 8);
+  assert.match(learningInstruction('practice', 'match'), /英文.*中文/);
+  assert.match(learningInstruction('practice', 'cloze'), /空格/);
+  assert.match(learningInstruction('practice', 'match', true), /下一题/);
+  for (const page of pages) {
+    assert.equal(
+      recordsLearningRest(page, 'learning'),
+      ['cover', 'listen', 'practice'].includes(page),
+    );
+    for (const phase of ['prepare', 'finished'] as const)
+      assert.equal(recordsLearningRest(page, phase), false);
+  }
+});
+
+test('隔离设备语音引擎核对固定中文指令和音量，停止后迟到的事件不影响下一段', async () => {
+  const utterances: SpeechSynthesisUtterance[] = [];
+  const states: boolean[] = [];
+  // 只替代宿主语音接口，不把此用例当作设备音质或读屏验收。
+  const saved = Object.getOwnPropertyDescriptors(globalThis);
+  Object.defineProperty(globalThis, 'speechSynthesis', {
+    configurable: true,
+    value: { speak: (item: SpeechSynthesisUtterance) => utterances.push(item), cancel() {} },
+  });
+  Object.defineProperty(globalThis, 'SpeechSynthesisUtterance', {
+    configurable: true,
+    value: class {
+      constructor(public text: string) {}
+    },
+  });
+  try {
+    const audio = new LessonAudio((playing) => states.push(playing));
+    const first = audio.speak(learningInstruction('choose'), 0.9, 'zh-CN', 0.2);
+    const second = audio.speak('park', 1);
+    assert.equal(utterances[0]?.lang, 'zh-CN');
+    assert.equal(utterances[0]?.volume, 0.2);
+    assert.equal(utterances[1]?.lang, 'en-US');
+    utterances[0]!.onend?.call(utterances[0]!, {} as SpeechSynthesisEvent);
+    await first;
+    assert.equal(states.at(-1), true);
+    utterances[1]!.onend?.call(utterances[1]!, {} as SpeechSynthesisEvent);
+    await second;
+    assert.equal(states.at(-1), false);
+  } finally {
+    for (const key of ['speechSynthesis', 'SpeechSynthesisUtterance'] as const) {
+      if (saved[key]) Object.defineProperty(globalThis, key, saved[key]!);
+      else Reflect.deleteProperty(globalThis, key);
+    }
+  }
 });

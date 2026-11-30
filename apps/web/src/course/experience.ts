@@ -58,3 +58,35 @@ export function courseEntry(query: { sample?: unknown; mode?: unknown }): {
   if (query.mode === 'custom') return { chosen: 'custom', sampleId: null };
   return { chosen: 'custom', sampleId: null };
 }
+
+// 只为固定操作指令提供中文朗读。故事、答案和家庭资料不交给设备的语音引擎。
+export function learningInstruction(stage: string, type?: string, done = false) {
+  switch (stage) {
+    case 'choose':
+      return '先选一个故事，再按开始。请成人陪你一起准备。';
+    case 'cover':
+      return '准备好了，按开始读故事。';
+    case 'listen':
+      return '点播放听一句英语。点词语看意思，再按下一句或去做练习。';
+    case 'practice':
+      if (done) return '这道题已经做完了。准备好后，按下一题或完成本课。';
+      if (type === 'match') return '先点英文，再点对应的中文，最后按确认选择。';
+      if (type === 'cloze') return '先读有空格的句子，再选一个词，最后按确认选择。';
+      return '先看题目，再点一个选项，最后按确认选择。';
+    case 'rest':
+      return '可以先喝口水。准备好后，按继续，回到刚才的地方。';
+    case 'summary':
+      return '看看你刚刚完成了什么。可以打开故事书，请成人帮你保存。';
+    case 'book':
+      return '向下看完整的故事书。可以回到本课结果，或请成人帮你下载。';
+    case 'report':
+      return '向下看本课练习报告。可以回到本课结果，或请成人帮你下载。';
+    default:
+      return '请身边的成人陪你一起看。';
+  }
+}
+
+// 准备页与结果页只改变当前显示，不能把这些页面的休息写入学习记录。
+export function recordsLearningRest(stage: string, phase?: CourseSnapshot['phase']) {
+  return phase === 'learning' && ['cover', 'listen', 'practice'].includes(stage);
+}

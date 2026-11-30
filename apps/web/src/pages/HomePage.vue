@@ -28,15 +28,20 @@ import StatusBanner from './StatusBanner.vue';
     <main id="page-main" class="content landing">
       <section class="landing-intro">
         <div class="hero-copy">
-          <h1>把故事带进<br class="desktop-break" />英语课堂</h1>
+          <h1 data-title tabindex="-1">把故事带进<br class="desktop-break" />英语课堂</h1>
           <p class="lead">
             成人准备和审核，孩子读故事、学词语、做练习。课后可以保存双语绘本和练习报告。
           </p>
           <div class="landing-actions">
             <RouterLink class="button primary large" to="/course?mode=custom">创建课程</RouterLink>
+            <RouterLink class="button outline" to="/course?sample=park-morning"
+              >和孩子选故事</RouterLink
+            >
             <a class="button outline" href="#classic-stories">浏览经典故事</a>
           </div>
-          <p class="soft small">为 7–12 岁儿童设计 · 无需注册</p>
+          <p class="soft small">
+            为 7–12 岁儿童设计 · 临时课堂无需注册，家庭档案可持续记录学习进展
+          </p>
         </div>
         <div class="landing-cover" aria-hidden="true">
           <div class="cover-leaf">
@@ -52,10 +57,15 @@ import StatusBanner from './StatusBanner.vue';
       </ol>
       <section id="classic-stories" class="classic-stories" aria-labelledby="classic-stories-title">
         <h2 id="classic-stories-title">经典故事</h2>
+        <p class="soft">以下是预先编排的示例故事，由成人确认后开始听读。</p>
         <ul class="classic-story-grid">
           <li v-for="id in CLASSIC_STORY_IDS" :key="id">
             <RouterLink class="classic-story-card" :to="{ path: '/course', query: { sample: id } }">
-              <img :src="classicArtwork(id)" alt="" loading="lazy" />
+              <img
+                :src="classicArtwork(id)"
+                :alt="`《${CLASSIC_STORIES[id].title}》示例故事插图`"
+                loading="lazy"
+              />
               <strong>{{ CLASSIC_STORIES[id].title }}</strong>
               <span lang="en">{{ CLASSIC_STORIES[id].titleEn }}</span>
             </RouterLink>
@@ -67,5 +77,10 @@ import StatusBanner from './StatusBanner.vue';
         </p>
       </section>
     </main>
+    <footer class="home-footer">
+      <RouterLink to="/guide">使用指南与常见问题</RouterLink>
+      <RouterLink to="/privacy">隐私说明</RouterLink>
+      <RouterLink to="/about">关于与联系</RouterLink>
+    </footer>
   </div>
 </template>

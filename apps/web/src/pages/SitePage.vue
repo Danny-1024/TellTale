@@ -27,7 +27,8 @@ defineProps<{ title: string }>();
     </main>
     <footer class="home-footer">
       <RouterLink to="/">返回首页</RouterLink>
-      <p>当前课堂是临时的。结束或清理后，本课链接不再打开。</p>
+      <RouterLink to="/about">关于与联系</RouterLink>
+      <p>临时课堂结束后会清理。已获授权的家庭学习记录可由成人验证查看。</p>
     </footer>
   </div>
 </template>

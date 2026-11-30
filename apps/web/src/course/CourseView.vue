@@ -5,7 +5,7 @@ import { useCourse } from './useCourse';
 import MistakeReviewList from './MistakeReviewList.vue';
 import AdultProof from '../family/AdultProof.vue';
 import AdultRecordingPanel from './AdultRecordingPanel.vue';
-import { SAMPLE_CATALOG } from './sampleCatalog';
+import { SAMPLE_CATALOG, sampleById } from './sampleCatalog';
 import type { StoryExercise } from '@telltale/contracts';
 import {
   AESOP_ART_CREDIT,
@@ -15,6 +15,11 @@ import {
 } from '@telltale/contracts';
 
 const {
+  instruction,
+  resumeInstruction,
+  endDialog,
+  readInstruction,
+  helpNotice,
   proof,
   classCode,
   groupSize,
@@ -146,11 +151,13 @@ const classicStory = computed(() => {
   const id = (review.value?.lesson ?? lesson.value)?.classicStoryId;
   return id ? CLASSIC_STORIES[id] : null;
 });
+const preparedSample = computed(() => sampleById(sampleId.value)!);
 const selectedClassic = computed(() =>
   isClassicStoryId(sampleId.value) ? CLASSIC_STORIES[sampleId.value] : null,
 );
 const sourceLabel = computed(() => {
-  if (classicStory.value) return '经典故事 · 伊索寓言';
+  if (classicStory.value) return '示例故事 · 经典故事 · 伊索寓言';
+  if (lesson.value?.source === 'sample') return '示例故事';
   if (lesson.value?.source !== 'custom') return '英语故事课';
   return lesson.value.sentences.some((item) => item.imageUrl)
     ? lesson.value.illustrationSource === 'local'
@@ -194,7 +201,7 @@ function focusTitle() {
 }
 function onCourseKey(event: KeyboardEvent) {
   trapDialogFocus(event);
-  if (dialog.value || stage.value !== 'listen') return;
+  if (dialog.value || document.querySelector('dialog[open]') || stage.value !== 'listen') return;
   if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
   const target = event.target;
   if (
@@ -212,7 +219,9 @@ function onCourseKey(event: KeyboardEvent) {
   if (next !== null) void visitSentence(next);
 }
 function trapDialogFocus(event: KeyboardEvent) {
-  if (event.key !== 'Tab' || !modal.value?.open) return;
+  // 内层成人验证框拥有自己的焦点域，不把 Tab 抢回底层对话框。
+  if (event.key !== 'Tab' || !modal.value?.open || !modal.value.contains(document.activeElement))
+    return;
   const controls = [
     ...modal.value.querySelectorAll<HTMLElement>(
       'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
@@ -230,7 +239,12 @@ function trapDialogFocus(event: KeyboardEvent) {
 onMounted(() => document.addEventListener('keydown', onCourseKey));
 onUnmounted(() => document.removeEventListener('keydown', onCourseKey));
 watch(busy, async (value) => {
-  if (value || !dialog.value) return;
+  if (
+    value ||
+    !dialog.value ||
+    document.querySelector('dialog[open]:not([aria-labelledby="dialog-title"])')
+  )
+    return;
   await nextTick();
   if (!modal.value?.contains(document.activeElement))
     modal.value?.querySelector<HTMLElement>('#dialog-title')?.focus();
@@ -300,7 +314,7 @@ function matchAnswer(item: StoryExercise, id: string) {
         ><span class="brand-mark" aria-hidden="true">t</span> TellTale <span>English</span></a
       >
       <p class="progress-pill" role="status" aria-live="polite" aria-atomic="true">
-        {{ isChild ? progress : '一个故事，一次小小的发现' }}
+        {{ isChild ? `${title} · ${progress}` : '一个故事，一次小小的发现' }}
       </p>
       <button v-if="session && isChild" class="button outline compact" @click="dialog = 'adult'">
         成人设置
@@ -332,6 +346,7 @@ function matchAnswer(item: StoryExercise, id: string) {
       }"
       :aria-busy="busy"
     >
+      <p v-if="helpNotice && !dialog" class="notice" role="status">{{ helpNotice }}</p>
       <section v-if="stage === 'home'" class="paper-card">
         <h1 data-title tabindex="-1">创建英语故事课</h1>
         <p>由成人准备和审核本课内容，再交给孩子学习。</p>
@@ -409,6 +424,32 @@ function matchAnswer(item: StoryExercise, id: string) {
                 step="0.1"
             /></label>
           </fieldset>
+          <details
+            v-if="
+              !selectedClassic &&
+              !session?.familyPreparation?.reviewWords.length &&
+              chosen !== 'custom'
+            "
+            class="adult-samples"
+          >
+            <summary>本课示例 · {{ preparedSample.title }}（可更换）</summary>
+            <p>孩子只会看到你准备的这一个示例。经典故事也可从首页直接打开。</p>
+            <div class="sample-grid" role="group" aria-label="选择本课示例">
+              <button
+                v-for="item in SAMPLE_CATALOG.filter((item) => !isClassicStoryId(item.id))"
+                :key="item.id"
+                type="button"
+                class="sample-card paper-card"
+                :class="{ chosen: sampleId === item.id }"
+                :aria-pressed="sampleId === item.id"
+                @click="selectSample(item.id)"
+              >
+                <span class="eyebrow">{{ item.theme }} · {{ item.difficultyLabel }}</span>
+                <strong>{{ sampleId === item.id ? '✓ 已选择 ' : '' }}{{ item.title }}</strong>
+                <span lang="en">{{ item.preview }}</span>
+              </button>
+            </div>
+          </details>
           <p class="notice">
             本课最多保留4小时，连续15分钟无活动后结束。未提交的选择只保留在当前页面；关闭或刷新页面后需要成人重新进入。
           </p>
@@ -419,55 +460,38 @@ function matchAnswer(item: StoryExercise, id: string) {
       </section>
 
       <section v-else-if="stage === 'choose'" class="choice-page">
-        <p class="eyebrow">成人准备 · 2 / 2</p>
+        <p class="eyebrow">和成人一起选故事</p>
         <h1 data-title tabindex="-1">{{ title }}</h1>
-        <p class="lead">选择后再开始。故事由成人检查，孩子可以慢慢读。</p>
-        <div class="story-choices">
+        <p class="lead">{{ instruction }}</p>
+        <p>选故事 → 读故事 → 看词卡 → 做练习 → 看故事书</p>
+        <div class="story-choices" role="group" aria-label="本课故事">
           <button
             class="story-choice"
             :class="{ chosen: chosen === 'custom' }"
             :aria-pressed="chosen === 'custom'"
+            :disabled="busy"
             @click="chosen = 'custom'"
           >
             <span class="story-symbol" aria-hidden="true">✎</span>
-            <h2>我的故事</h2>
-            <p>把中文经历变成英语故事</p>
+            <strong>我的故事</strong>
+            <span>请成人记录我的故事</span>
             <span class="selection-mark">{{
               chosen === 'custom' ? '✓ 已选择' : '选择这个故事'
-            }}</span></button
-          ><button
+            }}</span>
+          </button>
+          <button
             class="story-choice mint"
             :class="{ chosen: chosen === 'sample' }"
             :aria-pressed="chosen === 'sample'"
+            :disabled="busy"
             @click="chosen = 'sample'"
           >
-            <img src="/spots/park.svg" alt="公园" />
-            <h2>课程库</h2>
-            <p>选择已编排的故事课程</p>
+            <span class="story-symbol" aria-hidden="true">▤</span>
+            <strong>{{ preparedSample.title }}</strong>
+            <span>示例故事 · {{ preparedSample.theme }}</span>
             <span class="selection-mark">{{
               chosen === 'sample' ? '✓ 已选择' : '选择这个故事'
             }}</span>
-          </button>
-        </div>
-        <div v-if="chosen === 'sample'" class="sample-grid" role="group" aria-label="课程库">
-          <button
-            v-for="item in SAMPLE_CATALOG"
-            :key="item.id"
-            type="button"
-            class="sample-card paper-card"
-            :class="{ chosen: sampleId === item.id }"
-            :aria-pressed="sampleId === item.id"
-            @click="selectSample(item.id)"
-          >
-            <span class="eyebrow">{{ item.theme }} · {{ item.difficultyLabel }}</span>
-            <strong>{{ item.title }}</strong>
-            <span lang="en">{{ item.preview }}</span>
-          </button>
-        </div>
-        <div class="action-row">
-          <p class="soft">读故事 → 看词卡 → 做练习 → 保存故事书</p>
-          <button class="button primary" :disabled="busy" @click="chooseStory">
-            继续 <span aria-hidden="true">→</span>
           </button>
         </div>
       </section>
@@ -1200,8 +1224,7 @@ function matchAnswer(item: StoryExercise, id: string) {
         <h1 data-title tabindex="-1">休息一下，没关系。</h1>
         <p>可以喝口水、伸伸懒腰。<br />准备好了，就回到刚才的地方。</p>
         <p class="soft small">保持这个页面打开，刚才的选择会留在这里。</p>
-        <button class="button primary" :disabled="busy" @click="resume">我准备好了，继续</button
-        ><button class="button text-button" @click="dialog = 'end'">今天先到这里</button>
+        <p>回来后可以这样做。{{ resumeInstruction }}</p>
       </section>
 
       <section v-else-if="stage === 'summary' && session?.summary" class="summary-page">
@@ -1374,7 +1397,7 @@ function matchAnswer(item: StoryExercise, id: string) {
                   : '保存一张包含故事配图与英中句子的绘本。'
               }}
             </p>
-            <button class="button primary" :disabled="busy" @click="makeBook">生成故事书</button>
+            <p>在下方按「生成故事书」即可预览。</p>
           </article>
         </div>
         <div class="action-row">
@@ -1401,8 +1424,7 @@ function matchAnswer(item: StoryExercise, id: string) {
           alt="包含本课重点词及真实逐词结果的练习报告预览"
         />
         <div class="action-row">
-          <button class="button outline" @click="move('summary')">回到本课结果</button
-          ><button class="button primary" :disabled="busy" @click="downloadPreview('report')">
+          <button class="button outline" :disabled="busy" @click="downloadPreview('report')">
             成人下载练习报告 PNG
           </button>
         </div>
@@ -1415,8 +1437,7 @@ function matchAnswer(item: StoryExercise, id: string) {
         <h1 data-title tabindex="-1">{{ lesson?.title }}</h1>
         <img :src="bookUrl" class="book-preview" :alt="`${lesson?.title}的完整故事书预览`" />
         <div class="action-row">
-          <button class="button outline" @click="move('summary')">回到本课结果</button
-          ><button class="button primary" :disabled="busy" @click="downloadPreview('book')">
+          <button class="button outline" :disabled="busy" @click="downloadPreview('book')">
             成人下载故事书 PNG
           </button>
         </div>
@@ -1442,23 +1463,51 @@ function matchAnswer(item: StoryExercise, id: string) {
       </section>
     </main>
 
-    <footer v-if="['cover', 'listen', 'practice'].includes(stage)" class="learning-footer">
+    <footer v-if="isChild" class="learning-footer">
       <div class="support-actions">
-        <button class="button outline" @click="dialog = 'help'">? 我需要帮助</button
-        ><button class="button outline" :disabled="busy" @click="rest">☘ 休息一下</button
-        ><button class="button text-button" @click="dialog = 'end'">结束本课</button>
+        <button class="button outline" :disabled="busy" @click="dialog = 'help'">我需要帮助</button>
+        <button v-if="stage !== 'rest'" class="button outline" :disabled="busy" @click="rest">
+          休息一下
+        </button>
+        <button v-else class="button outline" :disabled="busy" @click="dialog = endDialog">
+          结束本课
+        </button>
       </div>
-      <p class="footer-hint">
-        {{
-          stage === 'practice'
-            ? !selected && !exerciseDone
-              ? '选择后，才能确认。'
-              : '跟着自己的节奏。'
-            : '可以跟读，也可以慢慢看。'
-        }}
-      </p>
+      <p class="footer-hint">{{ instruction }}</p>
       <div class="advance-actions">
-        <template v-if="stage === 'cover'"
+        <button
+          v-if="stage === 'choose'"
+          class="button primary"
+          :disabled="busy || !chosen"
+          @click="chooseStory"
+        >
+          {{ busy ? '正在准备…' : error && chosen === 'sample' ? '重试加载示例' : '开始' }}
+        </button>
+        <button
+          v-else-if="stage === 'rest'"
+          class="button primary"
+          :disabled="busy"
+          @click="resume"
+        >
+          我准备好了，继续
+        </button>
+        <button
+          v-else-if="stage === 'summary'"
+          class="button primary"
+          :disabled="busy"
+          @click="makeBook"
+        >
+          生成故事书
+        </button>
+        <button
+          v-else-if="stage === 'book' || stage === 'report'"
+          class="button primary"
+          :disabled="busy"
+          @click="move('summary')"
+        >
+          回到本课结果
+        </button>
+        <template v-else-if="stage === 'cover'"
           ><button class="button primary" :disabled="busy" @click="visitSentence(0)">
             开始读故事 →
           </button></template
@@ -1510,32 +1559,42 @@ function matchAnswer(item: StoryExercise, id: string) {
       <h2 id="dialog-title" tabindex="-1">{{ dialogTitle }}</h2>
       <button class="dialog-close" aria-label="关闭对话框" @click="dialog = null">×</button>
       <template v-if="dialog === 'adult'">
-        <p>学习中的课程会在进入设置后结束，已提交的练习仍可查看。</p>
+        <p>
+          {{
+            session?.phase === 'prepare'
+              ? '请成人陪同调整本课设置。'
+              : '学习中的课程会在进入设置后结束，已提交的练习仍可查看。'
+          }}
+        </p>
         <form @submit.prevent="unlockAdult">
           <p v-if="error" id="adult-error" role="alert" class="invalid">{{ error }}</p>
           <button class="button primary" :disabled="busy">确认进入</button>
         </form></template
       >
       <template v-else-if="dialog === 'help'">
-        <p>
-          {{
-            stage === 'practice'
-              ? exercise?.type === 'match'
-                ? '先点英文，再点中文，最后按「确认选择」。'
-                : '点一个词语，再按「确认选择」。'
-              : '看一句英语，点下面的词语查看意思，准备好后进入下一句。'
-          }}
-        </p>
+        <p>{{ instruction }}</p>
+        <p v-if="helpNotice" role="status">{{ helpNotice }}</p>
+        <p v-if="error" role="alert">{{ error }}</p>
+        <button class="button outline" @click="readInstruction">
+          {{ playback === 'speech' ? '停止朗读' : '重听步骤' }}
+        </button>
         <button
-          v-if="stage === 'practice'"
+          v-if="stage === 'practice' && !exerciseDone"
           class="button outline"
           :disabled="busy"
           @click="showHint"
         >
-          查看本题提示</button
-        ><button class="button outline" :disabled="busy" @click="adultHelp">请成人陪我看一看</button
-        ><button class="button primary" @click="dialog = null">我知道了</button></template
-      >
+          查看本题提示
+        </button>
+        <button class="button outline" :disabled="busy" @click="adultHelp">请成人陪我看一看</button>
+        <button v-if="stage !== 'rest'" class="button outline" :disabled="busy" @click="rest">
+          休息一下
+        </button>
+        <button class="button outline" :disabled="busy" @click="dialog = endDialog">
+          结束本课
+        </button>
+        <button class="button primary" @click="dialog = null">我知道了</button>
+      </template>
       <template v-else-if="dialog === 'end'">
         <p>本课已经提交的练习会出现在结果页。还没有选择的题目不会算作答错。</p>
         <button class="button outline" @click="dialog = null">继续学习</button

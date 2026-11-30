@@ -22,6 +22,29 @@ import { TELLTALE_VERSION } from '@telltale/contracts';
         <a href="https://github.com/yisibl/resvg-js" rel="noreferrer">resvg-js</a> 2.6.2（MPL
         2.0）绘制。
       </p>
+      <p>
+        家庭成员可分别登录，为不同孩子保存课程、词语练习和作品。机构课堂只收集当课的匿名小组结果。
+      </p>
+      <p>
+        <RouterLink to="/course?sample=park-morning">和孩子选一个故事</RouterLink
+        >，或先阅读<RouterLink to="/guide">使用指南与常见问题</RouterLink>。
+      </p>
+    </section>
+    <section class="paper-card">
+      <h2>联系项目维护者</h2>
+      <p>
+        请通过
+        <a href="https://github.com/Danny-1024/TellTale/issues/new" rel="noreferrer"
+          >GitHub 公开问题反馈（需要登录）</a
+        >
+        说明遇到的问题、设备和浏览器版本。提交的内容对所有人可见。
+      </p>
+      <p>
+        请勿提交姓名、联系方式、家庭资料、故事、录音、私人截图、登录码或分享凭证。管理授权和删除数据请使用<RouterLink
+          to="/family"
+          >家庭档案</RouterLink
+        >。
+      </p>
     </section>
   </SitePage>
 </template>
