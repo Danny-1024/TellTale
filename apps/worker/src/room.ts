@@ -1,5 +1,5 @@
 import { localImage } from './illustration-local';
-import { learningEvidence, meaningKey, type FamilyCourse } from './learning';
+import { guidance, learningEvidence, meaningKey, type FamilyCourse } from './learning';
 import { validateClassLock, type ClassroomLock } from './class-code';
 import { CourseAudio, AUDIO_DEADLINE } from './course-audio';
 import { SpeechProviderError } from './speech';
@@ -293,6 +293,7 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
         ? {
             familyPreparation: {
               voiceInput: state.family.voiceInput,
+              ...(state.family.adopted ? { difficulty: state.family.adopted.difficulty } : {}),
               reviewWords: state.family.reviewWords.map((w) => w.word),
               ...(state.family.suggestion ? { suggestion: state.family.suggestion } : {}),
             },
@@ -335,6 +336,13 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
     const now = Date.now();
     const state: RoomState = {
       ...input,
+      settings: input.family
+        ? {
+            ...input.settings,
+            ...input.family.adopted?.settings,
+            gradeBand: input.family.gradeBand,
+          }
+        : input.settings,
       csrf: randomToken(),
       mode: 'adult',
       phase: 'prepare',
@@ -418,6 +426,7 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
       state.content.lesson,
       state.summary,
       state.events,
+      state.settings,
     );
     // 只归档绘本需要的获准句图。校验课程版本后跨对象传递二进制，不传外链或原始录音。
     const media = approved.lesson.sentences.flatMap(({ imageUrl }) => {
@@ -497,6 +506,22 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
       );
     if (action === 'session')
       return Response.json({ session: this.snapshot(state, identity.runtime), csrf: state.csrf });
+    if (action === 'adopt') {
+      adult();
+      z.strictObject({}).parse(input);
+      requireCondition(
+        state.family && state.phase === 'finished' && state.archived,
+        409,
+        'COURSE_REQUIRED',
+        '请先完成本课并确认保存。',
+      );
+      const { familyId, sessionHash } = state.family;
+      return Response.json(
+        unwrap(
+          await this.env.FAMILIES.getByName(familyId).adoptCourse(familyId, sessionHash, state.id),
+        ),
+      );
+    }
     if (action === 'verify-asr') {
       adult();
       requireCondition(
@@ -1319,6 +1344,12 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
     finishedAt: string | null = new Date().toISOString(),
   ): CourseSummary {
     const latest = new Map(state.attempts.map((a) => [a.targetId, a]));
+    const wordResults = wordPracticeResults(state.content!.lesson, state.attempts, state.events);
+    const tip = guidance(
+      wordResults,
+      state.events,
+      state.attempts.some((a) => a.result === 'correct' && a.evidence === 'independent'),
+    );
     return {
       reason,
       sentences: state.events.filter((e) => e.kind === 'sentence').length,
@@ -1327,12 +1358,8 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
       skipped: [...latest.values()].filter((a) => a.result === 'skipped').length,
       attempts: state.attempts,
       finishedAt,
-      wordResults: wordPracticeResults(state.content!.lesson, state.attempts, state.events),
-      suggestion: state.events.some((e) => e.kind === 'rest')
-        ? '本课使用了休息。下次开始前，可以一起约定随时休息的方式。'
-        : state.events.some((e) => e.kind === 'hint')
-          ? '本课使用了提示。下次可以先回顾故事，再让孩子自己选择。'
-          : '下次开始前，请孩子自己选择想讲的故事，并留出慢慢回答的时间。',
+      wordResults,
+      suggestion: tip.title + '。' + tip.reason,
     };
   }
 

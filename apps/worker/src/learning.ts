@@ -1,7 +1,13 @@
-import type { CourseSummary, StoryLesson } from '@telltale/contracts';
-import type { LearningRecordInput, LearningRecord, WordEvidence } from '@telltale/contracts/family';
+import type { CourseSnapshot, CourseSummary, StoryLesson } from '@telltale/contracts';
+import type {
+  FamilySuggestion,
+  LearningRecordInput,
+  LearningRecord,
+  WordEvidence,
+} from '@telltale/contracts/family';
 import { digest } from './security';
 
+type CourseSettings = CourseSnapshot['settings'];
 export interface FamilyCourse {
   familyId: string;
   adultId: string;
@@ -10,9 +16,12 @@ export interface FamilyCourse {
   reviewWords: { word: string; meaning: string }[];
   suggestion?: string;
   voiceInput: boolean;
+  gradeBand: NonNullable<CourseSettings['gradeBand']>;
+  adopted?: { difficulty: StoryLesson['difficulty']; settings?: CourseSettings };
 }
 export interface ApprovedEvidence {
   lesson: StoryLesson;
+  settings?: CourseSettings;
   events: { kind: string; targetId: string; at?: string }[];
   storyHash: string;
   questionHashes: Record<string, string[]>;
@@ -29,6 +38,7 @@ export async function learningEvidence(
   lesson: StoryLesson,
   summary: CourseSummary,
   events: ApprovedEvidence['events'],
+  settings?: CourseSettings,
 ) {
   const start = new Date(startedAt).toISOString();
   const finish = summary.finishedAt!;
@@ -52,6 +62,7 @@ export async function learningEvidence(
   };
   const approved: ApprovedEvidence = {
     lesson,
+    ...(settings ? { settings } : {}),
     events,
     storyHash: await digest(normalize(lesson.sentences.map((s) => s.en).join(' '))),
     questionHashes: {},
@@ -102,6 +113,85 @@ export async function learningEvidence(
     );
   }
   return { record, approved };
+}
+
+// 已保存版本也能按词语展开试题。配对以左项的独立目标关联，不能把所有答案归到每个单词。
+export function attachQuestions(record: LearningRecord, lesson: StoryLesson) {
+  const targets = new Map<
+    string,
+    { key: string; type: StoryLesson['exercises'][number]['type']; prompt: string }
+  >();
+  for (const exercise of lesson.exercises) {
+    for (const [index, id] of exercise.targetWordIds.entries()) {
+      const word = lesson.words.find((item) => item.id === id);
+      const target = exercise.type === 'match' ? exercise.left[index]?.id : exercise.id;
+      if (!word || !target) continue;
+      const context =
+        exercise.type === 'cloze'
+          ? exercise.sentence
+          : exercise.type === 'match'
+            ? exercise.left[index]?.text
+            : '';
+      targets.set(target, {
+        key: meaningKey(word.word, word.meaning),
+        type: exercise.type,
+        prompt: [exercise.prompt, context].filter(Boolean).join(' '),
+      });
+    }
+  }
+  for (const item of record.wordEvidence) {
+    item.questions = record.attempts.flatMap((attempt, attemptIndex) => {
+      const question = targets.get(attempt.targetId);
+      return question?.key === item.wordKey
+        ? [{ attemptIndex, type: question.type, prompt: question.prompt }]
+        : [];
+    });
+  }
+}
+
+// 课堂摘要与家庭建议共用一个人工维护的规则库。没有作答时不推断能力，休息与用时不参与评分。
+export function guidance(
+  words: { word: string; status: string }[],
+  events: { kind: string }[],
+  independent: boolean,
+): Pick<FamilySuggestion, 'title' | 'reason' | 'reasonCodes' | 'kind'> {
+  if (events.some((e) => e.kind === 'rest'))
+    return {
+      kind: 'general',
+      title: '约定休息的方式',
+      reason: '本课使用了休息。下次开始前可以一起选一个表示想休息的动作。',
+      reasonCodes: ['rest_used'],
+    };
+  const word = words.find((w) =>
+    ['supported', 'retry', 'needs_retry', 'skipped'].includes(w.status),
+  );
+  if (word)
+    return {
+      kind: 'word-practice',
+      title: '再练习 ' + word.word,
+      reason: '本课这个词有使用支持、重做、跳过或未答对的记录。下次可以先听原句，再换一道题。',
+      reasonCodes: ['word_needs_practice'],
+    };
+  if (events.some((e) => e.kind === 'adultHelp' || e.kind === 'hint' || e.kind === 'replay'))
+    return {
+      kind: 'replay',
+      title: '先听原句再自己选择',
+      reason: '本课使用过提示、重听或成人协助。下次可以先一起听一句，给孩子留出选择时间。',
+      reasonCodes: ['support_used'],
+    };
+  if (independent)
+    return {
+      kind: 'independent',
+      title: '保持当前难度',
+      reason: '本课有独立完成的练习。下次可以请孩子自己选一个新故事。',
+      reasonCodes: ['independent_progress'],
+    };
+  return {
+    kind: 'general',
+    title: '从喜欢的一句话开始',
+    reason: '本课还没有足够的作答记录。下次可以先一起听一句，再由孩子决定是否继续。',
+    reasonCodes: ['insufficient_evidence'],
+  };
 }
 
 // 只有服务端记录的同一儿童、同一词义、间隔达标的新课独立作答才建立延迟证据。

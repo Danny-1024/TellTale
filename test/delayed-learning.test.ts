@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { LearningRecord } from '@telltale/contracts/family';
-import { delayedEvidence, type ApprovedEvidence } from '../apps/worker/src/learning.ts';
+import { delayedEvidence, guidance, type ApprovedEvidence } from '../apps/worker/src/learning.ts';
 
 // 用显式的服务端证据时间测试 24 小时临界值，不改设备时钟，也不把它当作真实跨日验收。
 test('延迟独立证据必须同时满足同儿童、同词义、新故事、新题和24小时间隔', () => {
@@ -49,4 +49,13 @@ test('延迟独立证据必须同时满足同儿童、同词义、新故事、�
   assert(!check(after, 'next', 'prior'));
   after.wordEvidence[0]!.independentCount = 0;
   assert(!check(after));
+});
+
+test('没有作答的记录只显示一般建议，提示、休息和独立完成使用不同理由', () => {
+  assert.deepEqual(guidance([], [], false).reasonCodes, ['insufficient_evidence']);
+  assert.equal(guidance([{ word: 'ball', status: 'unpracticed' }], [], false).kind, 'general');
+  assert.equal(guidance([], [{ kind: 'adultHelp' }], false).kind, 'replay');
+  assert.equal(guidance([], [{ kind: 'rest' }], false).kind, 'general');
+  assert.equal(guidance([], [], true).kind, 'independent');
+  assert.equal(guidance([{ word: 'ball', status: 'retry' }], [], false).kind, 'word-practice');
 });

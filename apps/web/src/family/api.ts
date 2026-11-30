@@ -195,7 +195,9 @@ export class FamilyApi implements FamilyClient {
     return this.#requestPath('/api/v1/family/reviews/complete', input);
   }
   async actSuggestion(input: SuggestionActionInput): Promise<FamilySuggestion> {
-    return this.#requestPath('/api/v1/family/suggestions', input);
+    return this.#requestPath('/api/v1/family/suggestions', input, undefined, {
+      'X-Record-View': this.#view,
+    });
   }
   async shares(childId: string): Promise<FamilyShare[]> {
     return this.#requestPath(`/api/v1/family/shares?childId=${encodeURIComponent(childId)}`);

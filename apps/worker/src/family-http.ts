@@ -6,7 +6,7 @@ import type {
 } from '@telltale/contracts/family';
 import { FAMILY_POLICY_VERSION } from '@telltale/contracts/family-options';
 import type { FamilyResult, LearningRecordReceipt, MutationReceipt, ShareReceipt } from './family';
-import { equalToken, HttpError, readJson, requireCondition } from './security';
+import { digest, equalToken, HttpError, readJson, requireCondition } from './security';
 
 interface FamilyService {
   read(identity: unknown): FamilyResult<FamilySnapshot> | Promise<FamilyResult<FamilySnapshot>>;
@@ -26,7 +26,12 @@ interface FamilyService {
     identity: unknown,
     childId: string,
   ): FamilyResult<unknown> | Promise<FamilyResult<unknown>>;
-  actSuggestion(identity: unknown, input: unknown): Promise<FamilyResult<unknown>>;
+  actSuggestion(
+    identity: unknown,
+    input: unknown,
+    sessionHash?: string,
+    viewHash?: string,
+  ): Promise<FamilyResult<unknown>>;
   createShare(identity: unknown, input: unknown): Promise<FamilyResult<ShareReceipt>>;
   revokeShare(
     identity: unknown,
@@ -171,7 +176,14 @@ export async function familyHttp(
       if (url.pathname === '/api/v1/family/reviews/complete')
         return respond(await service.completeReview(session.principal, input));
       if (url.pathname === '/api/v1/family/suggestions')
-        return respond(await service.actSuggestion(session.principal, input));
+        return respond(
+          await service.actSuggestion(
+            session.principal,
+            input,
+            session.sessionHash,
+            await digest(request.headers.get('x-record-view') ?? ''),
+          ),
+        );
       if (url.pathname === '/api/v1/family/shares') {
         const result = await service.createShare(session.principal, input);
         if (result.ok)

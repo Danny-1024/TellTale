@@ -101,6 +101,7 @@ export async function unlock(code = ''): Promise<CourseResult> {
   runtime = '';
   return result;
 }
+export const adoptCourse = () => request<{ childId: string }>('course/adopt', {});
 export async function closeSession() {
   await request('course/close', {});
   csrf = '';

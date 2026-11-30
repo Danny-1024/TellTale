@@ -30,6 +30,24 @@ export const WordEvidenceSchema = Type.Object(
   {
     // 延迟复习保留同一儿童上次独立证据的记录编号，原始表现仍单独显示。
     previousEvidenceId: Type.Optional(IdentifierSchema),
+    // 只投影题型和题干，按索引关联本条记录的实际作答，避免复制答案、录音和未审核输入。
+    questions: Type.Optional(
+      Type.Array(
+        Type.Object(
+          {
+            attemptIndex: Type.Integer({ minimum: 0, maximum: 499 }),
+            type: Type.Union([
+              Type.Literal('choice'),
+              Type.Literal('match'),
+              Type.Literal('cloze'),
+            ]),
+            prompt: Type.String({ minLength: 1, maxLength: 1000 }),
+          },
+          closed,
+        ),
+        { maxItems: 500 },
+      ),
+    ),
     wordKey: Type.String({ minLength: 1, maxLength: 400 }),
     word: Type.String({ minLength: 1, maxLength: 80 }),
     status: Type.Union([
@@ -114,6 +132,7 @@ export const FamilySuggestionSchema = Type.Object(
       Type.Literal('word-practice'),
       Type.Literal('replay'),
       Type.Literal('independent'),
+      Type.Literal('general'),
     ]),
     title: Type.String({ minLength: 1, maxLength: 120 }),
     reasonCodes: Type.Array(Type.String({ minLength: 1, maxLength: 60 }), { maxItems: 8 }),
