@@ -50,6 +50,7 @@ export interface StoryLesson {
 }
 
 export interface CourseSettings {
+  gradeBand?: '1-2' | '3-4' | '5-6' | undefined;
   showChinese: boolean;
   volume: number;
   reduceMotion: boolean;
@@ -130,6 +131,16 @@ export interface CourseSnapshot {
   // 儿童页面只收到课堂类型，成人设置才包含复习词和授权状态。
   familyPreparation?: { voiceInput: boolean; reviewWords: string[]; suggestion?: string };
   requiresAdultCode?: boolean;
+  classVoice?: boolean;
+  groupSummary?: {
+    participants: number | null;
+    correct: number;
+    incorrect: number;
+    hints: number;
+    adultHelp: number;
+    rests: number;
+    replays: number;
+  };
   settings: CourseSettings;
   lesson: StoryLesson | null;
   job: CourseJob | null;

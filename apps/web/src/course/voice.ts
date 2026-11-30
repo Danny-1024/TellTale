@@ -25,31 +25,36 @@ export async function normalizeVoice(blob: Blob, signal: AbortSignal) {
   if (bytes.length > RECORDING_LIMIT_BYTES) throw new Error('转写音频过大，请缩短录音。');
   return { bytes, durationMs };
 }
-export async function transcribeVoice(blob: Blob, signal: AbortSignal) {
+export async function transcribeVoice(blob: Blob, signal: AbortSignal, classCode?: string) {
   const { bytes, durationMs } = await normalizeVoice(blob, signal);
-  const session = await fetch('/api/v1/family/session', {
+  const classroom = classCode !== undefined;
+  const session = await fetch(classroom ? '/api/v1/session' : '/api/v1/family/session', {
     credentials: 'same-origin',
     cache: 'no-store',
     signal,
     redirect: 'error',
   });
   const auth = await session.json();
-  if (!session.ok || auth.mode !== 'adult' || !auth.csrf)
-    throw new Error('请由已登录的家庭成人确认转写。');
-  const response = await fetch('/api/v1/family/speech/asr', {
-    method: 'POST',
-    credentials: 'same-origin',
-    cache: 'no-store',
-    redirect: 'error',
-    signal: AbortSignal.any([signal, AbortSignal.timeout(60000)]),
-    headers: {
-      'Content-Type': 'audio/wav',
-      'X-Audio-Duration-Ms': String(durationMs),
-      'X-Telltale-Request': '1',
-      'X-CSRF-Token': auth.csrf,
+  if (!session.ok || (classroom ? auth.session?.mode : auth.mode) !== 'adult' || !auth.csrf)
+    throw new Error('请由当前课堂的成人确认转写。');
+  const response = await fetch(
+    classroom ? '/api/v1/course/speech/asr' : '/api/v1/family/speech/asr',
+    {
+      method: 'POST',
+      credentials: 'same-origin',
+      cache: 'no-store',
+      redirect: 'error',
+      signal: AbortSignal.any([signal, AbortSignal.timeout(60000)]),
+      headers: {
+        'Content-Type': 'audio/wav',
+        'X-Audio-Duration-Ms': String(durationMs),
+        'X-Telltale-Request': '1',
+        'X-CSRF-Token': auth.csrf,
+        ...(classroom ? { 'X-Adult-Code': classCode, 'X-Voice-Confirmed': '1' } : {}),
+      },
+      body: bytes,
     },
-    body: bytes,
-  });
+  );
   const data = await response.json();
   if (!response.ok || typeof data.text !== 'string' || !data.text.trim())
     throw new Error(data.error?.message ?? '没有识别出文字，请重试。');

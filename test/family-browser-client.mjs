@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { randomUUID, createHash } from 'node:crypto';
+import { randomUUID, createHash, randomInt } from 'node:crypto';
 const require = createRequire(new URL('../apps/worker/package.json', import.meta.url));
 const { parseSetCookie, stringifyCookie } = require('cookie');
 const { decode } = require('fast-png');
@@ -363,5 +363,98 @@ export async function verifyLearning(origin, transport, hooks = {}) {
   } finally {
     if (inChild) await req('course/unlock', {}, 200, { verify: true });
     await parent.remove();
+  }
+}
+
+// 临时机构端只用本课口令，支持复用真实供应商的在线流程。清理只针对本次创建的课堂。
+export async function verifyClass(origin, transport, audio, prepareAudio, checkPlayback) {
+  const { request: req } = client(origin, transport);
+  const settings = { gradeBand: '3-4', showChinese: true, volume: 0.7, reduceMotion: true };
+  const adultCode = String(randomInt(100000, 1000000));
+  const wrong = adultCode === '111111' ? '222222' : '111111';
+  const config = { kind: 'class', settings, adultCode, groupSize: 16 };
+  const command = (action, fields = {}, status = 200) =>
+    req('course/' + action, { operationId: randomUUID(), ...fields }, status);
+  const proof = { headers: { 'X-Adult-Code': adultCode } };
+  const asr = (status = 200, headers = {}) =>
+    req('course/speech/asr', audio, status, {
+      binary: true,
+      headers: {
+        ...proof.headers,
+        'Content-Type': 'audio/wav',
+        'X-Voice-Confirmed': '1',
+        ...headers,
+      },
+    });
+  await req('session', { ...config, groupSize: 0 }, 400);
+  await req('session', { ...config, settings: { ...settings, gradeBand: '0-1' } }, 400);
+  const created = await req('session', config, 201);
+  let child = false;
+  try {
+    assert.equal(created.session.classVoice, true);
+    assert.deepEqual(created.session.settings, settings);
+    await req('family', undefined, 401);
+    await asr(403, { 'X-Voice-Confirmed': '' });
+    await asr(403, { 'X-CSRF-Token': '' });
+    await asr(403, { 'X-Adult-Code': wrong });
+    const result = await asr();
+    assert(result.text.trim().length > 0);
+    await command('sample', { sampleId: 'park-morning' });
+    await asr(403);
+    const review = await req('course/review');
+    const { lesson, answers } = review;
+    const { revision } = lesson,
+      checks = Array(5).fill(true);
+    if (prepareAudio) await prepareAudio({ lesson, review, req, command, settings });
+    const start = await command('approve', { revision, checks, settings });
+    child = true;
+    if (checkPlayback) await checkPlayback({ lesson: start.session.lesson, req });
+    assert(!start.session.groupSummary && !start.session.classVoice && !start.session.groupSize);
+    await req('course/review', undefined, 403);
+    await req('course/report', undefined, 409);
+    await asr(403);
+    const sentence = lesson.sentences[0];
+    await command('event', { kind: 'sentence', targetId: sentence.id });
+    await command('event', { kind: 'rest', targetId: '' });
+    const choice = lesson.exercises.find((e) => e.type === 'choice');
+    const correct = answers[choice.id];
+    const wrongId = choice.options.find((o) => o.id !== correct).id;
+    for (const optionId of [wrongId, correct])
+      await command('answer', {
+        revision,
+        exerciseId: choice.id,
+        leftId: null,
+        optionId,
+        skip: false,
+      });
+    const final = await command('finish', { reason: 'early' });
+    assert(!final.session.groupSummary);
+    await req('course/unlock', {}, 403, { headers: { 'X-Adult-Code': wrong } });
+    // 儿童可预览本课内容，不能读取机构人数和成人摘要。
+    const preview = await req('course/report');
+    assert(!/groupSummary|groupSize|participants|answers|adultCode/.test(JSON.stringify(preview)));
+    await req('course/report', undefined, 403, { headers: { 'X-Runtime-Token': '' } });
+    const unlocked = await req('course/unlock', {}, 200, proof);
+    child = false;
+    const group = unlocked.session.groupSummary;
+    assert.deepEqual(group, {
+      participants: 16,
+      correct: 1,
+      incorrect: 1,
+      hints: 0,
+      adultHelp: 0,
+      replays: 0,
+      rests: 1,
+    });
+    assert.equal((await req('course/report')).summary.reason, 'early');
+    return {
+      transcriptLength: result.text.length,
+      group,
+      lessonItems: lesson.sentences.length + lesson.words.length,
+    };
+  } finally {
+    if (child) await req('course/unlock', {}, 200, proof);
+    await req('course/close', {});
+    await req('session', undefined, 401);
   }
 }

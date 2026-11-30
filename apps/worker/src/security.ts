@@ -10,6 +10,7 @@ export function secureCookies(request: Request, env: Env) {
   );
 }
 export const settingsSchema = z.strictObject({
+  gradeBand: z.enum(['1-2', '3-4', '5-6']).optional(),
   showChinese: z.boolean(),
   volume: z.number().min(0).max(1),
   reduceMotion: z.boolean(),
@@ -19,6 +20,7 @@ export const createSchema = z.discriminatedUnion('kind', [
     kind: z.enum(['sample', 'class']),
     settings: settingsSchema,
     adultCode: z.string().regex(/^\d{6}$/),
+    groupSize: z.number().int().min(1).max(1000).optional(),
   }),
   z.strictObject({
     kind: z.literal('family'),
