@@ -171,11 +171,36 @@ function verifyFiles(db, state) {
   return files;
 }
 
+// 仅兼容已发布的三种早期结构。空表只补到内存副本，不向旧持久卷写入，也不为历史账号生成新凭据。
+const introduced = {
+  adult_credentials:
+    'CREATE TABLE adult_credentials(adult_id TEXT PRIMARY KEY,digest TEXT UNIQUE NOT NULL)',
+  family_approved:
+    'CREATE TABLE family_approved(record_id TEXT PRIMARY KEY,child_id TEXT NOT NULL,value TEXT NOT NULL)',
+  private_files:
+    'CREATE TABLE private_files(id TEXT PRIMARY KEY,kind TEXT NOT NULL,child_id TEXT NOT NULL,record_id TEXT NOT NULL,version TEXT NOT NULL,value TEXT NOT NULL,UNIQUE(kind,child_id,record_id,version))',
+  private_parts:
+    'CREATE TABLE private_parts(file_id TEXT NOT NULL,part INTEGER NOT NULL,data BLOB NOT NULL,PRIMARY KEY(file_id,part))',
+};
+function olderSchema(source) {
+  const present = Object.keys(introduced)
+    .map((name) => (tableSql(source, name) ? '1' : '0'))
+    .join('');
+  if (present === '1111') return;
+  // 媒体表必须成对。后期才添加的删除清单、归属表若存在，缺表视为损坏，禁止补空。
+  check(
+    ['0000', '1000', '1100'].includes(present) &&
+      !tableSql(source, 'family_deletions') &&
+      !tableSql(source, 'family_owners'),
+    'BACKUP_SCHEMA_UNSUPPORTED',
+  );
+}
 function copyApproved(source) {
   if (!tableSql(source, 'family')) return null;
   const row = source.prepare('SELECT value FROM family WHERE id=1').get();
   if (!row) return null;
   const state = JSON.parse(row.value);
+  olderSchema(source);
   const target = new DatabaseSync(':memory:');
   try {
     // 在新数据库重建白名单，避免 SQLite 空闲页或 WAL 中的已删除数据进入备份。
@@ -183,6 +208,10 @@ function copyApproved(source) {
     for (const table of tables) {
       const sql = tableSql(source, table);
       if (!sql && table === '__miniflare_do_name') continue;
+      if (!sql && Object.hasOwn(introduced, table)) {
+        target.exec(introduced[table]);
+        continue;
+      }
       check(sql, 'BACKUP_SCHEMA_UNSUPPORTED');
       target.exec(sql);
       let condition = '';
@@ -199,7 +228,11 @@ function copyApproved(source) {
     }
     target.exec('COMMIT');
     const files = verifyFiles(target, state);
-    return { bytes: target.serialize(), files };
+    return {
+      bytes: target.serialize(),
+      files,
+      beforeLedger: !tableSql(source, 'family_deletions'),
+    };
   } finally {
     target.close();
   }
@@ -243,7 +276,7 @@ export function snapshot({ root, vault, key, now = timestamp() }) {
       writeNew(path, encrypted);
       const digest = hash(result.bytes);
       check(hash(open(readFileSync(path), key, id + '/' + name)) === digest, 'BACKUP_WRITE_FAILED');
-      objects.push({ name, digest });
+      objects.push({ name, digest, beforeLedger: result.beforeLedger });
       files += result.files;
     }
     const info = { format: 1, created: now, objects, files };
@@ -272,12 +305,20 @@ export function captureLedger({ root, vault, id, key, now = timestamp() }) {
   const dir = join(root, FAMILY);
   const names = new Set(entries(dir));
   const ledger = [];
-  for (const { name } of info.objects) {
+  for (const { name, digest, beforeLedger } of info.objects) {
     check(validName.test(name) && names.has(name), 'LEDGER_SOURCE_MISSING');
     ledger.push(
       readTransaction(join(dir, name), (db) => {
-        check(tableSql(db, 'family_deletions'), 'LEDGER_UNAVAILABLE');
-        const rows = db.prepare('SELECT scope,subject_hash,removed_at FROM family_deletions').all();
+        const tracked = !!tableSql(db, 'family_deletions');
+        if (!tracked) {
+          // 首次升级前未打开的旧档案尚无清单。必须由加密索引证明当时就没有清单，且权威卷完整内容逐字节未变。
+          check(beforeLedger === true, 'LEDGER_UNAVAILABLE');
+          const unchanged = copyApproved(db);
+          check(unchanged && hash(unchanged.bytes) === digest, 'LEDGER_UNAVAILABLE');
+        }
+        const rows = tracked
+          ? db.prepare('SELECT scope,subject_hash,removed_at FROM family_deletions').all()
+          : [];
         check(
           rows.every(
             (r) =>
