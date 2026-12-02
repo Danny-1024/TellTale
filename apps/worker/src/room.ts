@@ -559,7 +559,7 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
         ...(state.illustrationsRequired
           ? { illustrationSource: state.imageMode ?? ('openai' as const) }
           : {}),
-        ...(this.env.OPENAI_SPEECH_API_KEY
+        ...(this.env.OPENAI_SPEECH_API_KEY && state.content.lesson.source === 'custom'
           ? {
               narration:
                 state.job?.kind === 'audio' && state.job.status === 'ready'
@@ -1046,6 +1046,13 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
           'REVISION_CONFLICT',
           '内容已更新，请重新审核。',
         );
+        // 示例已随应用提供全部句词朗读，不申请在线合成，也不消耗家庭或机构的朗读次数。
+        requireCondition(
+          lesson.source === 'custom',
+          409,
+          'SAMPLE_AUDIO_INCLUDED',
+          '示例已配备朗读，请直接确认内容。',
+        );
         requireCondition(
           this.env.OPENAI_SPEECH_API_KEY,
           503,
@@ -1150,7 +1157,10 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
         'ILLUSTRATIONS_NOT_READY',
         '请先生成本课配图并通过文字和图片安全检查。',
       );
-      if (this.env.OPENAI_SPEECH_API_KEY || state.job?.kind === 'audio') {
+      if (
+        (state.content.lesson.source === 'custom' && this.env.OPENAI_SPEECH_API_KEY) ||
+        state.job?.kind === 'audio'
+      ) {
         requireCondition(
           state.job?.kind === 'audio' &&
             state.job.status === 'ready' &&

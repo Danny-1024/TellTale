@@ -1,3 +1,4 @@
+import { completion } from './fixtures/isolated-completion.mjs';
 import { client as familyClient } from './family-browser-client.mjs';
 import { workerModules } from './worker-modules.mjs';
 import assert from 'node:assert/strict';
@@ -16,44 +17,6 @@ const name = 'telltale-security-test';
 const settings = { showChinese: true, volume: 0, reduceMotion: true };
 const source = '小猫和小狗在公园玩球。他们坐在树旁休息。';
 const isolatedKey = 'isolated-provider-security-canary';
-const generated = {
-  title: '公园游戏',
-  titleEn: 'Park Play',
-  sentences: [
-    { en: 'A cat plays.', zh: '一只猫在玩。' },
-    { en: 'A dog runs.', zh: '一只狗在跑。' },
-    { en: 'The park is green.', zh: '公园是绿色的。' },
-    { en: 'A ball rolls.', zh: '一个球滚动。' },
-    { en: 'A tree grows.', zh: '一棵树在生长。' },
-  ],
-  words: ['cat', 'dog', 'park', 'ball', 'tree'].map((word, sentenceIndex) => ({
-    word,
-    meaning: ['猫', '狗', '公园', '球', '树'][sentenceIndex],
-    sentenceIndex,
-  })),
-  choice: {
-    prompt: '选择表示猫的英语。',
-    options: ['cat', 'dog', 'ball'],
-    correct: 0,
-    wordIndex: 0,
-    hint: '回想故事里的小动物。',
-  },
-  match: { wordIndices: [0, 1], hint: '看看两种动物。' },
-  cloze: {
-    sentenceIndex: 1,
-    wordIndex: 1,
-    sentence: 'A ____ runs.',
-    options: ['cat', 'dog', 'ball'],
-    correct: 1,
-    hint: '回想第二句话。',
-  },
-};
-const completion = () =>
-  Response.json({
-    id: 'isolated-completion',
-    choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(generated) } }],
-  });
-
 async function until(read, accept, message, timeout = 5000) {
   const deadline = Date.now() + timeout;
   for (;;) {

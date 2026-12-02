@@ -7,7 +7,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { serve } from './isolated-workerd.mjs';
-import { client } from './family-browser-client.mjs';
+import { client, verifyLearning } from './family-browser-client.mjs';
 import { serviceConfig, startService } from '../apps/worker/operations/service.mjs';
 import { inspectState } from '../apps/worker/operations/maintenance.mjs';
 import { listBackups, verifySnapshot } from '../apps/worker/operations/family-backups.mjs';
@@ -87,7 +87,13 @@ test(
         assert(family.children.some((row) => row.id === childId && row.nickname === sampleName));
         await current.authorize(childId);
         assert.deepEqual(await current.request('family/records?childId=' + childId), []);
-        if (boot === 2) await current.remove();
+        if (boot === 2) {
+          await current.remove();
+          // 测试服务具备语音绑定但使用无效测试值。完整示例、绘本和压缩包均不可依赖外部合成。
+          const summary = await verifyLearning(origin, fetch);
+          assert.equal(summary.book[0], 1080);
+          assert(summary.zipFiles >= 10);
+        }
         assert.deepEqual(inspectState(root), { alerts: [], queued: 0 });
       } finally {
         await stop();

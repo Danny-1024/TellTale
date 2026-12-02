@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { textChecksum } from './family-files';
 import type { ReviewContent, StoryLesson } from '@telltale/contracts';
 import {
   classicArtwork,
@@ -429,31 +430,35 @@ const SAMPLE_STORIES: Record<
 };
 
 export function sampleContent(sampleId: SampleId = 'park-morning'): ReviewContent {
+  let content: ReviewContent;
   if (isClassicStoryId(sampleId)) {
     const { title, titleEn } = CLASSIC_STORIES[sampleId];
-    const content = createContent({ ...CLASSIC_LESSONS[sampleId], title, titleEn }, 'L', 'sample');
+    content = createContent({ ...CLASSIC_LESSONS[sampleId], title, titleEn }, 'L', 'sample');
     content.lesson.classicStoryId = sampleId;
     content.lesson.sentences[0]!.imageUrl = classicArtwork(sampleId);
     content.lesson.sentences[0]!.imageAlt = `${title}的原版插图`;
-    return content;
-  }
-  const sample = SAMPLE_STORIES[sampleId]!;
-  const content = createContent(sample.story, sample.difficulty, 'sample');
-  const knownWords = new Set(['park', 'mom', 'dog', 'ball', 'tail']);
-  content.lesson.words.forEach((word) => {
-    if (knownWords.has(word.word)) word.imageUrl = `/spots/${word.word}.svg`;
-  });
-  if (sampleId === 'park-morning') {
-    content.lesson.sentences.forEach((sentence, index) => {
-      const part = String(index + 1).padStart(2, '0');
-      sentence.imageUrl = `/samples/park-morning/images/${part}.svg`;
-      sentence.imageAlt = sentence.zh;
-      sentence.audioUrl = `/samples/park-morning/audio/${part}.wav`;
-    });
   } else {
-    // 其他静态示例暂不提供录制的示例音频；本地朗读会作为可选声音支持。
-    content.lesson.sentences[0]!.imageUrl = `/samples/${sampleId}/scene.svg`;
-    content.lesson.sentences[0]!.imageAlt = content.lesson.sentences[0]!.zh;
+    const sample = SAMPLE_STORIES[sampleId]!;
+    content = createContent(sample.story, sample.difficulty, 'sample');
+    if (sampleId !== 'park-morning')
+      content.lesson.sentences[0]!.imageUrl = `/samples/${sampleId}/scene.svg`;
   }
+  // 路径只绑定编译期预审的公开英文。相同文本共用朗读，修改句子后不再沿用旧音频。
+  const recording = (text: string) => '/samples/narration/' + textChecksum(text) + '.mp3';
+  content.lesson.words.forEach((word, index) => {
+    word.imageUrl =
+      sampleId === 'park-morning'
+        ? `/spots/${word.word}.svg`
+        : `/samples/illustrations/${sampleId}-word-${index + 1}.svg`;
+    word.audioUrl = recording(word.word);
+  });
+  content.lesson.sentences.forEach((sentence, index) => {
+    sentence.imageUrl ??=
+      sampleId === 'park-morning'
+        ? `/samples/park-morning/images/0${index + 1}.svg`
+        : `/samples/illustrations/${sampleId}-line-${index + 1}.svg`;
+    sentence.imageAlt ??= sentence.zh;
+    sentence.audioUrl = recording(sentence.en);
+  });
   return content;
 }

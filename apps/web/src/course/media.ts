@@ -66,7 +66,7 @@ export class LessonAudio {
       throw cause;
     }
   }
-  // 由浏览器朗读固定指令或缺少示例读音的文字，切换任务和进入后台时由 stop 取消。
+  // 由浏览器朗读固定指令或缺少音频的文字，切换任务和进入后台时由 stop 取消。
   // 没有语音时返回拒绝的 Promise，调用方可以继续保留文字学习。
   speak(
     text: string,

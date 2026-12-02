@@ -1,3 +1,4 @@
+import { completion } from './fixtures/isolated-completion.mjs';
 import { workerModules } from './worker-modules.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -99,8 +100,9 @@ test(
     let calls = 0,
       invalid = true;
     const mf = createFamilyWorker(t, {
-      bindings: { OPENAI_SPEECH_API_KEY: 'test' },
+      bindings: { OPENAI_SPEECH_API_KEY: 'test', DEEPSEEK_API_KEY: 'isolated' },
       outboundService: async (req) => {
+        if (new URL(req.url).hostname === 'api.deepseek.com') return completion(WorkerResponse);
         assert.equal(new URL(req.url).hostname, 'api.openai.com');
         const pair = new WebSocketPair();
         const socket = pair[1];
@@ -126,6 +128,23 @@ test(
     });
     const origin = 'https://telltale.test';
     await verifyLearning(origin, (url, options) => mf.dispatchFetch(url, options), {
+      async prepare({ req, command }) {
+        // 用自编内容验证合成和失败重试，示例在任何配置下都不调用实时服务。
+        await command('generate', {
+          source: '小猫和小狗在公园玩球。他们坐在树旁休息。',
+          difficulty: 'L',
+          confirmed: true,
+        });
+        for (let poll = 0; poll < 120; poll++) {
+          const {
+            session: { job },
+          } = await req('session');
+          if (job.status === 'ready') return;
+          assert.notEqual(job.status, 'failed', job.error);
+          await delay(100);
+        }
+        assert.fail('generation timeout');
+      },
       async audio({ lesson, review, req, command, settings }) {
         assert.equal(review.narration, 'required');
         const { revision, id: lessonId } = lesson,
@@ -189,42 +208,30 @@ test(
           asr++;
           return WorkerResponse.json({ text: '仅用于隔离测试的虚构故事。' });
         }
-        // 合成固定 PCM，只验证媒体状态机，真实语音由线上流程另测。
-        const pair = new WebSocketPair(),
-          socket = pair[1];
-        socket.accept();
-        socket.addEventListener('message', ({ data }) => {
-          const transcript = JSON.parse(data).response.input[0].content[0].text;
-          const emit = (e) => socket.send(JSON.stringify(e));
-          emit({
-            type: 'response.output_audio.delta',
-            delta: Buffer.from(new Int16Array(12000).fill(1024).buffer).toString('base64'),
-          });
-          emit({ type: 'response.output_audio.done' });
-          emit({ type: 'response.output_audio_transcript.done', transcript });
-          emit({ type: 'response.done', response: { status: 'completed' } });
-        });
-        return new WorkerResponse(null, { status: 101, webSocket: pair[0] });
+        assert.fail('预置示例不应调用实时合成');
       },
     });
     await verifyClass(
       'https://telltale.test',
       (url, options) => mf.dispatchFetch(url, options),
       file.toBuffer(),
-      async ({ req, command, lesson }) => {
-        await command('audio', {
-          lessonId: lesson.id,
-          revision: lesson.revision,
-          checks: Array(5).fill(true),
-          confirmed: true,
-        });
-        for (let i = 0; i < 160; i++) {
-          const { session } = await req('session');
-          if (session.job.status === 'ready') return;
-          assert.notEqual(session.job.status, 'failed');
-          await delay(100);
-        }
-        assert.fail('audio job timeout');
+      async ({ command, lesson, review }) => {
+        assert.equal(review.narration, undefined);
+        const err = await command(
+          'audio',
+          {
+            lessonId: lesson.id,
+            revision: lesson.revision,
+            checks: Array(5).fill(true),
+            confirmed: true,
+          },
+          409,
+        );
+        assert.equal(err.error.code, 'SAMPLE_AUDIO_INCLUDED');
+      },
+      async ({ lesson }) => {
+        for (const item of [...lesson.sentences, ...lesson.words])
+          assert.match(item.audioUrl, /^\/samples\/narration\/[0-9a-f]{64}\.mp3$/);
       },
     );
     assert.equal(asr, 1);

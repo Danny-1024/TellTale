@@ -922,7 +922,10 @@ function matchAnswer(item: StoryExercise, id: string) {
           </section>
           <section class="approval paper-card">
             <h2>我已逐项检查</h2>
-            <p v-if="review.narration === 'required'" class="notice">
+            <p v-if="review.lesson.source === 'sample'" class="notice">
+              这是预先审核的示例故事，已配有 AI 朗读。无需发送故事或等待合成。
+            </p>
+            <p v-else-if="review.narration === 'required'" class="notice">
               确认后仅将本版本的英文句子和词卡发送给 OpenAI，生成 AI
               朗读。请先删除姓名、住址等个人信息。
             </p>
@@ -1045,9 +1048,7 @@ function matchAnswer(item: StoryExercise, id: string) {
           >
             {{ playback === 'audio' ? '■ 停止播放' : '▶ 播放这句话' }}
           </button>
-          <p v-if="sentence.audioUrl?.startsWith('/api/v1/course/audio/')" class="small">
-            本课声音由 AI 生成
-          </p>
+          <p v-if="sentence.audioUrl" class="small">本课声音由 AI 生成</p>
           <button
             v-else
             type="button"
@@ -1095,6 +1096,7 @@ function matchAnswer(item: StoryExercise, id: string) {
               >
                 {{ word.audioUrl && playback === 'audio' ? '停止播放' : '朗读这个词' }}
               </button>
+              <p v-if="word.audioUrl" class="small">本课声音由 AI 生成</p>
             </div>
             <button class="word-close" aria-label="关闭词卡" @click="showWord(null)">×</button>
           </section>

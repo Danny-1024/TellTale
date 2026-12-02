@@ -1,3 +1,4 @@
+import { additionalGlyphs, prepareSampleIllustrations } from './sample-illustrations.mjs';
 import { icons, info } from '@iconify-json/noto';
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
@@ -14,7 +15,8 @@ const allow =
   );
 assert.equal(info.license.spdx, 'Apache-2.0');
 const library = {};
-for (const name of new Set(allow)) {
+const names = new Set([...allow, ...additionalGlyphs]);
+for (const name of names) {
   const glyph = icons.icons[name];
   assert(glyph, name);
   assert(
@@ -32,6 +34,7 @@ const samples = {};
 for (const name of ['school-day', 'happy-weekend', 'family-dinner', 'after-rain', 'small-pet']
   .map((name) => 'samples/' + name + '/scene.svg')
   .concat(
+    prepareSampleIllustrations(files, library),
     [1, 2, 3, 4, 5].map((n) => 'samples/park-morning/images/0' + n + '.svg'),
     ['hare-tortoise', 'lion-mouse', 'crow-pitcher', 'fox-grapes'].map(
       (name) => 'stories/' + name + '.jpg',
@@ -56,7 +59,7 @@ writeFileSync(
 );
 console.log(
   'Bundled',
-  allow.length,
+  names.size,
   'illustrations and',
   Object.keys(samples).length,
   'sample images',
