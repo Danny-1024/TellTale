@@ -2,7 +2,8 @@ import { localImage } from './illustration-local';
 import { guidance, learningEvidence, meaningKey, type FamilyCourse } from './learning';
 import { validateClassLock, type ClassroomLock } from './class-code';
 import { CourseAudio, AUDIO_DEADLINE } from './course-audio';
-import { SpeechProviderError } from './speech';
+import { SpeechProviderError, synthesizeSpeech } from './speech';
+import { waitForRetry } from './retry';
 import { unwrap } from './account-http';
 import { DurableObject } from 'cloudflare:workers';
 import { z } from 'zod';
@@ -138,6 +139,7 @@ function mistakeReviews(state: RoomState): MistakeReview[] {
 export class CourseRoom extends DurableObject<IllustrationEnvironment> {
   private readonly images: CourseImages;
   private readonly audio: CourseAudio;
+  private textRequest: AbortController | null = null;
   private imageRequest: { id: string; controller: AbortController } | null = null;
 
   constructor(ctx: DurableObjectState, env: IllustrationEnvironment) {
@@ -198,6 +200,10 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
   }
 
   private deleteCourse() {
+    this.textRequest?.abort();
+    const previous = this.read();
+    if (previous?.family && previous.job)
+      this.ctx.waitUntil(this.releaseAdult(previous.family, previous.job.id));
     this.imageRequest?.controller.abort();
     this.ctx.storage.transactionSync(() => {
       this.images.clear();
@@ -456,7 +462,7 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
     // 只有短事务需要串行切换模式，媒体和供应商等待不得占用整个课堂的请求队列。
     if (
       (identity.account && ['approve', 'unlock', 'finish'].includes(action)) ||
-      action === 'close'
+      ['close', 'generate', 'illustrate', 'audio', 'cancel'].includes(action)
     )
       return this.ctx.blockConcurrencyWhile(() =>
         this.respond(action, input, identity, requestHash),
@@ -491,6 +497,7 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
     identity: Identity,
     requestHash: string,
   ): Promise<Response> {
+    const received = Date.now();
     let state = this.authorize(
       identity,
       !['session', 'review', 'report', 'media', 'play'].includes(action),
@@ -752,11 +759,27 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
         '故事生成服务尚未配置。',
       );
       requireCondition(
-        state.generationCount < 10,
+        Boolean(state.family) || state.generationCount < 10,
         429,
         'GENERATION_LIMIT',
         '本课已达到10次生成上限。',
       );
+      // 同一成人可跨课堂使用每日额度，临时机构课堂单独计十次。先拦截已占用或已用完的成人额度。
+      if (state.family) {
+        const availability = await this.adultBudget(state.family).adultAvailability();
+        requireCondition(
+          availability !== 'active',
+          409,
+          'GENERATION_ACTIVE',
+          '此成人已有正在处理的任务，请完成或取消后再试。',
+        );
+        requireCondition(
+          availability !== 'limit',
+          429,
+          'ADULT_GENERATION_LIMIT',
+          '今天已生成 20 次自编故事，请明天再试。',
+        );
+      }
       // 全站额度在请求接收时预留，防止匿名请求无限调用模型。
       // 预留标识包含课堂归属，客户端UUID不能复用其他课堂的额度。
       const reserved = await this.env.QUOTAS.getByName('generation-budget').reserve(
@@ -786,7 +809,7 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
         '本课已有正在处理的任务。',
       );
       requireCondition(
-        state.generationCount < 10,
+        Boolean(state.family) || state.generationCount < 10,
         429,
         'GENERATION_LIMIT',
         '本课已达到10次生成上限。',
@@ -809,7 +832,7 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
         stage: '等待生成故事',
         error: null,
         attempts: 0,
-        deadline: Date.now() + 45_000,
+        deadline: received + 45_000,
         difficulty: data.difficulty,
       };
       value = { session: this.snapshot(state, '') };
@@ -827,6 +850,7 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
       if (state.job.kind === 'audio') this.audio.cancel();
       else if (state.job.kind === 'images') discardImages = true;
       else {
+        this.textRequest?.abort();
         state.content = null;
         state.raw = null;
       }
@@ -1320,6 +1344,29 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
       state.summary = this.summarize(state, data.reason);
       value = { session: this.snapshot(state, identity.runtime) };
     } else throw new HttpError(404, 'NOT_FOUND', '找不到该操作。');
+    // 账号在两台设备或不同儿童课堂中仍共享一个活动任务和北京时间自然日额度。
+    // 受理阶段仅做本地对象的短事务；外部调用由持久闹钟处理。
+    if (
+      state.family &&
+      state.job?.status === 'queued' &&
+      ['generate', 'illustrate', 'audio'].includes(action)
+    ) {
+      const gate = this.adultBudget(state.family);
+      const ticket = state.job.id;
+      const accepted = await gate.claimAdultJob(ticket, state.job.deadline, action === 'generate');
+      requireCondition(
+        accepted !== 'active',
+        409,
+        'GENERATION_ACTIVE',
+        '此成人已有正在处理的任务，请完成或取消后再试。',
+      );
+      requireCondition(
+        accepted !== 'limit',
+        429,
+        'ADULT_GENERATION_LIMIT',
+        '今天已生成 20 次自编故事，请明天再试。',
+      );
+    }
     if (discardImages) {
       this.discardIllustrations(state, action === 'cancel');
       if (action === 'edit' || action === 'focus') value = { session: this.snapshot(state, '') };
@@ -1335,6 +1382,8 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
     await this.ctx.storage.setAlarm(
       state.job?.status === 'queued' ? Date.now() + 1 : Math.min(state.leaseUntil, state.expiresAt),
     );
+    if (action === 'cancel' && state.family && state.job)
+      await this.releaseAdult(state.family, state.job.id);
     if (action === 'finish') await this.storeLearning(state);
     return Response.json(value);
   }
@@ -1363,28 +1412,52 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
     };
   }
 
-  private async withImageSlot<T>(deadline: number, signal: AbortSignal, run: () => Promise<T>) {
-    const quota = this.env.QUOTAS.getByName('image-concurrency');
+  private adultBudget(family: FamilyCourse) {
+    return this.env.QUOTAS.getByName('adult-jobs:' + family.familyId + ':' + family.adultId);
+  }
+  private async releaseAdult(family: FamilyCourse, ticket: string) {
+    await this.adultBudget(family).releaseSlot(ticket);
+  }
+  // 全平台按工种限并发。票据只在实际调用期间占用，异常和进程退出分别由 finally 和租期回收。
+  private async withSlot<T>(
+    kind: 'text' | 'image' | 'audio',
+    deadline: number,
+    signal: AbortSignal,
+    run: () => Promise<T>,
+    queueDeadline = deadline,
+  ) {
+    const quota = this.env.QUOTAS.getByName(kind + '-concurrency');
     const ticket = crypto.randomUUID();
-    while (Date.now() < deadline) {
-      if (signal.aborted) throw new ProviderError('IMAGE_CANCELLED', false);
-      // 租约同时涵盖生成和独立审核。进程中断后也会自动释放全站并发额度。
+    const stopped = () => {
+      if (kind === 'audio')
+        return new SpeechProviderError('AUDIO_TIMEOUT', false, '音频准备已停止。');
+      if (kind === 'image')
+        return new ProviderError(signal.aborted ? 'IMAGE_CANCELLED' : 'IMAGE_DEADLINE', false);
+      return new ProviderError(
+        Date.now() >= deadline ? 'GENERATION_DEADLINE' : 'GENERATION_QUEUE_TIMEOUT',
+        false,
+      );
+    };
+    while (!signal.aborted && Date.now() < queueDeadline) {
+      const lease =
+        kind === 'image' ? IMAGE_REQUEST_LIMIT * 2 + 5000 : kind === 'audio' ? 21000 : 16000;
       if (
-        await quota.acquireImageSlot(
+        await quota.acquireSlot(
           ticket,
-          Math.min(deadline, Date.now() + IMAGE_REQUEST_LIMIT * 2 + 5_000),
+          Math.min(deadline, Date.now() + lease),
+          kind === 'text' ? 5 : 2,
         )
       ) {
         try {
-          if (signal.aborted) throw new ProviderError('IMAGE_CANCELLED', false);
+          if (signal.aborted || Date.now() >= queueDeadline) throw stopped();
           return await run();
         } finally {
-          await quota.releaseImageSlot(ticket);
+          await quota.releaseSlot(ticket);
         }
       }
-      await new Promise<void>((resolve) => setTimeout(resolve, 250));
+      if (!(await waitForRetry(150, queueDeadline, signal))) break;
     }
-    throw new ProviderError('IMAGE_DEADLINE', false);
+    throw stopped();
   }
 
   private async runIllustrations(state: RoomState) {
@@ -1438,9 +1511,9 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
           try {
             images.push(
               !apiKey
-                ? await localImage(target)
+                ? await this.withSlot('image', job.deadline, signal, () => localImage(target!))
                 : await makeCourseImage(apiKey, target, job.deadline, signal, (run) =>
-                    this.withImageSlot(job.deadline, signal, () => {
+                    this.withSlot('image', job.deadline, signal, () => {
                       requests++;
                       return run();
                     }),
@@ -1567,7 +1640,19 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
       return true;
     };
     try {
-      await this.audio.prepare(lesson, this.env, job.deadline, valid, progress);
+      await this.audio.prepare(
+        lesson,
+        this.env,
+        job.deadline,
+        valid,
+        progress,
+        (env, text, options) =>
+          this.withSlot('audio', job.deadline, options!.signal!, async () => {
+            if (!(await valid()))
+              throw new SpeechProviderError('AUDIO_CANCELLED', false, '课堂已变更。');
+            return synthesizeSpeech(env, text, options);
+          }),
+      );
       const latest = current();
       if (!latest) return;
       const count = this.audio.progress(lesson);
@@ -1599,107 +1684,161 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
       await this.retire(state);
       return;
     }
-    if (state.job?.kind === 'audio' && ['queued', 'running'].includes(state.job.status)) {
-      await this.runAudio(state);
-    } else if (state.job?.kind === 'images' && ['queued', 'running'].includes(state.job.status)) {
-      await this.runIllustrations(state);
-    } else if (state.job?.status === 'running') {
-      state.job.status = 'failed';
-      state.job.error = 'PROVIDER_RESULT_UNKNOWN';
-      state.job.stage = '生成中断，请重新发起';
-      this.save(state);
-    }
-    if (state.job?.status === 'queued' && !state.job.kind) {
-      const id = state.job.id;
-      state.job.status = 'running';
-      state.job.stage = '正在生成英语故事与练习';
-      this.save(state);
-      let correction = '';
-      for (let attempt = 1; attempt <= 3; attempt += 1) {
-        state = this.read();
-        if (!state || state.job?.id !== id || state.job.status !== 'running') break;
-        state.job.attempts = attempt;
+    const owner = state.family,
+      ticket = state.job?.id;
+    try {
+      if (state.job?.kind === 'audio' && ['queued', 'running'].includes(state.job.status)) {
+        await this.runAudio(state);
+      } else if (state.job?.kind === 'images' && ['queued', 'running'].includes(state.job.status)) {
+        await this.runIllustrations(state);
+      } else if (state.job?.status === 'running') {
+        state.job.status = 'failed';
+        state.job.error = 'PROVIDER_RESULT_UNKNOWN';
+        state.job.stage = '生成中断，请重新发起';
         this.save(state);
-        try {
-          const result = await generateStory(
-            this.env.DEEPSEEK_API_KEY,
-            state.source,
-            state.job.difficulty,
-            state.job.deadline,
-            correction,
-            state.family?.reviewWords,
-          );
-          const latest = this.read();
-          if (!latest || latest.job?.id !== id || latest.job.status !== 'running') break;
-          if (Date.now() >= Math.min(latest.leaseUntil, latest.expiresAt)) {
-            await this.retire(latest);
-            return;
-          }
-          // 网络完成与解析结束都必须处于原任务期限内，迟到内容不能进入审核。
-          if (Date.now() >= latest.job.deadline) {
+      }
+      if (state.job?.status === 'queued' && !state.job.kind) {
+        const id = state.job.id;
+        state.job.status = 'running';
+        state.job.stage = '正在等待文字生成';
+        this.save(state);
+        const controller = new AbortController();
+        this.textRequest = controller;
+        const { signal } = controller;
+        let correction = '';
+        // 初次调用加三次重试，共用固定的 45 秒期限，等待期间不占用供应商并发名额。
+        for (let attempt = 1; attempt <= 4; attempt += 1) {
+          state = this.read();
+          if (!state || state.job?.id !== id || state.job.status !== 'running') break;
+          try {
+            const deadline = state.job.deadline;
+            const result = await this.withSlot(
+              'text',
+              deadline,
+              signal,
+              async () => {
+                const request = this.read();
+                if (
+                  signal.aborted ||
+                  !request ||
+                  request.job?.id !== id ||
+                  request.job.status !== 'running'
+                )
+                  throw new ProviderError('GENERATION_CANCELLED', false);
+                if (
+                  Date.now() >=
+                  Math.min(request.job.deadline, request.leaseUntil, request.expiresAt)
+                )
+                  throw new ProviderError('GENERATION_DEADLINE', false);
+                request.job.attempts = attempt;
+                request.job.stage = '正在生成英语故事与练习（第 ' + attempt + ' 次尝试）';
+                this.save(request);
+                return generateStory(
+                  this.env.DEEPSEEK_API_KEY,
+                  request.source,
+                  request.job.difficulty,
+                  request.job.deadline,
+                  correction,
+                  request.family?.reviewWords,
+                  signal,
+                );
+              },
+              attempt === 1 ? deadline - 35_000 : deadline,
+            );
+            const latest = this.read();
+            if (!latest || latest.job?.id !== id || latest.job.status !== 'running') break;
+            if (Date.now() >= Math.min(latest.leaseUntil, latest.expiresAt)) {
+              await this.retire(latest);
+              return;
+            }
+            // 网络完成与解析结束都必须处于原任务期限内，迟到内容不能进入审核。
+            if (Date.now() >= latest.job.deadline) {
+              latest.job.status = 'failed';
+              latest.job.error = 'GENERATION_DEADLINE';
+              latest.job.stage = '生成未完成';
+              this.save(latest);
+              break;
+            }
+            const requested = latest.family?.reviewWords ?? [];
+            if (requested.length) {
+              const words = result.content.lesson.words;
+              const targets = requested.map((w) =>
+                words.find(
+                  (item) => meaningKey(item.word, item.meaning) === meaningKey(w.word, w.meaning),
+                ),
+              );
+              if (targets.some((t) => !t))
+                throw new ProviderError('CONTENT_CONSTRAINT_UNSATISFIED', true);
+              const ids = targets.map((t) => t!.id);
+              if (ids.length === 1) ids.push(words.find((w) => !ids.includes(w.id))!.id);
+              const focused = focusExercises(result.content, result.raw, ids);
+              result.content = focused.content;
+              result.raw = focused.raw;
+            }
+            latest.content = result.content;
+            latest.raw = result.raw;
+            latest.phase = 'review';
+            latest.job.status = 'ready';
+            latest.job.stage = '内容已生成，请成人审核';
+            this.save(latest);
+            break;
+          } catch (error) {
+            const latest = this.read();
+            if (!latest || latest.job?.id !== id || latest.job.status !== 'running') break;
+            const expected =
+              error instanceof ProviderError ||
+              error instanceof z.ZodError ||
+              error instanceof SyntaxError ||
+              (error instanceof Error &&
+                (error.message.startsWith('CONTENT_INVALID') ||
+                  ['TimeoutError', 'AbortError'].includes(error.name))) ||
+              (error instanceof TypeError && /fetch|network/i.test(error.message));
+            if (!expected) throw error;
+            const code =
+              error instanceof ProviderError
+                ? error.code
+                : error instanceof z.ZodError || error instanceof SyntaxError
+                  ? 'CONTENT_INVALID'
+                  : error instanceof Error && error.message.startsWith('CONTENT_INVALID')
+                    ? error.message
+                    : error instanceof Error && ['TimeoutError', 'AbortError'].includes(error.name)
+                      ? 'GENERATION_DEADLINE'
+                      : 'PROVIDER_CONNECTION_FAILED';
+            const retryable =
+              error instanceof ProviderError
+                ? error.retryable
+                : code.startsWith('CONTENT_INVALID') ||
+                  code === 'PROVIDER_CONNECTION_FAILED' ||
+                  code === 'GENERATION_DEADLINE';
+            correction = code;
+            console.error(JSON.stringify({ stage: 'generation', errorCode: code, attempt }));
+            const wait = Math.max(
+              1000 * 2 ** (attempt - 1),
+              error instanceof ProviderError ? error.retryAfter : 0,
+            );
+            if (retryable && attempt < 4 && Date.now() + wait < latest.job.deadline) {
+              latest.job.stage = '正在等待重试（已尝试 ' + attempt + ' 次）';
+              this.save(latest);
+              if (await waitForRetry(wait, latest.job.deadline, signal)) continue;
+              const current = this.read();
+              if (!current || current.job?.id !== id || current.job.status !== 'running') break;
+              current.job.status = 'failed';
+              current.job.error = 'GENERATION_DEADLINE';
+              current.job.stage = '生成超时，请重新尝试';
+              this.save(current);
+              break;
+            }
             latest.job.status = 'failed';
-            latest.job.error = 'GENERATION_DEADLINE';
+            latest.job.error = code;
             latest.job.stage = '生成未完成';
             this.save(latest);
             break;
           }
-          const requested = latest.family?.reviewWords ?? [];
-          if (requested.length) {
-            const words = result.content.lesson.words;
-            const targets = requested.map((w) =>
-              words.find(
-                (item) => meaningKey(item.word, item.meaning) === meaningKey(w.word, w.meaning),
-              ),
-            );
-            if (targets.some((t) => !t))
-              throw new ProviderError('CONTENT_CONSTRAINT_UNSATISFIED', true);
-            const ids = targets.map((t) => t!.id);
-            if (ids.length === 1) ids.push(words.find((w) => !ids.includes(w.id))!.id);
-            const focused = focusExercises(result.content, result.raw, ids);
-            result.content = focused.content;
-            result.raw = focused.raw;
-          }
-          latest.content = result.content;
-          latest.raw = result.raw;
-          latest.phase = 'review';
-          latest.job.status = 'ready';
-          latest.job.stage = '内容已生成，请成人审核';
-          this.save(latest);
-          break;
-        } catch (error) {
-          const latest = this.read();
-          if (!latest || latest.job?.id !== id || latest.job.status !== 'running') break;
-          const expected =
-            error instanceof ProviderError ||
-            error instanceof z.ZodError ||
-            error instanceof SyntaxError ||
-            (error instanceof Error &&
-              (error.message.startsWith('CONTENT_INVALID') ||
-                ['TimeoutError', 'AbortError'].includes(error.name))) ||
-            (error instanceof TypeError && /fetch|network/i.test(error.message));
-          if (!expected) throw error;
-          const code =
-            error instanceof ProviderError
-              ? error.code
-              : error instanceof z.ZodError || error instanceof SyntaxError
-                ? 'CONTENT_INVALID'
-                : error instanceof Error && error.message.startsWith('CONTENT_INVALID')
-                  ? error.message
-                  : error instanceof Error && ['TimeoutError', 'AbortError'].includes(error.name)
-                    ? 'GENERATION_DEADLINE'
-                    : 'PROVIDER_CONNECTION_FAILED';
-          const retryable =
-            error instanceof ProviderError ? error.retryable : code.startsWith('CONTENT_INVALID');
-          correction = code;
-          console.error(JSON.stringify({ stage: 'generation', errorCode: code, attempt }));
-          if (retryable && attempt < 3 && Date.now() + 1000 < latest.job.deadline) continue;
-          latest.job.status = 'failed';
-          latest.job.error = code;
-          latest.job.stage = '生成未完成';
-          this.save(latest);
-          break;
         }
       }
+    } finally {
+      this.textRequest = null;
+      if (owner && ticket) await this.releaseAdult(owner, ticket);
     }
     const latest = this.read();
     if (latest)
@@ -1749,7 +1888,45 @@ export class TrafficQuota extends DurableObject<Env> {
   releaseClass(id: string) {
     this.ctx.storage.sql.exec('DELETE FROM live_classes WHERE id=?', id);
   }
-  acquireImageSlot(id: string, expires: number, limit: 1 | 2 = 2): boolean {
+  adultAvailability(): 'active' | 'limit' | 'ready' {
+    const now = Date.now();
+    const sql = this.ctx.storage.sql;
+    sql.exec(
+      'CREATE TABLE IF NOT EXISTS image_slots (id TEXT PRIMARY KEY,expires INTEGER NOT NULL)',
+    );
+    if (sql.exec('SELECT 1 FROM image_slots WHERE expires>? LIMIT 1', now).toArray().length)
+      return 'active';
+    const date = Math.floor((now + 8 * 3600000) / 86_400_000);
+    if (
+      sql
+        .exec('SELECT 1 FROM quota WHERE key=? AND expires>? AND used>=20', 'stories:' + date, now)
+        .toArray().length
+    )
+      return 'limit';
+    return 'ready';
+  }
+  async claimAdultJob(
+    id: string,
+    expires: number,
+    story: boolean,
+  ): Promise<'ready' | 'active' | 'limit'> {
+    if (!this.acquireSlot(id, expires, 1)) return 'active';
+    if (!story) return 'ready';
+    const day = 86_400_000;
+    // 按上海零点刷新，自编课累计次数与不同成人、不同日期分开。
+    const now = Date.now();
+    const date = Math.floor((now + 8 * 3600000) / day);
+    const remaining = (date + 1) * day - 8 * 3600000 - now;
+    try {
+      if (await this.reserve('stories:' + date, 20, remaining, 'story:' + id)) return 'ready';
+      this.releaseSlot(id);
+      return 'limit';
+    } catch (cause) {
+      this.releaseSlot(id);
+      throw cause;
+    }
+  }
+  acquireSlot(id: string, expires: number, limit: 1 | 2 | 5 = 2): boolean {
     const now = Date.now();
     if (expires <= now) return false;
     const sql = this.ctx.storage.sql;
@@ -1767,7 +1944,7 @@ export class TrafficQuota extends DurableObject<Env> {
       return true;
     });
   }
-  releaseImageSlot(id: string): void {
+  releaseSlot(id: string): void {
     this.ctx.storage.sql.exec('DELETE FROM image_slots WHERE id=?', id);
   }
   async reserve(key: string, limit: number, period: number, operationId: string): Promise<boolean> {
