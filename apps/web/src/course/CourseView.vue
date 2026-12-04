@@ -49,6 +49,9 @@ const {
   dialog,
   bookUrl,
   reportUrl,
+  adoptNextSuggestion,
+  nextLessonSuggestion,
+  prepareNextLesson,
   makeReport,
   lesson,
   sentence,
@@ -165,6 +168,7 @@ const dialogTitle = computed(
       help: '我们一步一步来',
       end: '今天先到这里？',
       close: '结束并清理本课',
+      next: '准备下一课',
       guide: '如何开始一节故事课',
       privacy: '本课的数据怎样使用',
     })[dialog.value ?? 'guide'],
@@ -325,6 +329,10 @@ function matchAnswer(item: StoryExercise, id: string) {
         <h1 data-title tabindex="-1">{{ title }}</h1>
         <p v-if="selectedClassic">《{{ selectedClassic.title }}》 · 选择本课的学习支持。</p>
         <p v-else>选择适合本课的学习支持，然后准备故事。</p>
+        <p v-if="nextLessonSuggestion" class="notice">
+          已采用的陪伴建议：{{ nextLessonSuggestion }} 本次沿用上课难度
+          {{ { L: '轻松', M: '适中', H: '挑战' }[difficulty] }}，可以在故事输入页调整。
+        </p>
         <form @submit.prevent="create">
           <fieldset class="settings">
             <legend>学习支持</legend>
@@ -1164,9 +1172,21 @@ function matchAnswer(item: StoryExercise, id: string) {
         </p>
         <section class="paper-card">
           <h2>下一课可以这样准备</h2>
-          <p>
-            先想好一个人物、一个地点和一件小事。下一课仍从新的临时课堂开始，不会自动带上这次记录。
+          <p>{{ session.summary.suggestion }}</p>
+          <label class="check">
+            <input v-model="adoptNextSuggestion" type="checkbox" :disabled="busy" />
+            成人采用这条建议
+          </label>
+          <p class="soft small">
+            下一课继承本课难度、中文显示、音量和动效设置。开始前请先保存作品。
           </p>
+          <button
+            class="button outline"
+            :disabled="busy || !adoptNextSuggestion"
+            @click="dialog = 'next'"
+          >
+            按此设置准备下一课
+          </button>
         </section>
         <button class="button outline" :disabled="busy" @click="makeReport">
           生成本课报告 PNG
@@ -1367,6 +1387,14 @@ function matchAnswer(item: StoryExercise, id: string) {
           结束并看看收获
         </button></template
       >
+      <template v-else-if="dialog === 'next'">
+        <p>请成人确认。当前课堂的故事、配图、收藏和练习记录将清理，已下载的作品由设备保管。</p>
+        <p>下一课将继承本课难度和显示设置，并显示已采用的陪伴建议。</p>
+        <button class="button outline" :disabled="busy" @click="dialog = null">留在本课</button>
+        <button class="button primary" :disabled="busy" @click="prepareNextLesson">
+          清理本课并准备下一课
+        </button>
+      </template>
       <template v-else-if="dialog === 'close'">
         <p>本课故事、练习和记录将关闭访问并从在线课堂清理。请先下载需要保留的作品。</p>
         <button class="button outline" @click="dialog = null">留在本课</button

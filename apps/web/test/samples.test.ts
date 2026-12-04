@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import type { CourseSnapshot } from '@telltale/contracts';
 import { LessonAudio, speechRate } from '../src/course/media';
 import { SAMPLE_CATALOG, SAMPLE_IDS, samplesByTheme } from '../src/course/sampleCatalog';
 import { resolveAppPath } from '../src/entry/routes';
@@ -7,6 +8,7 @@ import {
   adjacentSentence,
   appendStoryPrompt,
   courseEntry,
+  nextLessonPreparation,
   REVIEW_TABS,
 } from '../src/course/experience';
 
@@ -50,6 +52,52 @@ test('故事提示不重复插入', () => {
   assert.equal(appendStoryPrompt('', '人物：'), '人物：');
   assert.equal(appendStoryPrompt('小明去公园', '地点：'), '小明去公园\n地点：');
   assert.equal(appendStoryPrompt('人物：小明', '人物：'), '人物：小明');
+});
+
+test('下一课只继承设置与建议并拒绝未完成课堂', () => {
+  const session: CourseSnapshot = {
+    id: 'previous-course',
+    favoriteWordIds: ['old-word'],
+    mistakes: [],
+    mode: 'child',
+    phase: 'finished',
+    kind: 'class',
+    settings: { showChinese: false, volume: 0.4, reduceMotion: true },
+    lesson: {
+      id: 'old-lesson',
+      revision: 1,
+      title: '旧故事',
+      titleEn: 'Previous story',
+      source: 'custom',
+      difficulty: 'M',
+      sentences: [],
+      words: [],
+      exercises: [],
+    },
+    job: null,
+    summary: {
+      reason: 'early',
+      sentences: 0,
+      words: 0,
+      completed: 0,
+      skipped: 0,
+      attempts: [],
+      suggestion: '先回顾故事，再自己选择。',
+      finishedAt: null,
+      wordResults: [],
+    },
+    expiresAt: Date.now() + 60_000,
+  };
+  const preparation = nextLessonPreparation(session);
+  assert.deepEqual(preparation, {
+    difficulty: 'M',
+    settings: { showChinese: false, volume: 0.4, reduceMotion: true },
+    suggestion: session.summary!.suggestion,
+  });
+  preparation.settings.volume = 0.1;
+  assert.equal(session.settings.volume, 0.4);
+  assert.throws(() => nextLessonPreparation({ ...session, phase: 'learning' }), /先结束本课/);
+  assert.throws(() => nextLessonPreparation({ ...session, summary: null }), /读取练习结果/);
 });
 
 test('句子导航停在两端', () => {
