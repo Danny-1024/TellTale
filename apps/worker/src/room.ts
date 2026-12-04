@@ -284,11 +284,18 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
       phase: state.phase,
       kind: state.kind,
       ...(state.classLock ? { requiresAdultCode: true } : {}),
-      ...(state.classLock && state.mode === 'adult' && this.env.OPENAI_SPEECH_API_KEY
+      ...(state.kind === 'class' &&
+      state.classLock &&
+      state.mode === 'adult' &&
+      this.env.OPENAI_SPEECH_API_KEY
         ? { classVoice: true }
         : {}),
       // 参与人数由成人选填，不能从作答次数推测，匿名汇总只投影给已验证成人。
-      ...(state.classLock && state.mode === 'adult' && state.phase === 'finished' && state.summary
+      ...(state.kind === 'class' &&
+      state.classLock &&
+      state.mode === 'adult' &&
+      state.phase === 'finished' &&
+      state.summary
         ? {
             groupSummary: {
               participants: state.groupSize ?? null,
@@ -518,6 +525,13 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
         'RUNTIME_REQUIRED',
         '学习页面已重新打开，请重新准备课程。',
       );
+    // 未授权长期记录的示例课只读取内置材料。地址栏参数不能提升已创建课堂的能力，也不进入计费服务。
+    if (
+      state.kind === 'sample' &&
+      ['generate', 'edit', 'verify-asr', 'illustrate', 'audio'].includes(action)
+    ) {
+      throw new HttpError(403, 'SAMPLE_ONLY', '不留档示例课只使用已准备好的故事和朗读。');
+    }
     if (action === 'session')
       return Response.json({ session: this.snapshot(state, identity.runtime), csrf: state.csrf });
     if (action === 'adopt') {

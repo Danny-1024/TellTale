@@ -194,6 +194,103 @@ export async function verifyAccounts(origin, transport) {
   }
 }
 
+// 未同意长期记录时，明确退出家庭。临时学习只使用单独的口令和已备好的示例，注销始终只影响此次测试的家庭。
+export async function verifyEphemeralSample(origin, transport = fetch) {
+  const user = client(origin, transport);
+  const req = user.request;
+  const settings = { gradeBand: '1-2', showChinese: true, volume: 0.5, reduceMotion: true };
+  const pin = String(randomInt(100000, 1000000));
+  const config = { kind: 'sample', settings, adultCode: pin };
+  const proof = { headers: { 'X-Adult-Code': pin } };
+  const command = (action, fields = {}, status = 200) =>
+    req('course/' + action, { operationId: randomUUID(), ...fields }, status);
+  await req('family/session', { action: 'register' }, 201);
+  let loggedIn = true,
+    opened = false,
+    child = false;
+  try {
+    const family = await user.family();
+    assert.equal(family.children.length, 0);
+    assert(!family.consents.learningRecords.granted);
+    await req('session', config, 403);
+    await req('family/session', undefined, 200, { method: 'DELETE' });
+    loggedIn = false;
+    await req('family', undefined, 401);
+    const created = await req('session', config, 201);
+    opened = true;
+    assert.equal(created.session.kind, 'sample');
+    assert.equal(created.session.requiresAdultCode, true);
+    assert(!created.session.classVoice && !created.session.familyPreparation);
+    const rejected = await command(
+      'generate',
+      { source: '公园里的小狗和小猫一起找到了一个红色的球。', difficulty: 'L', confirmed: true },
+      403,
+    );
+    assert.equal(rejected.error.code, 'SAMPLE_ONLY');
+    // 提交有效的合成 WAV，确保拒绝来自示例课权限，而非文件格式。
+    const { WaveFile } = require('wavefile');
+    const voice = new WaveFile();
+    voice.fromScratch(1, 16000, '16', new Int16Array(16000).fill(185));
+    const forbidden = await req('course/speech/asr', voice.toBuffer(), 403, {
+      binary: true,
+      headers: {
+        ...proof.headers,
+        'X-Voice-Confirmed': '1',
+        'Content-Type': 'audio/wav',
+        'X-Audio-Duration-Ms': '1000',
+      },
+    });
+    assert.equal(forbidden.error.code, 'SAMPLE_ONLY');
+    await command('sample', { sampleId: 'park-morning' });
+    const { lesson, answers } = await req('course/review');
+    const { revision } = lesson;
+    const approved = await command('approve', { revision, checks: Array(5).fill(true), settings });
+    child = true;
+    assert(
+      !/"(raw|answers|hints|childId|familyId|adultId)"\s*:/.test(JSON.stringify(approved.session)),
+    );
+    await req('course/review', undefined, 403);
+    await command('event', { kind: 'sentence', targetId: lesson.sentences[0].id });
+    await command('event', { kind: 'rest', targetId: '' });
+    let submitted = 0;
+    for (const ex of lesson.exercises) {
+      for (const leftId of ex.type === 'match' ? ex.left.map((o) => o.id) : [null]) {
+        const optionId = leftId ? answers[ex.id][leftId] : answers[ex.id];
+        const result = await command('answer', {
+          revision,
+          exerciseId: ex.id,
+          leftId,
+          optionId,
+          skip: false,
+        });
+        assert.equal(result.attempt.result, 'correct');
+        submitted++;
+      }
+    }
+    const final = await command('finish', { reason: 'completed' });
+    assert.equal(final.session.summary.attempts.length, submitted);
+    await req('course/report');
+    const unlocked = await req('course/unlock', {}, 200, proof);
+    child = false;
+    assert(!unlocked.session.groupSummary);
+    await req('course/close', {});
+    opened = false;
+    await req('session', undefined, 401);
+    await req('family/session', { action: 'login', code: user.code() }, 201);
+    loggedIn = true;
+    const after = await user.family();
+    assert.deepEqual(after.children, []);
+    assert.equal(after.revision, family.revision);
+    assert(!after.consents.learningRecords.granted);
+    return { sample: true, submitted, familyUnchanged: true, recordingDenied: true, closed: true };
+  } finally {
+    if (child) await req('course/unlock', {}, 200, proof);
+    if (opened) await req('course/close', {});
+    if (!loggedIn) await req('family/session', { action: 'login', code: user.code() }, 201);
+    await user.remove();
+  }
+}
+
 // 测试用答题依据来自成人审核响应。儿童模式的请求只携带当前课堂凭据，不读取任何内部状态。
 export async function verifyLearning(origin, transport, hooks = {}) {
   const parent = client(origin, transport);
