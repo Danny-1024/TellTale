@@ -5,6 +5,7 @@ import { LessonAudio, speechRate } from '../src/course/media';
 import { SAMPLE_CATALOG, SAMPLE_IDS, samplesByTheme } from '../src/course/sampleCatalog';
 import { resolveAppPath } from '../src/entry/routes';
 import {
+  preparationMessage,
   learningInstruction,
   recordsLearningRest,
   adjacentSentence,
@@ -190,4 +191,16 @@ test('隔离设备语音引擎核对固定中文指令和音量，停止后迟�
       else Reflect.deleteProperty(globalThis, key);
     }
   }
+});
+test('故事准备失败用日常中文说明原因，隐藏未知的原始返回', () => {
+  assert.match(preparationMessage('SAFETY_UNAVAILABLE'), /无法完成文字安全检查/);
+  assert.match(preparationMessage('SAFETY_INPUT_REJECTED'), /虚构情节/);
+  assert.match(preparationMessage('CONTENT_CONSTRAINT_UNSATISFIED'), /复习词/);
+  assert.match(preparationMessage('GENERATION_DEADLINE'), /时间/);
+  for (const example of [
+    'example-input',
+    'CONTENT_INVALID: example-input',
+    'SAFETY_REJECTED: example-input',
+  ])
+    assert(!preparationMessage(example).includes('example-input'));
 });

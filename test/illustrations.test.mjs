@@ -101,6 +101,9 @@ for (const local of [true, false])
         }),
       ).toString('base64');
       let blockImage = false;
+      let safetyCalls = 0;
+      let verdict = { input: 'pass', lesson: 'pass' };
+      let unavailable = false;
       let holdImage;
       let inflight = 0;
       let maxInflight = 0;
@@ -125,6 +128,23 @@ for (const local of [true, false])
           // 隔离外部供应商。图片格式、版本、权限和 SQLite 持久化使用真实 workerd。
           outboundService: async (request) => {
             const input = await request.json();
+            if (
+              request.url === 'https://api.deepseek.com/chat/completions' &&
+              input.temperature === 0
+            ) {
+              assert(local);
+              const payload = JSON.parse(input.messages.at(-1).content);
+              assert.deepEqual(Object.keys(payload).sort(), ['lesson', 'story']);
+              assert.equal(payload.story, source);
+              assert.equal(payload.lesson.words.length, 5);
+              assert(!/adultId|childId|sessionHash|familyId/.test(JSON.stringify(payload)));
+              safetyCalls++;
+              if (unavailable) return Response.json({}, { status: 503 });
+              return Response.json({
+                id: 'isolated-safety',
+                choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(verdict) } }],
+              });
+            }
             if (request.url === 'https://api.deepseek.com/chat/completions')
               return Response.json({
                 id: 'isolated-draft',
@@ -189,7 +209,7 @@ for (const local of [true, false])
         async function request(route, body, expected = 200) {
           const response = await fetch(`/api/v1/${route}`, body);
           const result = await response.json();
-          assert.equal(response.status, expected, JSON.stringify(result));
+          assert.equal(response.status, expected, route + ' ' + (result?.error?.code ?? ''));
           if (response.headers.has('set-cookie'))
             cookie = response.headers.get('set-cookie').split(';')[0];
           if (result.csrf) csrf = result.csrf;
@@ -307,7 +327,50 @@ for (const local of [true, false])
       if (local) {
         assert.equal(ready.lesson.illustrationSource, 'local');
         assert(new Set(metadata.map((m) => m.sha256)).size >= 3);
+        assert.equal(safetyCalls, 2, '同一修订版可复用已通过的文字检查');
+        // 修改后必须检查新内容。失败、非明确放行、缺失字段和额外字段均禁止下发。
+        for (const [next, reason] of [
+          [null, 'SAFETY_UNAVAILABLE'],
+          [{ input: 'reject', lesson: 'pass' }, 'SAFETY_INPUT_REJECTED'],
+          [{ input: 'pass', lesson: 'review' }, 'SAFETY_REJECTED'],
+          [{ input: 'pass', lesson: 'unknown' }, 'SAFETY_REJECTED'],
+          [{ input: 'pass', lesson: 'reject' }, 'SAFETY_REJECTED'],
+          [{ lesson: 'pass' }, 'SAFETY_UNAVAILABLE'],
+          [{ input: 'pass', lesson: 'pass', extra: 1 }, 'SAFETY_UNAVAILABLE'],
+        ]) {
+          unavailable = !next;
+          verdict = next;
+          await other.command('illustrate', { revision: 4, confirmed: true });
+          const denied = await until(other.state, (s) => s.job.status === 'failed');
+          assert.equal(denied.job.error, reason);
+          assert.equal((await other.review()).illustrations, 'required');
+          assert.equal(
+            (await other.command('approve', approval(4), 409)).error.code,
+            'ILLUSTRATIONS_NOT_READY',
+          );
+        }
+        verdict = { input: 'pass', lesson: 'pass' };
+        await other.command('illustrate', { revision: 4, confirmed: true });
+        await until(other.state, (s) => s.job.status === 'ready');
+        assert.equal(safetyCalls, 10);
+        assert.equal((await other.review()).illustrations, 'ready');
         await other.close();
+        // 初次生成时也检查原故事。输入拒绝时不送往审核，不触发自动重写，不消耗配图额度。
+        const blockedStory = browser();
+        verdict = { input: 'reject', lesson: 'pass' };
+        await blockedStory.request(
+          'session',
+          { kind: 'class', adultCode: '523017', settings },
+          201,
+        );
+        await blockedStory.command('generate', { source, difficulty: 'L', confirmed: true });
+        const rejected = await until(blockedStory.state, (s) => s.job.status === 'failed');
+        assert.equal(rejected.job.error, 'SAFETY_INPUT_REJECTED');
+        assert.equal(rejected.job.attempts, 1);
+        assert.equal(rejected.lesson, null);
+        await blockedStory.request('course/review', undefined, 409);
+        assert.equal(safetyCalls, 11);
+        await blockedStory.close();
         return;
       }
       let release;

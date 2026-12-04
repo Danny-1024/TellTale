@@ -135,7 +135,7 @@ export async function startService(env) {
         const event = { stage: data.stage };
         if (code)
           event.errorCode =
-            /^(?:DEEPSEEK_HTTP_\d{3}|IMAGE_FLAGGED|CONTENT_INVALID|GENERATION_DEADLINE|SAFETY_UNAVAILABLE|SAFETY_REJECTED|AUDIO_TIMEOUT|STORAGE_UNAVAILABLE)$/.test(
+            /^(?:DEEPSEEK_HTTP_\d{3}|IMAGE_FLAGGED|CONTENT_INVALID|GENERATION_DEADLINE|SAFETY_UNAVAILABLE|SAFETY_REJECTED|SAFETY_INPUT_REJECTED|SAFETY_PERSONAL_INFORMATION|AUDIO_TIMEOUT|STORAGE_UNAVAILABLE)$/.test(
               code,
             )
               ? code
