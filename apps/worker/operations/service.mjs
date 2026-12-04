@@ -51,6 +51,28 @@ function sourceAddress(req) {
   if (trusted && typeof real === 'string' && isIP(real)) return real;
   return isIP(peer) ? peer : '127.0.0.1';
 }
+// 当错误档案、撤回授权等条件导致 Worker 提前拒绝时，代理可能中途终止尚未传完的请求。
+// ASR 只在本次请求的内存中收齐不超过 3 MB 的数据，包含分块上传。原始录音不写入文件或日志。
+const MAX_VOICE_BYTES = 3_000_000;
+async function receiveRecording(req) {
+  const size = Number(req.headers['content-length'] ?? 0);
+  if (size > MAX_VOICE_BYTES) {
+    req.resume();
+    return null;
+  }
+  const chunks = [];
+  let received = 0;
+  for await (const chunk of req.iterator({ destroyOnReturn: false })) {
+    received += chunk.length;
+    if (received > MAX_VOICE_BYTES) {
+      req.resume();
+      return null;
+    }
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks, received);
+}
+
 function makeLog(dir) {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   return (event) => {
@@ -200,16 +222,14 @@ export async function startService(env) {
       if (!res.writableEnded) abort.abort();
     });
     let route = 'public';
-    const fail = (code, status = 503) => {
+    const fail = (code, status = 503, message = '服务暂时不可用，请稍后重试。') => {
       if (!res.headersSent) {
         res.writeHead(status, {
           'Cache-Control': 'no-store',
           'Content-Type': 'application/json',
           'X-Content-Type-Options': 'nosniff',
         });
-        res.end(
-          JSON.stringify({ error: { code, message: '服务暂时不可用，请稍后重试。' }, requestId }),
-        );
+        res.end(JSON.stringify({ error: { code, message }, requestId }));
       } else res.destroy();
     };
     try {
@@ -227,6 +247,11 @@ export async function startService(env) {
       headers.set('cf-connecting-ip', sourceAddress(req));
       headers.set('accept-encoding', 'identity');
       const method = req.method;
+      const voice =
+        method === 'POST' && /^\/api\/v1\/(?:family|course)\/speech\/asr$/.test(url.pathname);
+      const recording = voice ? await receiveRecording(req) : undefined;
+      if (recording === null) return fail('VOICE_TOO_LARGE', 413, '录音不能超过3 MB。');
+      if (recording) headers.set('content-length', String(recording.byteLength));
       const response = await mf.dispatchFetch(url.href, {
         method,
         headers,
@@ -234,7 +259,7 @@ export async function startService(env) {
         signal: abort.signal,
         ...(method === 'GET' || method === 'HEAD'
           ? {}
-          : { body: Readable.toWeb(req), duplex: 'half' }),
+          : { body: recording ?? Readable.toWeb(req), duplex: 'half' }),
       });
       if (url.pathname === '/health/ready' && response.ok) {
         const current =
@@ -255,7 +280,7 @@ export async function startService(env) {
         log({ stage: 'runtime', requestId, errorCode: 'WORKER_FAILED' });
         return fail('SERVICE_UNAVAILABLE');
       }
-      // 流式转发图片、朗读和 ZIP；不缓存请求正文，也不合并多枚 Set-Cookie。
+      // 图片、朗读和 ZIP 在响应时按流转发；保留每一枚 Set-Cookie。
       for (const [name, value] of response.headers.entries()) {
         if (
           ![
