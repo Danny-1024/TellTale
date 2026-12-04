@@ -1,3 +1,4 @@
+import { productPolicy } from './release';
 import { retryAfterMs } from './retry';
 import { z } from 'zod';
 import { createContent, generatedSchema } from './content';
@@ -13,7 +14,7 @@ export class ProviderError extends Error {
   }
 }
 
-export const PROMPT_VERSION = 'lesson-2026-12-21';
+export const PROMPT_VERSION = productPolicy.promptVersion;
 const envelope = z.object({
   id: z.string(),
   choices: z
@@ -48,7 +49,7 @@ export async function generateStory(
     ]),
     redirect: 'manual',
     body: JSON.stringify({
-      model: 'deepseek-flash',
+      model: productPolicy.lessonModel,
       thinking: { type: 'disabled' },
       response_format: { type: 'json_object' },
       max_tokens: 3500,

@@ -10,6 +10,7 @@ import { join, resolve } from 'node:path';
 import { serve } from './isolated-workerd.mjs';
 import { client, verifyLearning } from './family-browser-client.mjs';
 import { serviceConfig, startService } from '../apps/worker/operations/service.mjs';
+import { readRelease, releaseIdentity } from '../apps/worker/operations/release.mjs';
 import { inspectState } from '../apps/worker/operations/maintenance.mjs';
 import { listBackups, verifySnapshot } from '../apps/worker/operations/family-backups.mjs';
 
@@ -69,6 +70,22 @@ test(
       () => serviceConfig({ ...env, TELLTALE_BACKUP_DIR: root }),
       /RUNTIME_VOLUME_MISSING/,
     );
+    // 演练镜像构建传入与未传入公开提交号的两种情况。测试用固定编号不代表真实 Git 记录。
+    const commit = 'c'.repeat(40);
+    assert.throws(() => releaseIdentity('bad-input'), /RELEASE_COMMIT_INVALID/);
+    assert.throws(() => readRelease(bundle), /RELEASE_REQUIRED/);
+    const identity = releaseIdentity(commit);
+    assert.equal(readRelease(bundle, false).buildId, identity.buildId);
+    assert.equal(releaseIdentity().commitSha, null);
+    const manifest = join(bundle, 'release.json');
+    writeFileSync(manifest, JSON.stringify({ ...identity, schemaVersion: 'wrong' }));
+    assert.throws(() => readRelease(bundle), /RELEASE_INCONSISTENT/);
+    await promisify(execFile)(process.execPath, [
+      'apps/worker/operations/release.mjs',
+      commit,
+      manifest,
+    ]);
+    assert.deepEqual(readRelease(bundle), identity);
     const origin = 'http://127.0.0.1:' + env.PORT;
     const secret = randomUUID();
     for (let boot = 1; boot <= 2; boot++) {
@@ -77,6 +94,14 @@ test(
         const ready = await fetch(origin + '/health/ready');
         assert.equal(ready.status, 200);
         assert.equal(ready.headers.get('x-telltale-recovery'), 'current');
+        for (const [name, value] of Object.entries({
+          build: identity.buildId,
+          schema: identity.schemaVersion,
+          prompt: identity.promptVersion,
+          config: identity.configDigest,
+          revision: commit,
+        }))
+          assert.equal(ready.headers.get('x-telltale-' + name), value);
         assert.equal((await fetch(origin + '/health/ready', { method: 'HEAD' })).status, 200);
         assert.equal((await fetch(origin + '/family')).status, 200);
         const cap = await fetch(origin + '/api/v1/capabilities?marker=' + secret);
@@ -167,6 +192,7 @@ test(
     const logs = readdirSync(dir)
       .map((file) => readFileSync(join(dir, file), 'utf8'))
       .join('');
+    assert(logs.includes(identity.buildId.slice(0, 16)) && logs.includes(identity.promptVersion));
     assert(logs.includes('"stage":"request"') && logs.includes('"route":"account"'));
     for (const value of [
       secret,

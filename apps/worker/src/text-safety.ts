@@ -1,11 +1,12 @@
+import { productPolicy } from './release';
 import { z } from 'zod';
 import { hasContactInformation } from '@telltale/contracts';
 import { ProviderError } from './provider';
 import type { GeneratedStory } from './content';
 
 // 文字检查和课程生成分成两次调用。只接收固定枚举，绝不把供应商说明、原文或作答信息带到错误或日志中。
-export const SAFETY_POLICY = 'reading-2026-12-21';
-export const SAFETY_MODEL = 'deepseek-flash';
+export const SAFETY_POLICY = productPolicy.safetyPolicy;
+export const SAFETY_MODEL = productPolicy.safetyModel;
 const outcome = z.enum(['pass', 'reject', 'review', 'unknown']);
 const decision = z.strictObject({ input: outcome, lesson: outcome });
 const envelope = z.object({

@@ -15,8 +15,11 @@ COPY packages ./packages
 COPY wrangler.jsonc ./
 RUN pnpm install --frozen-lockfile
 COPY . .
+# 仅接受非敏感的公开提交号。源码内容摘要独立计算，便于未传入 Git 信息的部署核对。
+ARG TELLTALE_COMMIT_SHA
 RUN pnpm build:worker \
-  && pnpm exec wrangler deploy --dry-run --config wrangler.jsonc --outdir apps/worker/.generated/bundle
+  && pnpm exec wrangler deploy --dry-run --config wrangler.jsonc --outdir apps/worker/.generated/bundle \
+  && node apps/worker/operations/release.mjs "$TELLTALE_COMMIT_SHA" apps/worker/.generated/bundle/release.json
 
 FROM node:24-bookworm-slim AS runtime
 
