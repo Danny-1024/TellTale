@@ -8,6 +8,10 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./family": {
+      "types": "./dist/family.d.ts",
+      "import": "./dist/family.js"
+    },
     "./schemas": {
       "types": "./dist/schemas.d.ts",
       "import": "./dist/schemas.js"
@@ -18,8 +22,8 @@
     }
   },
   "scripts": {
-    "generate": "node scripts/generate.mjs",
-    "generate:check": "node scripts/generate.mjs --check",
+    "generate": "tsx scripts/generate.mjs",
+    "generate:check": "tsx scripts/generate.mjs --check",
     "build": "pnpm generate:check && tsc -p tsconfig.build.json && node scripts/copy-generated.mjs",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test test/*.test.ts"
