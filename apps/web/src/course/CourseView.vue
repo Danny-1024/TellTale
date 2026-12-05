@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { adjacentSentence, REVIEW_TABS } from './experience';
 import { useCourse } from './useCourse';
 import MistakeReviewList from './MistakeReviewList.vue';
+import AdultRecordingPanel from './AdultRecordingPanel.vue';
 import { SAMPLE_CATALOG } from './sampleCatalog';
 import type { StoryExercise } from '@telltale/contracts';
 import {
@@ -428,6 +429,7 @@ function matchAnswer(item: StoryExercise, id: string) {
         <p class="soft small">提示只帮助组织中文故事，仍需检查全文、难度和发送确认。</p>
         <h1 data-title tabindex="-1">{{ title }}</h1>
         <p>今天发生了什么？也可以编一个小故事。建议20–150字。</p>
+        <AdultRecordingPanel :disabled="busy || Boolean(dialog)" />
         <label for="story">中文故事</label
         ><textarea
           id="story"
