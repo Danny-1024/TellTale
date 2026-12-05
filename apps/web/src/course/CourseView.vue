@@ -1234,7 +1234,10 @@ function matchAnswer(item: StoryExercise, id: string) {
         </div>
         <div class="action-row">
           <p class="soft small">本课记录只在当前课堂保留，请在结束前保存作品。</p>
-          <button class="button outline" @click="dialog = 'close'">结束并清理本课</button>
+          <!-- 结课后的配图读取仍可能未结束，等待操作完成再确认清理，避免对话框被旧操作覆盖。 -->
+          <button class="button outline" :disabled="busy" @click="dialog = 'close'">
+            结束并清理本课
+          </button>
         </div>
       </section>
 
