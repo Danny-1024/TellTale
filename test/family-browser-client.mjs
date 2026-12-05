@@ -417,6 +417,9 @@ export async function verifyLearning(origin, transport, hooks = {}) {
       200,
       { verify: true },
     );
+    const currentTask = await req('family/data-tasks/' + exported.task.id);
+    assert.equal(currentTask.status, 'completed');
+    assert.equal(currentTask.kind, 'export');
     const archivePath = 'family/exports/' + exported.export.id + '/download';
     await req(archivePath, undefined, 403);
     const options = { headers: { 'X-Download-Token': exported.downloadToken } };
@@ -463,6 +466,8 @@ export async function verifyLearning(origin, transport, hooks = {}) {
         200,
         { verify: true },
       );
+      const shares = await req('family/shares?childId=' + first);
+      assert(shares.some((item) => item.id === contributed.share.id));
       await guest.request('shared/verify', { token: contributed.token, code: contributed.code });
       await guest.request('shared/content', undefined, 200, {
         headers: { 'X-Share-Link': contributed.token },

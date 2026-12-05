@@ -19,7 +19,8 @@ const headers = {
 };
 const codePattern = /^([a-f0-9-]{36})\.([A-Za-z0-9_-]{32})$/;
 const sessionPattern = /^([a-f0-9-]{36})\.([a-f0-9]{64})$/;
-const auth = z.discriminatedUnion('action', [
+// 生成接口说明时复用真实登录合同，示例文档不放登录码。
+export const auth = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('register') }),
   z.strictObject({ action: z.literal('login'), code: z.string().regex(codePattern) }),
   z.strictObject({ action: z.literal('join'), code: z.string().regex(codePattern) }),

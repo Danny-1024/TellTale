@@ -4,7 +4,8 @@ import { requireWrite, unwrap } from './account-http';
 import { digest, randomToken, readJson, requireCondition, secureCookies } from './security';
 
 const tokenSchema = z.string().regex(/^[0-9a-f]{64}$/);
-const verification = z.strictObject({
+// 公开说明只描述凭证形状，分享验证不在 URL 中传送凭证。
+export const verification = z.strictObject({
   token: tokenSchema,
   code: z.string().regex(/^[0-9a-f]{32}$/),
 });

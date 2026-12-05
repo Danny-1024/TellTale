@@ -1,3 +1,5 @@
+import { productPolicy } from './release';
+import { publicCourseRoutes } from './course-requests';
 import type { LiveResponse } from '@telltale/contracts';
 import { COURSE_AUDIO_PATH, COURSE_MEDIA_PATH, TELLTALE_VERSION } from '@telltale/contracts';
 import { parseCookie, stringifySetCookie } from 'cookie';
@@ -94,7 +96,7 @@ export default {
               : env.TELLTALE_LOCAL_ILLUSTRATIONS === '1'
                 ? 'local'
                 : null,
-            model: 'deepseek-flash',
+            model: productPolicy.lessonModel,
             family: true,
             speech: Boolean(env.OPENAI_SPEECH_API_KEY),
             version: TELLTALE_VERSION,
@@ -244,30 +246,7 @@ export default {
       const assetId = pathname.startsWith(COURSE_MEDIA_PATH)
         ? uuid.safeParse(pathname.slice(COURSE_MEDIA_PATH.length)).data
         : undefined;
-      const routes = [
-        'session',
-        'capabilities',
-        'course/speech/asr',
-        ...[
-          'review',
-          'report',
-          'sample',
-          'generate',
-          'cancel',
-          'edit',
-          'focus',
-          'illustrate',
-          'audio',
-          'approve',
-          'event',
-          'answer',
-          'finish',
-          'unlock',
-          'heartbeat',
-          'adopt',
-          'close',
-        ].map((name) => `course/${name}`),
-      ];
+      const routes = ['session', 'capabilities', 'course/speech/asr', ...publicCourseRoutes];
       requireCondition(
         audioId || assetId || routes.includes(pathname.slice('/api/v1/'.length)),
         404,
