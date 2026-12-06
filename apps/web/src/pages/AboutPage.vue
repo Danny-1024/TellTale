@@ -7,7 +7,7 @@ import { TELLTALE_VERSION } from '@telltale/contracts';
   <SitePage title="关于 TellTale English">
     <section class="paper-card">
       <p>TellTale English 把一段中文经历变成可以阅读、练习和带回的英语小故事。</p>
-      <p>示例课附带的英语句子和单词朗读由 OpenAI 合成，播放时无需现场生成。</p>
+      <p>示例课的英语句子、单词和帮助中的中文步骤由 OpenAI 合成，播放时无需现场生成。</p>
       <p>
         版本 {{ TELLTALE_VERSION }}。支持创建分级英语课堂、成人审核、听读练习、下载绘本与练习报告。
       </p>

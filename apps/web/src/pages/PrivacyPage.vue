@@ -32,7 +32,7 @@ import SitePage from './SitePage.vue';
       </p>
       <p>
         课堂朗读由 AI 生成。自编故事中经成人审核的英语句子和单词会发送给
-        OpenAI。示例课使用随应用提供的朗读，学习时不会触发实时合成。帮助中的固定中文步骤可由浏览器语音引擎朗读。供应商可能保留部分处理记录，详见<a
+        OpenAI。示例课朗读和帮助中的固定中文步骤已预先合成，播放时从本站读取。重听步骤不会上传录音、故事或作答。供应商可能保留部分处理记录，详见<a
           href="https://developers.openai.com/api/docs/guides/your-data/"
           rel="noreferrer"
           target="_blank"
