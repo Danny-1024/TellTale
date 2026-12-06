@@ -1978,17 +1978,26 @@ export class TrafficQuota extends DurableObject<Env> {
     this.ctx.storage.sql.exec('DELETE FROM image_slots WHERE id=?', id);
   }
   async reserve(key: string, limit: number, period: number, operationId: string): Promise<boolean> {
+    return (await this.reserveOrRetryAt(key, limit, period, operationId)) === 0;
+  }
+  // 额度准入与拒绝后的可重试时刻在同一笔事务里确定。拒绝不能从本次点击重新计时。
+  async reserveOrRetryAt(
+    key: string,
+    limit: number,
+    period: number,
+    operationId: string,
+  ): Promise<number> {
     const now = Date.now();
     const sql = this.ctx.storage.sql;
-    const allowed = this.ctx.storage.transactionSync(() => {
+    const retryAt = this.ctx.storage.transactionSync(() => {
       sql.exec('DELETE FROM reservations WHERE expires<=?', now);
       sql.exec('DELETE FROM quota WHERE expires<=?', now);
       if (sql.exec('SELECT id FROM reservations WHERE id=?', operationId).toArray().length)
-        return true;
+        return 0;
       const row = sql
         .exec<{ used: number; expires: number }>('SELECT used,expires FROM quota WHERE key=?', key)
         .toArray()[0];
-      if (row && row.used >= limit) return false;
+      if (row && row.used >= limit) return row.expires;
       const expires = row?.expires ?? now + period;
       sql.exec(
         'INSERT INTO quota(key,used,expires) VALUES(?,1,?) ON CONFLICT(key) DO UPDATE SET used=used+1',
@@ -1996,10 +2005,10 @@ export class TrafficQuota extends DurableObject<Env> {
         expires,
       );
       sql.exec('INSERT INTO reservations(id,expires) VALUES(?,?)', operationId, expires);
-      return true;
+      return 0;
     });
-    await this.ctx.storage.setAlarm(now + period);
-    return allowed;
+    if (retryAt === 0) await this.ctx.storage.setAlarm(now + period);
+    return retryAt;
   }
   async alarm() {
     await this.ctx.storage.delete('share');

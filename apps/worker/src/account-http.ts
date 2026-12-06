@@ -112,17 +112,32 @@ export async function accountHttp(
     const input = auth.parse(await readJson(request));
     const source = await digest(request.headers.get('cf-connecting-ip') ?? 'shared');
     const limit = input.action === 'register' ? 10 : 60;
-    requireCondition(
-      await env.QUOTAS.getByName('family:' + input.action + ':' + source).reserve(
-        'account',
-        limit,
-        3600000,
-        crypto.randomUUID(),
-      ),
-      429,
-      'RATE_LIMITED',
-      '操作过于频繁，请稍后再试。',
-    );
+    const retryAt = await env.QUOTAS.getByName(
+      'family:' + input.action + ':' + source,
+    ).reserveOrRetryAt('account', limit, 3600000, crypto.randomUUID());
+    if (retryAt > 0) {
+      // 页面按北京时间标出固定窗口截止点，客户端可按 Retry-After 等待。两处都向上取整，避免过早重发。
+      const retrySeconds = Math.max(1, Math.ceil((retryAt - Date.now()) / 1000));
+      const until = new Intl.DateTimeFormat('zh-CN', {
+        timeZone: 'Asia/Shanghai',
+        month: 'numeric',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hourCycle: 'h23',
+      }).format(Math.ceil(retryAt / 1000) * 1000);
+      const action = { register: '创建家庭', login: '登录家庭', join: '接受邀请' }[input.action];
+      return Response.json(
+        {
+          error: {
+            code: 'RATE_LIMITED',
+            message: action + '过于频繁，请在北京时间 ' + until + ' 后重试。',
+          },
+        },
+        { status: 429, headers: { ...headers, 'Retry-After': String(retrySeconds) } },
+      );
+    }
     const familyId =
       input.action === 'register' ? crypto.randomUUID() : z.uuid().parse(input.code.split('.')[0]);
     const code = input.action === 'login' ? undefined : newCode(familyId);
