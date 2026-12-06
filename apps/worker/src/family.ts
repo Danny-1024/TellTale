@@ -8,9 +8,9 @@ import {
 import type { FamilyPrincipal, FamilySnapshot, FamilyCommand } from '@telltale/contracts/family';
 import { digest, HttpError, requireCondition } from './security';
 
-type FamilyResult<T> =
+export type FamilyResult<T> =
   { ok: true; value: T } | { ok: false; error: { status: number; code: string; message: string } };
-interface MutationReceipt {
+export interface MutationReceipt {
   revision: number;
   childId: string | null;
 }

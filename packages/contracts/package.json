@@ -12,6 +12,10 @@
       "types": "./dist/family.d.ts",
       "import": "./dist/family.js"
     },
+    "./family-options": {
+      "types": "./dist/family-options.d.ts",
+      "import": "./dist/family-options.js"
+    },
     "./schemas": {
       "types": "./dist/schemas.d.ts",
       "import": "./dist/schemas.js"

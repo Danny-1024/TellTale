@@ -32,9 +32,15 @@ export const ChildProfileInputSchema = Type.Object(
     }),
     gradeBand: GradeBandSchema,
     englishStart: EnglishStartSchema,
-    avatarId: Type.Union(
-      (['cat', 'dog', 'rabbit', 'bear', 'fox', 'owl'] as const).map((id) => Type.Literal(id)),
-    ),
+    // 显式保留字面量元组，使Type.Static与运行时白名单一致，不被普通map推断为never。
+    avatarId: Type.Union([
+      Type.Literal('cat'),
+      Type.Literal('dog'),
+      Type.Literal('rabbit'),
+      Type.Literal('bear'),
+      Type.Literal('fox'),
+      Type.Literal('owl'),
+    ]),
   },
   closed,
 );
