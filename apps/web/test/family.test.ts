@@ -6,8 +6,15 @@ import { FamilyApi, FamilyApiError, type FamilyClient } from '../src/family/api'
 
 const snapshot = (): FamilySnapshot => ({
   id: crypto.randomUUID(),
-  adultId: crypto.randomUUID(),
-  schemaVersion: 1,
+  schemaVersion: 2,
+  adults: [
+    {
+      id: crypto.randomUUID(),
+      schemaVersion: 1,
+      createdAt: '2026-12-10T00:00:00Z',
+      updatedAt: '2026-12-10T00:00:00Z',
+    },
+  ],
   revision: 1,
   createdAt: '2026-12-10T00:00:00Z',
   updatedAt: '2026-12-10T00:00:00Z',

@@ -5,14 +5,33 @@ import {
   FamilyContractValidationError,
   validateFamilyContract,
 } from '@telltale/contracts/family';
-import type { FamilyPrincipal, FamilySnapshot, FamilyCommand } from '@telltale/contracts/family';
-import { digest, HttpError, requireCondition } from './security';
+import type {
+  DataTask,
+  FamilyExport,
+  FamilyAdult,
+  FamilyPrincipal,
+  FamilySnapshot,
+  FamilyCommand,
+  FamilyShare,
+  FamilySuggestion,
+  LearningRecord,
+  ReviewItem,
+} from '@telltale/contracts/family';
+import { digest, HttpError, randomToken, requireCondition } from './security';
 
 export type FamilyResult<T> =
   { ok: true; value: T } | { ok: false; error: { status: number; code: string; message: string } };
 export interface MutationReceipt {
   revision: number;
   childId: string | null;
+}
+export interface LearningRecordReceipt {
+  recordId: string;
+  revision: number;
+}
+export interface ShareReceipt {
+  share: FamilyShare;
+  token: string;
 }
 interface ConsentEvent {
   id: string;
@@ -48,6 +67,30 @@ export class FamilyStore extends DurableObject<Env> {
       );
       CREATE TABLE IF NOT EXISTS family_consent_events (
         id TEXT PRIMARY KEY, value TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS family_learning_records (
+        id TEXT PRIMARY KEY, operation_id TEXT NOT NULL UNIQUE, request_hash TEXT NOT NULL,
+        child_id TEXT NOT NULL, finished_at TEXT NOT NULL, value TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS family_reviews (
+        id TEXT PRIMARY KEY, child_id TEXT NOT NULL, source_record_id TEXT NOT NULL,
+        word_key TEXT NOT NULL, value TEXT NOT NULL,
+        UNIQUE(source_record_id, word_key)
+      );
+      CREATE TABLE IF NOT EXISTS family_suggestions (
+        child_id TEXT PRIMARY KEY, value TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS family_shares (
+        id TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE, child_id TEXT NOT NULL, value TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS family_data_tasks (
+        id TEXT PRIMARY KEY, kind TEXT NOT NULL, child_id TEXT, value TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS family_exports (
+        id TEXT PRIMARY KEY, child_id TEXT, value TEXT NOT NULL, payload TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS family_lifecycle (
+        id INTEGER PRIMARY KEY CHECK(id=1), status TEXT NOT NULL
       );
     `);
   }
@@ -87,19 +130,796 @@ export class FamilyStore extends DurableObject<Env> {
       .exec<{ value: string }>('SELECT value FROM family WHERE id=1')
       .toArray()[0];
     if (!row) return null;
-    const value: unknown = JSON.parse(row.value);
+    const value = this.#migrate(JSON.parse(row.value));
     if (!validateFamilyContract('FamilySnapshot', value)) throw new Error('家庭持久资料合同损坏。');
     return value;
   }
 
+  /** 家庭资料从单成人合同升级为多成人合同，旧资料只在读取时转换并随后由下次写入固化。 */
+  #migrate(value: unknown): unknown {
+    if (!value || typeof value !== 'object') return value;
+    const legacy = value as Record<string, unknown>;
+    if (legacy.schemaVersion !== 1 || typeof legacy.adultId !== 'string') return value;
+    const now = typeof legacy.updatedAt === 'string' ? legacy.updatedAt : new Date().toISOString();
+    const adult: FamilyAdult = {
+      id: legacy.adultId,
+      schemaVersion: 1,
+      createdAt: typeof legacy.createdAt === 'string' ? legacy.createdAt : now,
+      updatedAt: now,
+    };
+    const children = Array.isArray(legacy.children)
+      ? legacy.children.map((child) => {
+          if (!child || typeof child !== 'object') return child;
+          const profile = child as Record<string, unknown>;
+          // 迁移时移除旧合同的成人归属字段，避免closed schema把历史字段带入新资料。
+          const restProfile = { ...profile };
+          delete restProfile.adultId;
+          return {
+            ...restProfile,
+            familyId: legacy.id,
+            schemaVersion: 2,
+          };
+        })
+      : legacy.children;
+    const rest = { ...legacy };
+    delete rest.adultId;
+    return { ...rest, schemaVersion: 2, adults: [adult], children };
+  }
+
   #owned(principal: FamilyPrincipal, state: FamilySnapshot | null): FamilySnapshot {
+    const lifecycle = this.ctx.storage.sql
+      .exec<{ status: string }>('SELECT status FROM family_lifecycle WHERE id=1')
+      .toArray()[0];
+    requireCondition(lifecycle?.status !== 'deleted', 410, 'FAMILY_DELETED', '家庭资料已删除。');
     requireCondition(
-      state && state.id === principal.familyId && state.adultId === principal.adultId,
+      state &&
+        state.id === principal.familyId &&
+        state.adults.some((adult) => adult.id === principal.adultId),
       404,
       'RESOURCE_NOT_FOUND',
       '找不到家庭资料。',
     );
     return state;
+  }
+
+  #child(
+    principal: FamilyPrincipal,
+    childId: string,
+    consent: 'learningRecords' | 'adultVoice' | 'artworkSharing',
+  ): FamilySnapshot {
+    const state = this.#owned(principal, this.#load());
+    requireCondition(
+      state.consents.learningRecords.granted && state.consents[consent].granted,
+      403,
+      'CONSENT_REQUIRED',
+      '请先确认当前处理授权。',
+    );
+    requireCondition(
+      state.children.some((child) => child.id === childId && child.familyId === state.id),
+      404,
+      'RESOURCE_NOT_FOUND',
+      '找不到儿童档案。',
+    );
+    return state;
+  }
+
+  #jsonRows<T>(table: string, where = '', values: unknown[] = []): T[] {
+    const rows = this.ctx.storage.sql
+      .exec<{ value: string }>(`SELECT value FROM ${table}${where}`, ...values)
+      .toArray();
+    return rows.map((row) => JSON.parse(row.value) as T);
+  }
+
+  #clearChildData(childId: string) {
+    this.ctx.storage.sql.exec('DELETE FROM family_learning_records WHERE child_id=?', childId);
+    this.ctx.storage.sql.exec(
+      'DELETE FROM family_reviews WHERE child_id=? OR source_record_id NOT IN (SELECT id FROM family_learning_records)',
+      childId,
+    );
+    this.ctx.storage.sql.exec('DELETE FROM family_suggestions WHERE child_id=?', childId);
+    this.ctx.storage.sql.exec('DELETE FROM family_shares WHERE child_id=?', childId);
+    this.ctx.storage.sql.exec('DELETE FROM family_exports WHERE child_id=?', childId);
+  }
+
+  #purgeExpiredExports(now = Date.now()) {
+    // Durable Object没有独立的清理进程时，在家庭请求边界回收已超过24小时的产物。
+    this.ctx.storage.sql.exec(
+      "DELETE FROM family_exports WHERE json_extract(value,'$.expiresAt') <= ?",
+      new Date(now).toISOString(),
+    );
+  }
+
+  async recordLearning(
+    identity: unknown,
+    input: unknown,
+  ): Promise<FamilyResult<LearningRecordReceipt>> {
+    const validated = this.#result(() => {
+      const principal = this.#principal(identity);
+      assertFamilyContract('LearningRecordInput', input);
+      return { principal, record: input };
+    });
+    if (!validated.ok) return validated;
+    const { principal, record } = validated.value;
+    const hash = await digest(canonical(record));
+    return this.#result(() =>
+      this.ctx.storage.transactionSync(() => {
+        const state = this.#child(principal, record.childId, 'learningRecords');
+        const existing = this.ctx.storage.sql
+          .exec<{ id: string; request_hash: string }>(
+            'SELECT id, request_hash FROM family_learning_records WHERE operation_id=?',
+            record.operationId,
+          )
+          .toArray()[0];
+        if (existing) {
+          requireCondition(
+            existing.request_hash === hash,
+            409,
+            'IDEMPOTENCY_CONFLICT',
+            '同一操作编号不能提交不同内容。',
+          );
+          return { recordId: existing.id, revision: state.revision };
+        }
+        const value: LearningRecord = {
+          id: crypto.randomUUID(),
+          familyId: state.id,
+          childId: record.childId,
+          courseId: record.courseId,
+          contentVersionId: record.contentVersionId,
+          schemaVersion: 1,
+          status: record.status,
+          startedAt: record.startedAt,
+          finishedAt: record.finishedAt,
+          attempts: record.attempts,
+          wordEvidence: record.wordEvidence,
+        };
+        assertFamilyContract('LearningRecord', value);
+        this.ctx.storage.sql.exec(
+          'INSERT INTO family_learning_records(id,operation_id,request_hash,child_id,finished_at,value) VALUES(?,?,?,?,?,?)',
+          value.id,
+          record.operationId,
+          hash,
+          value.childId,
+          value.finishedAt,
+          JSON.stringify(value),
+        );
+        return { recordId: value.id, revision: state.revision };
+      }),
+    );
+  }
+
+  listLearningRecords(identity: unknown, childId: string): FamilyResult<LearningRecord[]> {
+    return this.#result(() => {
+      this.#child(this.#principal(identity), childId, 'learningRecords');
+      const records = this.#jsonRows<LearningRecord>(
+        'family_learning_records',
+        ' WHERE child_id=? ORDER BY finished_at DESC LIMIT 200',
+        [childId],
+      );
+      records.forEach((record) => assertFamilyContract('LearningRecord', record));
+      return records;
+    });
+  }
+
+  reviewPlan(identity: unknown, childId: string): FamilyResult<ReviewItem[]> {
+    return this.#result(() => {
+      const principal = this.#principal(identity);
+      this.#child(principal, childId, 'learningRecords');
+      const now = Date.now();
+      return this.ctx.storage.transactionSync(() => {
+        const records = this.#jsonRows<LearningRecord>(
+          'family_learning_records',
+          ' WHERE child_id=? ORDER BY finished_at ASC LIMIT 200',
+          [childId],
+        );
+        for (const record of records) {
+          assertFamilyContract('LearningRecord', record);
+          const dueAt = Date.parse(record.finishedAt) + 24 * 60 * 60_000;
+          if (dueAt > now) continue;
+          for (const evidence of record.wordEvidence) {
+            if (evidence.status === 'independent') continue;
+            const exists = this.ctx.storage.sql
+              .exec<{ id: string }>(
+                'SELECT id FROM family_reviews WHERE source_record_id=? AND word_key=?',
+                record.id,
+                evidence.wordKey,
+              )
+              .toArray()[0];
+            if (exists) continue;
+            const item: ReviewItem = {
+              id: crypto.randomUUID(),
+              familyId: record.familyId,
+              childId,
+              sourceRecordId: record.id,
+              wordKey: evidence.wordKey,
+              word: evidence.word,
+              dueAt: new Date(dueAt).toISOString(),
+              status: 'due',
+              completedAt: null,
+            };
+            assertFamilyContract('ReviewItem', item);
+            this.ctx.storage.sql.exec(
+              'INSERT INTO family_reviews(id,child_id,source_record_id,word_key,value) VALUES(?,?,?,?,?)',
+              item.id,
+              item.childId,
+              item.sourceRecordId,
+              item.wordKey,
+              JSON.stringify(item),
+            );
+          }
+        }
+        const items = this.#jsonRows<ReviewItem>(
+          'family_reviews',
+          " WHERE child_id=? AND json_extract(value,'$.status')='due' ORDER BY json_extract(value,'$.dueAt') ASC LIMIT 100",
+          [childId],
+        );
+        items.forEach((item) => assertFamilyContract('ReviewItem', item));
+        return items;
+      });
+    });
+  }
+
+  async completeReview(identity: unknown, input: unknown): Promise<FamilyResult<ReviewItem>> {
+    const validated = this.#result(() => {
+      const principal = this.#principal(identity);
+      assertFamilyContract('ReviewCompletionInput', input);
+      return { principal, input };
+    });
+    if (!validated.ok) return validated;
+    const { principal, input: completion } = validated.value;
+    const hash = await digest(canonical(completion));
+    const result = this.#result(() =>
+      this.ctx.storage.transactionSync(() => {
+        const row = this.ctx.storage.sql
+          .exec<{ value: string }>(
+            'SELECT value FROM family_reviews WHERE id=?',
+            completion.reviewId,
+          )
+          .toArray()[0];
+        requireCondition(row, 404, 'RESOURCE_NOT_FOUND', '找不到复习项目。');
+        const item = JSON.parse(row.value) as ReviewItem;
+        this.#child(principal, item.childId, 'learningRecords');
+        const operation = this.ctx.storage.sql
+          .exec<{ value: string; request_hash: string }>(
+            'SELECT value, request_hash FROM family_operations WHERE operation_id=?',
+            completion.operationId,
+          )
+          .toArray()[0];
+        if (operation) {
+          requireCondition(
+            operation.request_hash === hash,
+            409,
+            'IDEMPOTENCY_CONFLICT',
+            '同一操作编号不能提交不同内容。',
+          );
+          return JSON.parse(operation.value) as ReviewItem;
+        }
+        requireCondition(item.status === 'due', 409, 'INVALID_TRANSITION', '该复习项目已经处理。');
+        item.status = completion.status;
+        item.completedAt = new Date().toISOString();
+        assertFamilyContract('ReviewItem', item);
+        this.ctx.storage.sql.exec(
+          'UPDATE family_reviews SET value=? WHERE id=?',
+          JSON.stringify(item),
+          item.id,
+        );
+        this.ctx.storage.sql.exec(
+          'INSERT INTO family_operations(operation_id,request_hash,value,expires_at) VALUES(?,?,?,?)',
+          completion.operationId,
+          hash,
+          JSON.stringify(item),
+          Date.now() + 24 * 60 * 60_000,
+        );
+        return item;
+      }),
+    );
+    return result;
+  }
+
+  suggestion(identity: unknown, childId: string): FamilyResult<FamilySuggestion | null> {
+    return this.#result(() => {
+      this.#child(this.#principal(identity), childId, 'learningRecords');
+      const existing = this.ctx.storage.sql
+        .exec<{ value: string }>('SELECT value FROM family_suggestions WHERE child_id=?', childId)
+        .toArray()[0];
+      if (existing) {
+        const value = JSON.parse(existing.value) as FamilySuggestion;
+        assertFamilyContract('FamilySuggestion', value);
+        return value;
+      }
+      const records = this.#jsonRows<LearningRecord>(
+        'family_learning_records',
+        ' WHERE child_id=? ORDER BY finished_at DESC LIMIT 50',
+        [childId],
+      );
+      if (!records.length) return null;
+      const word = records
+        .flatMap((record) => record.wordEvidence)
+        .find((item) => item.status !== 'independent');
+      const supported = records.some((record) =>
+        record.attempts.some((attempt) => attempt.support.length > 0),
+      );
+      const value: FamilySuggestion = {
+        id: crypto.randomUUID(),
+        familyId: records[0]!.familyId,
+        childId,
+        schemaVersion: 1,
+        kind: word ? 'word-practice' : supported ? 'replay' : 'independent',
+        title: word ? `再练习 ${word.word}` : supported ? '先听一遍再独立完成' : '继续保持独立完成',
+        reasonCodes: word
+          ? ['word_needs_practice']
+          : supported
+            ? ['support_used']
+            : ['independent_progress'],
+        reason: word
+          ? '最近的学习记录显示这个词还需要一次新的练习。'
+          : supported
+            ? '最近的学习记录使用过支持，可以先听一遍再尝试。'
+            : '最近的记录以独立完成为主，可以继续使用当前难度。',
+        adoptedAt: null,
+        feedback: null,
+      };
+      assertFamilyContract('FamilySuggestion', value);
+      this.ctx.storage.sql.exec(
+        'INSERT INTO family_suggestions(child_id,value) VALUES(?,?)',
+        childId,
+        JSON.stringify(value),
+      );
+      return value;
+    });
+  }
+
+  async actSuggestion(identity: unknown, input: unknown): Promise<FamilyResult<FamilySuggestion>> {
+    const validated = this.#result(() => {
+      const principal = this.#principal(identity);
+      assertFamilyContract('SuggestionActionInput', input);
+      return { principal, input };
+    });
+    if (!validated.ok) return validated;
+    const { principal, input: action } = validated.value;
+    const hash = await digest(canonical(action));
+    const result = this.#result(() =>
+      this.ctx.storage.transactionSync(() => {
+        const row = this.ctx.storage.sql
+          .exec<{ value: string }>(
+            "SELECT value FROM family_suggestions WHERE rowid=(SELECT rowid FROM family_suggestions WHERE json_extract(value,'$.id')=?)",
+            action.suggestionId,
+          )
+          .toArray()[0];
+        requireCondition(row, 404, 'RESOURCE_NOT_FOUND', '找不到建议。');
+        const suggestion = JSON.parse(row.value) as FamilySuggestion;
+        this.#child(principal, suggestion.childId, 'learningRecords');
+        if (action.action === 'adopt') suggestion.adoptedAt = new Date().toISOString();
+        if (action.action === 'clear') suggestion.adoptedAt = null;
+        if (action.action === 'helpful') suggestion.feedback = 'helpful';
+        if (action.action === 'not_helpful') suggestion.feedback = 'not_helpful';
+        assertFamilyContract('FamilySuggestion', suggestion);
+        this.ctx.storage.sql.exec(
+          "UPDATE family_suggestions SET value=? WHERE json_extract(value,'$.id')=?",
+          JSON.stringify(suggestion),
+          action.suggestionId,
+        );
+        this.ctx.storage.sql.exec(
+          'INSERT OR REPLACE INTO family_operations(operation_id,request_hash,value,expires_at) VALUES(?,?,?,?)',
+          action.operationId,
+          hash,
+          JSON.stringify(suggestion),
+          Date.now() + 24 * 60 * 60_000,
+        );
+        return suggestion;
+      }),
+    );
+    return result;
+  }
+
+  async createShare(identity: unknown, input: unknown): Promise<FamilyResult<ShareReceipt>> {
+    const validated = this.#result(() => {
+      const principal = this.#principal(identity);
+      assertFamilyContract('ShareCreateInput', input);
+      return { principal, input };
+    });
+    if (!validated.ok) return validated;
+    const { principal, input: shareInput } = validated.value;
+    const hash = await digest(canonical(shareInput));
+    const token = randomToken();
+    const tokenHash = await digest(token);
+    return this.#result(() =>
+      this.ctx.storage.transactionSync(() => {
+        const state = this.#child(principal, shareInput.childId, 'artworkSharing');
+        const records = this.#jsonRows<LearningRecord>(
+          'family_learning_records',
+          ' WHERE child_id=?',
+          [shareInput.childId],
+        );
+        const allowedObjectIds = new Set(
+          records.flatMap((record) => [record.id, record.courseId, record.contentVersionId]),
+        );
+        requireCondition(
+          shareInput.objectIds.every((objectId) => allowedObjectIds.has(objectId)),
+          404,
+          'RESOURCE_NOT_FOUND',
+          '分享范围中包含不属于当前儿童的对象。',
+        );
+        const prior = this.ctx.storage.sql
+          .exec<{ value: string; request_hash: string }>(
+            'SELECT value, request_hash FROM family_operations WHERE operation_id=?',
+            shareInput.operationId,
+          )
+          .toArray()[0];
+        if (prior) {
+          requireCondition(
+            prior.request_hash === hash,
+            409,
+            'IDEMPOTENCY_CONFLICT',
+            '同一操作编号不能提交不同内容。',
+          );
+          return JSON.parse(prior.value) as ShareReceipt;
+        }
+        const share: FamilyShare = {
+          id: crypto.randomUUID(),
+          familyId: state.id,
+          childId: shareInput.childId,
+          schemaVersion: 1,
+          objectIds: [...new Set(shareInput.objectIds)],
+          recipientHint: shareInput.recipientHint.trim(),
+          expiresAt: new Date(
+            Date.now() + shareInput.expiresInDays * 24 * 60 * 60_000,
+          ).toISOString(),
+          createdAt: new Date().toISOString(),
+          revokedAt: null,
+        };
+        assertFamilyContract('FamilyShare', share);
+        this.ctx.storage.sql.exec(
+          'INSERT INTO family_shares(id,token_hash,child_id,value) VALUES(?,?,?,?)',
+          share.id,
+          tokenHash,
+          share.childId,
+          JSON.stringify(share),
+        );
+        const receipt: ShareReceipt = { share, token };
+        this.ctx.storage.sql.exec(
+          'INSERT INTO family_operations(operation_id,request_hash,value,expires_at) VALUES(?,?,?,?)',
+          shareInput.operationId,
+          hash,
+          JSON.stringify(receipt),
+          Date.now() + 24 * 60 * 60_000,
+        );
+        return receipt;
+      }),
+    );
+  }
+
+  revokeShare(identity: unknown, shareId: string): FamilyResult<FamilyShare> {
+    return this.#result(() => {
+      const principal = this.#principal(identity);
+      const row = this.ctx.storage.sql
+        .exec<{ value: string }>('SELECT value FROM family_shares WHERE id=?', shareId)
+        .toArray()[0];
+      requireCondition(row, 404, 'RESOURCE_NOT_FOUND', '找不到分享。');
+      const share = JSON.parse(row.value) as FamilyShare;
+      this.#child(principal, share.childId, 'artworkSharing');
+      if (!share.revokedAt) share.revokedAt = new Date().toISOString();
+      assertFamilyContract('FamilyShare', share);
+      this.ctx.storage.sql.exec(
+        'UPDATE family_shares SET value=? WHERE id=?',
+        JSON.stringify(share),
+        share.id,
+      );
+      return share;
+    });
+  }
+
+  listShares(identity: unknown, childId: string): FamilyResult<FamilyShare[]> {
+    return this.#result(() => {
+      const principal = this.#principal(identity);
+      this.#child(principal, childId, 'artworkSharing');
+      const shares = this.#jsonRows<FamilyShare>(
+        'family_shares',
+        ' WHERE child_id=? ORDER BY rowid DESC LIMIT 100',
+        [childId],
+      );
+      shares.forEach((share) => assertFamilyContract('FamilyShare', share));
+      return shares;
+    });
+  }
+
+  async readShareToken(token: string): Promise<FamilyResult<FamilyShare>> {
+    const tokenHash = await digest(token);
+    return this.#result(() => {
+      const row = this.ctx.storage.sql
+        .exec<{ value: string }>('SELECT value FROM family_shares WHERE token_hash=?', tokenHash)
+        .toArray()[0];
+      requireCondition(row, 404, 'RESOURCE_NOT_FOUND', '分享链接无效。');
+      const share = JSON.parse(row.value) as FamilyShare;
+      assertFamilyContract('FamilyShare', share);
+      requireCondition(
+        !share.revokedAt && Date.parse(share.expiresAt) > Date.now(),
+        410,
+        'SHARE_REVOKED',
+        '分享链接已失效。',
+      );
+      // 共享内容必须先通过接收人验证。此方法只验证链接生命周期，不返回私人作品正文。
+      throw new HttpError(403, 'RECIPIENT_VERIFICATION_REQUIRED', '请先完成接收人验证。');
+    });
+  }
+
+  async createDataTask(
+    identity: unknown,
+    input: unknown,
+  ): Promise<FamilyResult<{ task: DataTask; export?: FamilyExport }>> {
+    const validated = this.#result(() => {
+      const principal = this.#principal(identity);
+      assertFamilyContract('DataTaskCreateInput', input);
+      return { principal, input };
+    });
+    if (!validated.ok) return validated;
+    const { principal, input: taskInput } = validated.value;
+    const hash = await digest(canonical(taskInput));
+    const result = this.#result(() =>
+      this.ctx.storage.transactionSync(() => {
+        this.#purgeExpiredExports();
+        const state = this.#owned(principal, this.#load());
+        if (taskInput.kind === 'childDeletion' || taskInput.kind === 'export')
+          requireCondition(taskInput.childId, 400, 'INPUT_INVALID', '此操作需要指定儿童档案。');
+        if (taskInput.childId)
+          requireCondition(
+            state.children.some((child) => child.id === taskInput.childId),
+            404,
+            'RESOURCE_NOT_FOUND',
+            '找不到儿童档案。',
+          );
+        const previous = this.ctx.storage.sql
+          .exec<{ value: string; request_hash: string }>(
+            'SELECT value, request_hash FROM family_operations WHERE operation_id=?',
+            taskInput.operationId,
+          )
+          .toArray()[0];
+        if (previous) {
+          requireCondition(
+            previous.request_hash === hash,
+            409,
+            'IDEMPOTENCY_CONFLICT',
+            '同一操作编号不能提交不同内容。',
+          );
+          const result = JSON.parse(previous.value) as { task: DataTask; export?: FamilyExport };
+          return result;
+        }
+        const now = new Date();
+        const task: DataTask = {
+          id: crypto.randomUUID(),
+          familyId: state.id,
+          schemaVersion: 1,
+          kind: taskInput.kind,
+          childId: taskInput.childId,
+          status: 'running',
+          total: 0,
+          completed: 0,
+          errorCode: null,
+          createdAt: now.toISOString(),
+          updatedAt: now.toISOString(),
+          expiresAt: new Date(now.getTime() + 24 * 60 * 60_000).toISOString(),
+        };
+        let exported: FamilyExport | undefined;
+        if (task.kind === 'export') {
+          const records = this.#jsonRows<LearningRecord>(
+            'family_learning_records',
+            ' WHERE child_id=? ORDER BY finished_at ASC LIMIT 200',
+            [task.childId],
+          );
+          const payload = JSON.stringify({
+            schemaVersion: 1,
+            // 选择单个儿童导出时只复制该儿童的档案，避免把同一家庭的其他儿童一并带出。
+            family: {
+              ...state,
+              children: state.children.filter((child) => child.id === task.childId),
+            },
+            childId: task.childId,
+            records,
+            reviews: this.#jsonRows<ReviewItem>('family_reviews', ' WHERE child_id=?', [
+              task.childId,
+            ]),
+            suggestions: this.#jsonRows<FamilySuggestion>(
+              'family_suggestions',
+              ' WHERE child_id=?',
+              [task.childId],
+            ),
+          });
+          // 导出摘要在事务外无法等待WebCrypto，因此先记录内容，哈希由下载前校验生成并写回。
+          exported = {
+            id: crypto.randomUUID(),
+            familyId: state.id,
+            childId: task.childId,
+            schemaVersion: 1,
+            status: 'ready',
+            createdAt: now.toISOString(),
+            // 下载凭证的有效期短于导出产物，满足“可重新下载前先重新发起授权”的边界。
+            downloadExpiresAt: new Date(now.getTime() + 30 * 60_000).toISOString(),
+            expiresAt: task.expiresAt,
+            sha256: '0'.repeat(64),
+          };
+          assertFamilyContract('FamilyExport', exported);
+          this.ctx.storage.sql.exec(
+            'INSERT INTO family_exports(id,child_id,value,payload) VALUES(?,?,?,?)',
+            exported.id,
+            exported.childId,
+            JSON.stringify(exported),
+            payload,
+          );
+          task.total = records.length;
+          task.completed = records.length;
+        } else if (task.kind === 'childDeletion') {
+          this.#clearChildData(task.childId!);
+          state.children = state.children.filter((child) => child.id !== task.childId);
+          state.revision++;
+          state.updatedAt = now.toISOString();
+          assertFamilyContract('FamilySnapshot', state);
+          this.ctx.storage.sql.exec('UPDATE family SET value=? WHERE id=1', JSON.stringify(state));
+          task.total = 1;
+          task.completed = 1;
+        } else {
+          this.ctx.storage.sql.exec('DELETE FROM family_learning_records');
+          this.ctx.storage.sql.exec('DELETE FROM family_reviews');
+          this.ctx.storage.sql.exec('DELETE FROM family_suggestions');
+          this.ctx.storage.sql.exec('DELETE FROM family_shares');
+          this.ctx.storage.sql.exec('DELETE FROM family_exports');
+          state.children = [];
+          state.consents.learningRecords.granted = false;
+          state.consents.adultVoice.granted = false;
+          state.consents.artworkSharing.granted = false;
+          state.revision++;
+          state.updatedAt = now.toISOString();
+          assertFamilyContract('FamilySnapshot', state);
+          this.ctx.storage.sql.exec('UPDATE family SET value=? WHERE id=1', JSON.stringify(state));
+          if (task.kind === 'familyDeletion')
+            this.ctx.storage.sql.exec(
+              "INSERT INTO family_lifecycle(id,status) VALUES(1,'deleted') ON CONFLICT(id) DO UPDATE SET status='deleted'",
+            );
+          task.total = 1;
+          task.completed = 1;
+        }
+        task.status = 'completed';
+        task.updatedAt = new Date().toISOString();
+        assertFamilyContract('DataTask', task);
+        this.ctx.storage.sql.exec(
+          'INSERT INTO family_data_tasks(id,kind,child_id,value) VALUES(?,?,?,?)',
+          task.id,
+          task.kind,
+          task.childId,
+          JSON.stringify(task),
+        );
+        const result = { task, ...(exported ? { export: exported } : {}) };
+        this.ctx.storage.sql.exec(
+          'INSERT INTO family_operations(operation_id,request_hash,value,expires_at) VALUES(?,?,?,?)',
+          taskInput.operationId,
+          hash,
+          JSON.stringify(result),
+          Date.now() + 24 * 60 * 60_000,
+        );
+        return result;
+      }),
+    );
+    if (!result.ok || !result.value.export) return result;
+    const row = this.ctx.storage.sql
+      .exec<{ payload: string }>(
+        'SELECT payload FROM family_exports WHERE id=?',
+        result.value.export.id,
+      )
+      .toArray()[0];
+    if (row) {
+      result.value.export.sha256 = await digest(row.payload);
+      assertFamilyContract('FamilyExport', result.value.export);
+      this.ctx.storage.sql.exec(
+        'UPDATE family_exports SET value=? WHERE id=?',
+        JSON.stringify(result.value.export),
+        result.value.export.id,
+      );
+      // 导出摘要在事务外计算后同步更新幂等回执，重试仍返回同一份完整清单。
+      this.ctx.storage.sql.exec(
+        'UPDATE family_operations SET value=? WHERE operation_id=?',
+        JSON.stringify(result.value),
+        taskInput.operationId,
+      );
+    }
+    return result;
+  }
+
+  dataTask(identity: unknown, taskId: string): FamilyResult<DataTask> {
+    return this.#result(() => {
+      const principal = this.#principal(identity);
+      const row = this.ctx.storage.sql
+        .exec<{ value: string }>('SELECT value FROM family_data_tasks WHERE id=?', taskId)
+        .toArray()[0];
+      requireCondition(row, 404, 'RESOURCE_NOT_FOUND', '找不到数据任务。');
+      const task = JSON.parse(row.value) as DataTask;
+      requireCondition(
+        task.familyId === principal.familyId,
+        404,
+        'RESOURCE_NOT_FOUND',
+        '找不到数据任务。',
+      );
+      assertFamilyContract('DataTask', task);
+      return task;
+    });
+  }
+
+  async readExport(
+    identity: unknown,
+    exportId: string,
+  ): Promise<FamilyResult<{ metadata: FamilyExport; payload: string }>> {
+    const loaded = this.#result(() => {
+      const principal = this.#principal(identity);
+      const row = this.ctx.storage.sql
+        .exec<{ value: string; payload: string }>(
+          'SELECT value,payload FROM family_exports WHERE id=?',
+          exportId,
+        )
+        .toArray()[0];
+      requireCondition(row, 404, 'RESOURCE_NOT_FOUND', '找不到导出文件。');
+      const metadata = JSON.parse(row.value) as FamilyExport;
+      requireCondition(
+        metadata.familyId === principal.familyId,
+        404,
+        'RESOURCE_NOT_FOUND',
+        '找不到导出文件。',
+      );
+      assertFamilyContract('FamilyExport', metadata);
+      const now = Date.now();
+      if (Date.parse(metadata.expiresAt) <= now) {
+        this.ctx.storage.sql.exec('DELETE FROM family_exports WHERE id=?', exportId);
+        throw new HttpError(410, 'EXPORT_EXPIRED', '导出文件已过期。');
+      }
+      requireCondition(
+        Date.parse(metadata.downloadExpiresAt) > now,
+        410,
+        'EXPORT_DOWNLOAD_EXPIRED',
+        '导出下载地址已过期，请重新发起导出。',
+      );
+      return { metadata, payload: row.payload };
+    });
+    if (!loaded.ok) return loaded;
+    const checksum = await digest(loaded.value.payload);
+    if (loaded.value.metadata.sha256 !== checksum) {
+      loaded.value.metadata.sha256 = checksum;
+      this.ctx.storage.sql.exec(
+        'UPDATE family_exports SET value=? WHERE id=?',
+        JSON.stringify(loaded.value.metadata),
+        exportId,
+      );
+    }
+    return loaded;
+  }
+
+  /** 身份适配器在完成成人验证后调用，家庭服务本身不接受请求正文中的成人身份。 */
+  registerAdult(identity: unknown, adultId: string): FamilyResult<{ revision: number }> {
+    return this.#result(() => {
+      const principal = this.#principal(identity);
+      requireCondition(
+        /^[0-9a-f-]{36}$/.test(adultId),
+        400,
+        'INPUT_INVALID',
+        '成人身份编号格式不正确。',
+      );
+      return this.ctx.storage.transactionSync(() => {
+        const state = this.#owned(principal, this.#load());
+        requireCondition(
+          !state.adults.some((adult) => adult.id === adultId),
+          409,
+          'INVALID_TRANSITION',
+          '该成人已经加入家庭。',
+        );
+        const timestamp = new Date().toISOString();
+        state.adults.push({
+          id: adultId,
+          schemaVersion: 1,
+          createdAt: timestamp,
+          updatedAt: timestamp,
+        });
+        state.revision++;
+        state.updatedAt = timestamp;
+        assertFamilyContract('FamilySnapshot', state);
+        this.ctx.storage.sql.exec('UPDATE family SET value=? WHERE id=1', JSON.stringify(state));
+        return { revision: state.revision };
+      });
+    });
   }
 
   read(identity: unknown): FamilyResult<FamilySnapshot> {
@@ -188,12 +1008,19 @@ export class FamilyStore extends DurableObject<Env> {
       const consent = () => ({ granted: false, policyVersion: null, changedAt: null });
       state = {
         id: principal.familyId,
-        adultId: principal.adultId,
-        schemaVersion: 1,
+        schemaVersion: 2,
         revision: 1,
         createdAt: timestamp,
         updatedAt: timestamp,
         guardianDeclaredAt: null,
+        adults: [
+          {
+            id: principal.adultId,
+            schemaVersion: 1,
+            createdAt: timestamp,
+            updatedAt: timestamp,
+          },
+        ],
         consents: { learningRecords: consent(), adultVoice: consent(), artworkSharing: consent() },
         children: [],
       };
@@ -219,10 +1046,17 @@ export class FamilyStore extends DurableObject<Env> {
           changedAt: timestamp,
         };
         if (command.kind === 'learningRecords' && !command.granted) {
-          // 此阶段只有档案数据；同步清理档案及旧回执，防止重试重新返回已撤回的资料。
+          // 撤回记录授权会同步关闭长期记录、复习、建议、分享和导出，防止旧回执重新返回资料。
           state.children = [];
+          this.ctx.storage.sql.exec('DELETE FROM family_learning_records');
+          this.ctx.storage.sql.exec('DELETE FROM family_reviews');
+          this.ctx.storage.sql.exec('DELETE FROM family_suggestions');
+          this.ctx.storage.sql.exec('DELETE FROM family_shares');
+          this.ctx.storage.sql.exec('DELETE FROM family_exports');
           this.ctx.storage.sql.exec('DELETE FROM family_operations');
         }
+        if (command.kind === 'artworkSharing' && !command.granted)
+          this.ctx.storage.sql.exec('DELETE FROM family_shares');
         const event: ConsentEvent = {
           id: crypto.randomUUID(),
           schemaVersion: 1,
@@ -257,8 +1091,8 @@ export class FamilyStore extends DurableObject<Env> {
           state.children.push({
             ...command.profile,
             id: childId,
-            adultId: state.adultId,
-            schemaVersion: 1,
+            familyId: state.id,
+            schemaVersion: 2,
             revision: 1,
             createdAt: timestamp,
             updatedAt: timestamp,

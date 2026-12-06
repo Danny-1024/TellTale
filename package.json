@@ -1,7 +1,7 @@
 {
   "name": "telltale",
   "private": true,
-  "version": "1.7.0",
+  "version": "1.8.0",
   "type": "module",
   "packageManager": "pnpm@10.33.4",
   "engines": {
@@ -14,7 +14,9 @@
     "build": "pnpm --filter @telltale/contracts build && pnpm --filter @telltale/api build && pnpm --filter @telltale/web build",
     "build:worker": "pnpm --filter @telltale/contracts build && pnpm --filter @telltale/worker typecheck && pnpm --filter @telltale/web build",
     "deploy": "wrangler deploy",
-    "test:worker": "pnpm build:worker && node --test test/worker.test.mjs test/course.test.mjs test/story-input.test.mjs test/security.test.mjs test/illustrations.test.mjs test/family.test.mjs test/family-http.test.mjs",
+    "test:worker": "pnpm build:worker && node --test test/worker.test.mjs test/course.test.mjs test/story-input.test.mjs test/security.test.mjs test/illustrations.test.mjs test/family.test.mjs test/family-http.test.mjs test/family-full-http.test.mjs",
+    "test:speech": "pnpm --filter @telltale/contracts exec tsx --test ../../test/speech.test.ts ../../test/speech-http.test.ts",
+    "test:family-unit": "pnpm --filter @telltale/contracts exec tsx --test ../../test/family-session.test.ts",
     "test:entry": "pnpm --filter @telltale/contracts build && pnpm --filter @telltale/api test:entry && pnpm --filter @telltale/web test:entry",
     "verify:entry": "node scripts/check-entry.mjs",
     "typecheck": "pnpm check:dependencies && pnpm --filter @telltale/contracts build && pnpm -r typecheck",
@@ -22,7 +24,7 @@
     "test:unit": "pnpm check:dependencies && pnpm --filter @telltale/contracts test",
     "test:database": "pnpm check:dependencies && pnpm --filter @telltale/contracts build && pnpm --filter @telltale/api test:database",
     "db:migrate": "pnpm check:dependencies && pnpm --filter @telltale/contracts build && pnpm --filter @telltale/api db:migrate",
-    "test:integration": "pnpm check:dependencies && pnpm test:entry && pnpm test:database && pnpm test:worker",
+    "test:integration": "pnpm check:dependencies && pnpm test:entry && pnpm test:database && pnpm test:worker && pnpm test:speech && pnpm test:family-unit",
     "test": "pnpm test:unit && pnpm test:integration",
     "lint": "pnpm check:dependencies && eslint . --max-warnings 0",
     "format": "pnpm check:dependencies && prettier --write .",

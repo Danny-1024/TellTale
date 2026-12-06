@@ -1,6 +1,12 @@
 <script setup lang="ts">
-import { nextTick, onMounted, onUnmounted, ref } from 'vue';
-import type { ConsentKind } from '@telltale/contracts/family';
+import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
+import type {
+  ConsentKind,
+  FamilyShare,
+  FamilySuggestion,
+  LearningRecord,
+  ReviewItem,
+} from '@telltale/contracts/family';
 import {
   FAMILY_AVATARS,
   FAMILY_CONSENTS,
@@ -24,6 +30,18 @@ const {
   pending,
   dirty,
 } = model;
+const records = ref<LearningRecord[]>([]),
+  reviews = ref<ReviewItem[]>([]),
+  suggestion = ref<FamilySuggestion | null>(null),
+  shares = ref<FamilyShare[]>([]),
+  recordsBusy = ref(false),
+  recordsError = ref(''),
+  shareRecipient = ref(''),
+  shareDays = ref(7),
+  shareToken = ref(''),
+  dataBusy = ref(false),
+  dataNotice = ref('');
+let recordsGeneration = 0;
 const modal = ref<HTMLDialogElement | null>(null),
   confirmation = ref('');
 let confirmed: (() => void | Promise<void>) | null = null;
@@ -71,12 +89,172 @@ function hide() {
     model.clear();
   }
 }
+async function loadRecords() {
+  const token = ++recordsGeneration;
+  records.value = [];
+  reviews.value = [];
+  suggestion.value = null;
+  shares.value = [];
+  shareToken.value = '';
+  recordsError.value = '';
+  if (!family.value || !selectedId.value) return;
+  recordsBusy.value = true;
+  try {
+    const [recordList, reviewList, currentSuggestion, shareList] = await Promise.all([
+      model.records(),
+      model.reviews(),
+      model.suggestion(),
+      family.value.consents.artworkSharing.granted ? model.shares() : Promise.resolve([]),
+    ]);
+    if (token !== recordsGeneration) return;
+    records.value = recordList;
+    reviews.value = reviewList;
+    suggestion.value = currentSuggestion;
+    shares.value = shareList;
+  } catch (value) {
+    if (token !== recordsGeneration) return;
+    recordsError.value = value instanceof Error ? value.message : '记录暂时无法读取。';
+  } finally {
+    if (token === recordsGeneration) recordsBusy.value = false;
+  }
+}
+async function createShare() {
+  if (!selectedId.value || !model.createShare) return;
+  const objectIds = records.value.map((record) => record.id).slice(0, 50);
+  if (!objectIds.length) {
+    recordsError.value = '至少需要一条学习记录才能创建指定范围的分享。';
+    return;
+  }
+  const recipientHint = shareRecipient.value.trim();
+  if (!recipientHint) {
+    recordsError.value = '请填写接收人提示。';
+    return;
+  }
+  dataBusy.value = true;
+  dataNotice.value = '';
+  try {
+    const result = await model.createShare({
+      operationId: crypto.randomUUID(),
+      childId: selectedId.value,
+      objectIds,
+      recipientHint,
+      expiresInDays: shareDays.value,
+    });
+    if (!result) return;
+    shareToken.value = result.token;
+    shares.value = [result.share, ...shares.value.filter((share) => share.id !== result.share.id)];
+    dataNotice.value = '分享凭证已生成。请通过安全渠道交给指定接收人。';
+  } catch (value) {
+    recordsError.value = value instanceof Error ? value.message : '分享没有生成。';
+  } finally {
+    dataBusy.value = false;
+  }
+}
+async function revokeShare(share: FamilyShare) {
+  if (!model.revokeShare) return;
+  dataBusy.value = true;
+  try {
+    const result = await model.revokeShare(share.id);
+    if (result) shares.value = shares.value.map((item) => (item.id === result.id ? result : item));
+    dataNotice.value = '分享已撤销，新的访问会立即失效。';
+  } catch (value) {
+    recordsError.value = value instanceof Error ? value.message : '分享没有撤销。';
+  } finally {
+    dataBusy.value = false;
+  }
+}
+async function exportChild() {
+  if (!selectedId.value || !model.createDataTask || !model.downloadExport) return;
+  dataBusy.value = true;
+  dataNotice.value = '';
+  try {
+    const result = await model.createDataTask({
+      operationId: crypto.randomUUID(),
+      kind: 'export',
+      childId: selectedId.value,
+      confirmation: true,
+    });
+    if (!result?.export) throw new Error('导出任务没有返回下载凭证。');
+    const blob = await model.downloadExport(result.export.id);
+    if (!blob) throw new Error('导出文件没有返回。');
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `telltale-export-${result.export.id}.zip`;
+    anchor.click();
+    URL.revokeObjectURL(url);
+    dataNotice.value = '导出已交给浏览器下载。下载凭证30分钟内有效，产物24小时后清理。';
+  } catch (value) {
+    recordsError.value = value instanceof Error ? value.message : '导出没有完成。';
+  } finally {
+    dataBusy.value = false;
+  }
+}
+function deleteChild() {
+  if (!selectedId.value || !model.createDataTask) return;
+  const childId = selectedId.value;
+  void ask('删除后会关闭该儿童的记录、复习、建议、分享和导出，是否继续？', async () => {
+    dataBusy.value = true;
+    try {
+      await model.createDataTask({
+        operationId: crypto.randomUUID(),
+        kind: 'childDeletion',
+        childId,
+        confirmation: true,
+      });
+      dataNotice.value = '儿童档案删除任务已完成。';
+      await model.load();
+    } catch (value) {
+      recordsError.value = value instanceof Error ? value.message : '儿童档案没有删除。';
+    } finally {
+      dataBusy.value = false;
+    }
+  });
+}
+function deleteFamily() {
+  if (!model.createDataTask) return;
+  void ask('注销会删除当前家庭的儿童档案、记录、分享和导出，且无法恢复，是否继续？', async () => {
+    dataBusy.value = true;
+    try {
+      await model.createDataTask({
+        operationId: crypto.randomUUID(),
+        kind: 'familyDeletion',
+        childId: null,
+        confirmation: true,
+      });
+      model.clear();
+      dataNotice.value = '家庭删除任务已完成。';
+    } catch (value) {
+      recordsError.value = value instanceof Error ? value.message : '家庭资料没有删除。';
+    } finally {
+      dataBusy.value = false;
+    }
+  });
+}
+async function finishReview(item: ReviewItem, status: 'completed' | 'skipped') {
+  const result = await model.completeReview({
+    operationId: crypto.randomUUID(),
+    reviewId: item.id,
+    status,
+  });
+  if (result) reviews.value = reviews.value.filter((current) => current.id !== result.id);
+}
+async function updateSuggestion(action: 'adopt' | 'clear' | 'helpful' | 'not_helpful') {
+  if (!suggestion.value) return;
+  const result = await model.actSuggestion({
+    operationId: crypto.randomUUID(),
+    suggestionId: suggestion.value.id,
+    action,
+  });
+  if (result) suggestion.value = result;
+}
 const leave = () => model.clear();
 onMounted(() => {
   void model.load();
   document.addEventListener('visibilitychange', hide);
   window.addEventListener('pagehide', leave);
 });
+watch([family, selectedId], () => void loadRecords());
 onUnmounted(() => {
   model.clear();
   document.removeEventListener('visibilitychange', hide);
@@ -115,7 +293,10 @@ const startLabels = { new: '刚刚开始', words: '认识一些词语', sentence
     </section>
     <template v-else>
       <div class="family-toolbar">
-        <p class="small">本页资料仅在当前页面显示，隐藏或离开后清除。</p>
+        <div>
+          <p class="small">本页资料仅在当前页面显示，隐藏或离开后清除。</p>
+          <p class="small">当前家庭有 {{ family.adults.length }} 名已验证成人成员。</p>
+        </div>
         <button class="button outline compact" :disabled="busy || Boolean(pending)" @click="reload">
           重新读取
         </button>
@@ -199,6 +380,113 @@ const startLabels = { new: '刚刚开始', words: '认识一些词语', sentence
           </fieldset>
         </form>
       </section>
+      <section v-if="selectedId" class="family-records" aria-labelledby="records-title">
+        <h2 id="records-title">学习记录与复习</h2>
+        <p v-if="recordsBusy" role="status">正在读取这名儿童的记录。</p>
+        <p v-if="recordsError" class="family-message" role="alert">{{ recordsError }}</p>
+        <template v-else>
+          <p v-if="!records.length" class="small">还没有已保存的跨课记录。</p>
+          <article v-for="record in records" :key="record.id" class="family-record">
+            <strong>{{ record.status === 'completed' ? '已完成课程' : '提前结束课程' }}</strong>
+            <span class="small">{{ new Date(record.finishedAt).toLocaleString('zh-CN') }}</span>
+            <span class="small"
+              >作答 {{ record.attempts.length }} 次，词语证据
+              {{ record.wordEvidence.length }} 项</span
+            >
+          </article>
+          <div v-if="reviews.length" class="family-review-box">
+            <h3>到期复习</h3>
+            <article v-for="item in reviews" :key="item.id" class="family-record">
+              <strong>{{ item.word }}</strong>
+              <span class="small">来自上一节课，已满足24小时等待</span>
+              <div class="action-row">
+                <button class="button primary compact" @click="finishReview(item, 'completed')">
+                  记录完成
+                </button>
+                <button class="button outline compact" @click="finishReview(item, 'skipped')">
+                  暂时跳过
+                </button>
+              </div>
+            </article>
+          </div>
+          <div v-if="suggestion" class="family-suggestion">
+            <h3>{{ suggestion.title }}</h3>
+            <p>{{ suggestion.reason }}</p>
+            <div class="action-row">
+              <button class="button primary compact" @click="updateSuggestion('adopt')">
+                采用到下一课
+              </button>
+              <button class="button outline compact" @click="updateSuggestion('helpful')">
+                有帮助
+              </button>
+              <button class="button outline compact" @click="updateSuggestion('not_helpful')">
+                没帮助
+              </button>
+            </div>
+          </div>
+        </template>
+      </section>
+      <section v-if="selectedId" class="family-data" aria-labelledby="data-title">
+        <h2 id="data-title">共享与数据管理</h2>
+        <p class="small">
+          分享只包含当前儿童的学习记录编号范围。当前环境不会代发短信，接收人验证和媒体存储仍需可用的正式资源。
+        </p>
+        <p v-if="dataNotice" class="family-message" role="status">{{ dataNotice }}</p>
+        <div v-if="family.consents.artworkSharing.granted" class="family-data-card">
+          <h3>创建指定分享</h3>
+          <label for="share-recipient">接收人提示</label>
+          <input
+            id="share-recipient"
+            v-model="shareRecipient"
+            maxlength="40"
+            autocomplete="off"
+            placeholder="例如：老师"
+          />
+          <label for="share-days">有效天数（1至30天）</label>
+          <input id="share-days" v-model.number="shareDays" type="number" min="1" max="30" />
+          <button
+            class="button primary compact"
+            :disabled="dataBusy || !records.length"
+            @click="createShare"
+          >
+            生成分享凭证
+          </button>
+          <p v-if="shareToken" class="small share-token">
+            本次凭证只显示一次，请通过安全渠道交给指定接收人。{{ shareToken }}
+          </p>
+          <ul v-if="shares.length" class="family-share-list">
+            <li v-for="share in shares" :key="share.id">
+              <span>
+                {{ share.recipientHint }} · 到期
+                {{ new Date(share.expiresAt).toLocaleString('zh-CN') }}
+                <small>{{ share.revokedAt ? '已撤销' : '有效' }}</small>
+              </span>
+              <button
+                v-if="!share.revokedAt"
+                class="button outline compact"
+                :disabled="dataBusy"
+                @click="revokeShare(share)"
+              >
+                撤销
+              </button>
+            </li>
+          </ul>
+        </div>
+        <div class="family-data-card">
+          <h3>导出当前儿童资料</h3>
+          <p class="small">导出包含 JSON、可读 CSV、字段说明和服务端清单。</p>
+          <button class="button outline compact" :disabled="dataBusy" @click="exportChild">
+            生成并下载 ZIP
+          </button>
+        </div>
+        <div class="family-data-card family-danger">
+          <h3>删除当前儿童档案</h3>
+          <p class="small">删除会关闭该儿童的记录、复习、建议、分享和导出，完成后不能恢复。</p>
+          <button class="button outline compact" :disabled="dataBusy" @click="deleteChild">
+            删除儿童档案
+          </button>
+        </div>
+      </section>
       <section class="family-consents" aria-labelledby="consents-title">
         <h2 id="consents-title">逐项授权</h2>
         <p>三项分别选择。关闭语音或分享授权，仍可使用文字和临时课堂。</p>
@@ -247,6 +535,13 @@ const startLabels = { new: '刚刚开始', words: '认识一些词语', sentence
           </button>
         </article>
         <p class="small">说明版本：{{ FAMILY_POLICY_VERSION }}</p>
+      </section>
+      <section class="family-data family-danger" aria-labelledby="family-delete-title">
+        <h2 id="family-delete-title">家庭资料注销</h2>
+        <p class="small">这会删除当前家庭的全部儿童档案、记录、分享和导出，并立即关闭家庭访问。</p>
+        <button class="button outline compact" :disabled="dataBusy" @click="deleteFamily">
+          注销家庭资料
+        </button>
       </section>
     </template>
     <dialog
@@ -355,6 +650,73 @@ const startLabels = { new: '刚刚开始', words: '认识一些词语', sentence
 }
 .family-consents {
   margin-top: 2.5rem;
+}
+.family-records {
+  margin-top: 2.5rem;
+  max-width: 48rem;
+}
+.family-data {
+  margin-top: 2.5rem;
+  max-width: 48rem;
+}
+.family-data-card {
+  display: grid;
+  gap: 0.65rem;
+  padding: 1rem;
+  margin-block: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: white;
+}
+.family-data-card input {
+  width: 100%;
+  min-width: 0;
+  padding: 0.65rem;
+  border: 2px solid var(--control-border);
+  border-radius: 10px;
+  background: white;
+  color: var(--ink);
+}
+.family-share-list {
+  list-style: none;
+  display: grid;
+  gap: 0.5rem;
+  padding: 0;
+}
+.family-share-list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--line);
+}
+.family-share-list small {
+  display: block;
+}
+.share-token {
+  padding: 0.75rem;
+  overflow-wrap: anywhere;
+  background: var(--mint);
+  border-left: 4px solid var(--blue);
+}
+.family-danger {
+  border-top: 3px solid var(--blue);
+}
+.family-record,
+.family-suggestion,
+.family-review-box {
+  display: grid;
+  gap: 0.45rem;
+  padding: 1rem;
+  margin-block: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: white;
+}
+.family-suggestion {
+  border-left: 5px solid var(--blue);
+  background: var(--mint);
 }
 .family-guardian {
   display: flex;

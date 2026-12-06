@@ -5,6 +5,7 @@ import { z } from 'zod';
 import {
   createSchema,
   digest,
+  equalToken,
   HttpError,
   randomToken,
   readJson,
@@ -13,9 +14,14 @@ import {
 } from './security';
 import type { IllustrationEnvironment } from './openai-images';
 import { familyHttp } from './family-http';
+import { familySpeechHttp } from './speech-http';
+import {
+  issueFamilySession,
+  readFamilyIdentityAssertion,
+  readFamilySession,
+} from './family-session';
 export { CourseRoom, TrafficQuota } from './room';
 export { FamilyStore } from './family';
-
 export default {
   async fetch(request: Request, env: IllustrationEnvironment): Promise<Response> {
     const pathname = new URL(request.url).pathname;
@@ -56,9 +62,121 @@ export default {
           },
           { headers },
         );
-      // 家庭身份尚未接通。临时课堂会话、请求正文及自报身份均不能访问私人档案。
-      if (/^\/api\/v1\/(family|children|consents)(?:\/|$)/.test(pathname))
-        return familyHttp(request);
+      if (pathname === '/api/v1/family/session') {
+        const session = await readFamilySession(request, env.FAMILY_SESSION_SECRET);
+        if (request.method === 'GET') {
+          requireCondition(session, 401, 'SESSION_EXPIRED', '家庭登录已失效。');
+          return Response.json(
+            {
+              principalType: 'adult',
+              mode: 'adult',
+              expiresAt: session.expiresAt ?? null,
+            },
+            { headers },
+          );
+        }
+        if (request.method === 'DELETE')
+          return new Response(null, {
+            status: 204,
+            headers: {
+              ...headers,
+              'Set-Cookie': stringifySetCookie({
+                name: 'telltale_family_session',
+                value: '',
+                path: '/',
+                httpOnly: true,
+                secure: new URL(request.url).protocol === 'https:',
+                sameSite: 'lax',
+                maxAge: 0,
+              }),
+            },
+          });
+        requireCondition(
+          request.method === 'POST' &&
+            request.headers.get('origin') === new URL(request.url).origin &&
+            request.headers.get('x-telltale-request') === '1',
+          403,
+          'ORIGIN_INVALID',
+          '请求来源验证失败。',
+        );
+        const principal = await readFamilyIdentityAssertion(
+          request.headers.get('x-telltale-identity-assertion') ?? undefined,
+          env.FAMILY_SESSION_SECRET,
+        );
+        requireCondition(principal, 401, 'IDENTITY_ASSERTION_INVALID', '家庭身份验证未完成。');
+        requireCondition(
+          env.FAMILY_SESSION_SECRET,
+          503,
+          'FAMILY_IDENTITY_UNAVAILABLE',
+          '家庭身份服务尚未配置。',
+        );
+        const csrf = randomToken();
+        const value = await issueFamilySession(principal, csrf, env.FAMILY_SESSION_SECRET);
+        return Response.json(
+          { principalType: 'adult', mode: 'adult', expiresAt: Date.now() + 30 * 24 * 60 * 60_000 },
+          {
+            status: 201,
+            headers: {
+              ...headers,
+              'Set-Cookie': stringifySetCookie({
+                name: 'telltale_family_session',
+                value,
+                path: '/',
+                httpOnly: true,
+                secure: new URL(request.url).protocol === 'https:',
+                sameSite: 'lax',
+                maxAge: 30 * 24 * 60 * 60,
+              }),
+            },
+          },
+        );
+      }
+      if (pathname === '/api/v1/family/adults' && request.method === 'POST') {
+        const session = await readFamilySession(request, env.FAMILY_SESSION_SECRET);
+        requireCondition(session, 401, 'FAMILY_IDENTITY_REQUIRED', '需要家庭登录。');
+        const url = new URL(request.url);
+        requireCondition(
+          request.headers.get('origin') === url.origin &&
+            request.headers.get('x-telltale-request') === '1',
+          403,
+          'ORIGIN_INVALID',
+          '请求来源验证失败。',
+        );
+        requireCondition(
+          equalToken(request.headers.get('x-csrf-token') ?? '', session.csrf),
+          403,
+          'CSRF_INVALID',
+          '操作验证已失效，请重新读取家庭资料。',
+        );
+        const invited = await readFamilyIdentityAssertion(
+          request.headers.get('x-telltale-identity-assertion') ?? undefined,
+          env.FAMILY_SESSION_SECRET,
+        );
+        requireCondition(invited, 401, 'IDENTITY_ASSERTION_INVALID', '待加入成人身份验证未完成。');
+        requireCondition(
+          invited.familyId === session.principal.familyId,
+          404,
+          'RESOURCE_NOT_FOUND',
+          '找不到可加入的家庭。',
+        );
+        const result = await env.FAMILIES.getByName(session.principal.familyId).registerAdult(
+          session.principal,
+          invited.adultId,
+        );
+        if (!result.ok)
+          throw new HttpError(result.error.status, result.error.code, result.error.message);
+        return Response.json(result.value, { headers });
+      }
+      if (/^\/api\/v1\/family\/(speech\/asr|speech\/tts)$/.test(pathname)) {
+        const session = await readFamilySession(request, env.FAMILY_SESSION_SECRET);
+        const service = session ? env.FAMILIES.getByName(session.principal.familyId) : undefined;
+        return familySpeechHttp(request, env, session, service);
+      }
+      if (/^\/api\/v1\/(family|children|consents)(?:\/|$)/.test(pathname)) {
+        const session = await readFamilySession(request, env.FAMILY_SESSION_SECRET);
+        const service = session ? env.FAMILIES.getByName(session.principal.familyId) : undefined;
+        return familyHttp(request, session, service);
+      }
       const url = new URL(request.url);
       const assetId = pathname.startsWith(COURSE_MEDIA_PATH)
         ? uuid.safeParse(pathname.slice(COURSE_MEDIA_PATH.length)).data

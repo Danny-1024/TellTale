@@ -112,6 +112,14 @@ test('家庭档案及授权通过真实workerd和SQLite验收', { timeout: 90_00
     );
     assert.equal(state.guardianDeclaredAt, null);
     assert.deepEqual(state.children, []);
+    const secondAdult = { ...principal, adultId: randomUUID() };
+    value(await family.registerAdult(principal, secondAdult.adultId));
+    assert.equal((await family.read(secondAdult)).ok, true);
+    rejected(
+      await family.registerAdult(secondAdult, secondAdult.adultId),
+      409,
+      'INVALID_TRANSITION',
+    );
     rejected(await family.read(other), 404, 'RESOURCE_NOT_FOUND');
     rejected(
       await family.read({ ...principal, adultId: other.adultId }),
@@ -271,6 +279,136 @@ test('家庭档案及授权通过真实workerd和SQLite验收', { timeout: 90_00
     assert.deepEqual(value(await family.apply(principal, remove)), receipt);
     assert.deepEqual((await read()).children, []);
     assert(!JSON.stringify(await family.inspectForTest()).includes(created.childId));
+  });
+  await t.test('长期记录、24小时复习、建议、分享和导出按儿童归属隔离', async () => {
+    const created = value(
+      await family.apply(
+        principal,
+        await command('createChild', {
+          profile: { ...profile, nickname: '记录小猫' },
+        }),
+      ),
+    );
+    const recordChildId = created.childId;
+    await consent('artworkSharing', true);
+    const past = new Date(Date.now() - 2 * 24 * 60 * 60_000).toISOString();
+    const recordInput = {
+      operationId: randomUUID(),
+      childId: recordChildId,
+      courseId: randomUUID(),
+      contentVersionId: randomUUID(),
+      status: 'completed',
+      startedAt: past,
+      finishedAt: past,
+      attempts: [
+        {
+          exerciseId: randomUUID(),
+          targetId: randomUUID(),
+          result: 'incorrect',
+          evidence: 'supported',
+          createdAt: past,
+          support: ['hint'],
+        },
+      ],
+      wordEvidence: [
+        {
+          wordKey: 'apple|fruit',
+          word: 'apple',
+          status: 'needs_retry',
+          firstSeenAt: past,
+          lastSeenAt: past,
+          independentCount: 0,
+          supportedCount: 1,
+        },
+      ],
+    };
+    const receipt = value(await family.recordLearning(principal, recordInput));
+    assert.equal(
+      value(await family.recordLearning(principal, recordInput)).recordId,
+      receipt.recordId,
+    );
+    assert.equal(value(await family.listLearningRecords(principal, recordChildId)).length, 1);
+    const secondChild = value(
+      await family.apply(
+        principal,
+        await command('createChild', {
+          profile: { ...profile, nickname: '隔离小熊' },
+        }),
+      ),
+    );
+    const secondRecord = value(
+      await family.recordLearning(principal, {
+        ...recordInput,
+        operationId: randomUUID(),
+        childId: secondChild.childId,
+        courseId: randomUUID(),
+      }),
+    );
+    assert(secondRecord.recordId);
+    assert.equal(value(await family.listLearningRecords(principal, secondChild.childId)).length, 1);
+    rejected(await family.listLearningRecords(other, recordChildId), 404, 'RESOURCE_NOT_FOUND');
+    const reviews = value(await family.reviewPlan(principal, recordChildId));
+    assert.equal(reviews.length, 1);
+    assert.equal(reviews[0].word, 'apple');
+    const completedReview = value(
+      await family.completeReview(principal, {
+        operationId: randomUUID(),
+        reviewId: reviews[0].id,
+        status: 'completed',
+      }),
+    );
+    assert.equal(completedReview.status, 'completed');
+    const suggestion = value(await family.suggestion(principal, recordChildId));
+    assert.equal(suggestion.kind, 'word-practice');
+    assert.equal(
+      value(
+        await family.actSuggestion(principal, {
+          operationId: randomUUID(),
+          suggestionId: suggestion.id,
+          action: 'adopt',
+        }),
+      ).adoptedAt !== null,
+      true,
+    );
+    const share = value(
+      await family.createShare(principal, {
+        operationId: randomUUID(),
+        childId: recordChildId,
+        objectIds: [receipt.recordId],
+        recipientHint: '虚构接收人',
+        expiresInDays: 2,
+      }),
+    );
+    assert(share.token.length >= 32);
+    assert.equal(
+      value(await family.revokeShare(principal, share.share.id)).revokedAt !== null,
+      true,
+    );
+    rejected(await family.readShareToken(share.token), 410, 'SHARE_REVOKED');
+    const exported = value(
+      await family.createDataTask(principal, {
+        operationId: randomUUID(),
+        kind: 'export',
+        childId: recordChildId,
+        confirmation: true,
+      }),
+    );
+    assert.equal(exported.task.status, 'completed');
+    assert.match(exported.export.sha256, /^[0-9a-f]{64}$/);
+    assert.notEqual(exported.export.sha256, '0'.repeat(64));
+    const archive = value(await family.readExport(principal, exported.export.id));
+    assert.match(archive.payload, /apple/);
+    const deleted = value(
+      await family.createDataTask(principal, {
+        operationId: randomUUID(),
+        kind: 'childDeletion',
+        childId: recordChildId,
+        confirmation: true,
+      }),
+    );
+    assert.equal(deleted.task.completed, 1);
+    rejected(await family.listLearningRecords(principal, recordChildId), 404, 'RESOURCE_NOT_FOUND');
+    assert.equal(value(await family.listLearningRecords(principal, secondChild.childId)).length, 1);
   });
   await t.test('内部私有方法不能经RPC访问，匿名及临时课堂不能访问家庭HTTP资料', async () => {
     await assert.rejects(async () => await family.load(), /method|function|implement/i);
