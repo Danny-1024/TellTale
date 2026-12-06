@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { contractTransport } from './contract-transport.mjs';
 import { completion } from './fixtures/isolated-completion.mjs';
 import { workerModules } from './worker-modules.mjs';
@@ -68,6 +68,114 @@ test(
   async (t) => {
     const mf = createFamilyWorker(t);
     await verifyAccounts('https://telltale.test', contractTransport(mf, t));
+  },
+);
+test(
+  '开课、成人转写和接收码验证使用各自窗口，拒绝时显示北京时间且不调用外部服务',
+  { timeout: 90000 },
+  async (t) => {
+    let outbound = 0;
+    const mf = createFamilyWorker(t, {
+      bindings: { OPENAI_SPEECH_API_KEY: 'isolated' },
+      outboundService: async () => {
+        outbound++;
+        throw new Error('本地额度耗尽后不应调用供应商');
+      },
+    });
+    const quotas = await mf.getDurableObjectNamespace('QUOTAS');
+    const origin = 'https://telltale.test';
+    const settings = { showChinese: true, volume: 0.8, reduceMotion: true };
+    const adultCode = '671920';
+    let retry = 0;
+    const transport = async (url, options) => {
+      const response = await mf.dispatchFetch(url, options);
+      if (response.status === 429) {
+        assert(!response.headers.has('set-cookie'));
+        retry = Number(response.headers.get('retry-after'));
+        assert(Number.isInteger(retry) && retry > 0 && retry <= 3600);
+      } else assert(!response.headers.has('retry-after'));
+      return response;
+    };
+    const denied = async (promise, label, until) => {
+      const { error } = await promise;
+      assert.equal(error.code, 'RATE_LIMITED');
+      assert.match(error.message, /北京时间.*\d{2}:\d{2}:\d{2}.*重试/);
+      assert(error.message.includes(label));
+      assert(Math.abs(Date.now() + retry * 1000 - until) < 2500);
+      return error.message;
+    };
+    // 仅在一次性的 SQLite 里预留额度。沿用生产入口发请求，保持各对象的正常授权与清理流程。
+    const fill = async (name, scope, limit, period = 3600000) => {
+      const quota = quotas.getByName(name);
+      for (let i = 0; i < limit; i++)
+        assert(await quota.reserve(scope, limit, period, randomUUID()));
+      return quota.reserveOrRetryAt(scope, limit, period, randomUUID());
+    };
+    const learner = client(origin, transport);
+    const classroom = await learner.request('session', { kind: 'class', settings, adultCode }, 201);
+    const { WaveFile } = createRequire(path.resolve('apps/worker/package.json'))('wavefile');
+    const file = new WaveFile();
+    file.fromScratch(1, 16000, '16', new Int16Array(16000).fill(123));
+    const asr = {
+      binary: true,
+      headers: { 'Content-Type': 'audio/wav', 'X-Voice-Confirmed': '1', 'X-Adult-Code': adultCode },
+    };
+    const classUntil = await fill('class-voice:' + classroom.session.id, 'asr', 10);
+    await denied(
+      learner.request('course/speech/asr', file.toBuffer(), 429, asr),
+      '本课转写',
+      classUntil,
+    );
+    await learner.request('course/close', {});
+    const owner = client(origin, transport);
+    await owner.request('family/session', { action: 'register' }, 201);
+    try {
+      const familyId = owner.code().split('.')[0];
+      await owner.consent('learningRecords');
+      await owner.consent('adultVoice');
+      const childId = await owner.child('纸船');
+      await owner.request('session', { kind: 'family', settings, childId, reviewKeys: [] }, 201);
+      const familyUntil = await fill('speech:' + familyId, 'asr', 30);
+      await denied(
+        owner.request('family/speech/asr?childId=' + childId, file.toBuffer(), 429, {
+          binary: true,
+          headers: { 'Content-Type': 'audio/wav', 'X-Voice-Confirmed': '1' },
+        }),
+        '家庭转写',
+        familyUntil,
+      );
+      await owner.request('course/close', {});
+    } finally {
+      await owner.remove();
+    }
+    const token = randomUUID().replaceAll('-', '').repeat(2);
+    const recipient = client(origin, transport);
+    const expires = await fill(
+      'recipient-attempt:' + createHash('sha256').update(token).digest('hex'),
+      'verify',
+      8,
+      600000,
+    );
+    await denied(
+      recipient.request('shared/verify', { token, code: randomUUID().replaceAll('-', '') }, 429),
+      '验证接收码',
+      expires,
+    );
+    assert(retry <= 600);
+    const ip = '192.0.2.42';
+    const until = await fill(
+      'creation:' + createHash('sha256').update(ip).digest('hex'),
+      'creation',
+      5,
+    );
+    const start = (kind) =>
+      learner.request('session', { kind, settings, adultCode }, 429, {
+        headers: { 'CF-Connecting-IP': ip },
+      });
+    const first = await denied(start('class'), '创建课程', until);
+    await delay(1100);
+    assert.equal(await denied(start('sample'), '创建课程', until), first);
+    assert.equal(outbound, 0);
   },
 );
 test(

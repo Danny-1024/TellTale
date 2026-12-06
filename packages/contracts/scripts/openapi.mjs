@@ -203,6 +203,22 @@ const schemas = {
 const paths = {};
 const ids = new Set();
 const asJson = (value) => ({ 'application/json': { schema: value } });
+// 固定窗口在提示和响应头中同时说明等待时间。实时课堂容量和口令锁定遵从各自的处理说明。
+const quotaFailure = (maximum, fixedOnly = false) => ({
+  429: {
+    description: fixedOnly
+      ? '操作频率已达上限。提示中提供北京时间，等待后请手动重试。'
+      : '固定窗口达到上限时返回 RATE_LIMITED 和北京时间。其他限制请按具体提示处理，不要自动重发。',
+    headers: {
+      'Retry-After': {
+        description: '达到固定窗口上限后，距离可重试时刻的秒数。',
+        required: fixedOnly,
+        schema: { type: 'integer', minimum: 1, maximum },
+      },
+    },
+    content: asJson(ref('Error')),
+  },
+});
 const binary = (type) => ({ [type]: { schema: { type: 'string', format: 'binary' } } });
 const param = (name, inside, description, shape = text, required = true) => ({
   name,
@@ -302,19 +318,7 @@ route('post', 'family/session', '创建、登录或加入一个家庭', {
   result: account,
   description: '新登录码只显示一次。每位成人独立登录。',
   // 创建、登录及加入按操作分开限额，时间来自实际窗口，不依赖发起请求的设备时钟。
-  failureResponses: {
-    429: {
-      description: '操作频率已达上限。提示中提供北京时间，等待后请手动重试。',
-      headers: {
-        'Retry-After': {
-          description: '距离可重试时刻的秒数。',
-          required: true,
-          schema: { type: 'integer', minimum: 1, maximum: 3600 },
-        },
-      },
-      content: asJson(ref('Error')),
-    },
-  },
+  failureResponses: quotaFailure(3600, true),
 });
 route('get', 'family/session', '读取家庭登录状态', { security: family, result: account });
 route('delete', 'family/session', '退出家庭登录', {
@@ -415,6 +419,7 @@ route('get', 'family/exports/{exportId}/download', '下载当前成人导出的�
 route('post', 'shared/verify', '校验一次性接收码并建立只读访问', {
   csrf: false,
   body: ref('Recipient'),
+  failureResponses: quotaFailure(600, true),
   result: object({ verified: bool }),
 });
 for (const [name, summary] of [
@@ -431,6 +436,7 @@ for (const [name, summary] of [
 route('post', 'session', '建立家庭课程、机构课堂或不留档示例课', {
   csrf: false,
   body: ref('NewSession'),
+  failureResponses: quotaFailure(3600),
   status: 201,
   security: [{}, ...family],
   params: [{ ...csrf, required: false, description: '家庭开课必须携带家庭 CSRF。' }],
@@ -468,6 +474,7 @@ for (const name of ['family', 'course']) {
   const isClass = name === 'course';
   route('post', name + '/speech/asr', '成人确认后转写' + (isClass ? '机构' : '家庭') + '录音', {
     body: 'wav',
+    failureResponses: quotaFailure(3600),
     security: isClass ? course : [{ Family: [], Course: [] }],
     params: [
       header('X-Voice-Confirmed', '本次已确认发送。', true, { type: 'string', const: '1' }),

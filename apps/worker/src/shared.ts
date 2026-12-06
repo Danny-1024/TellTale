@@ -1,7 +1,14 @@
 import { parseCookie, stringifySetCookie } from 'cookie';
 import { z } from 'zod';
 import { requireWrite, unwrap } from './account-http';
-import { digest, randomToken, readJson, requireCondition, secureCookies } from './security';
+import {
+  digest,
+  randomToken,
+  readJson,
+  requireCondition,
+  requireQuota,
+  secureCookies,
+} from './security';
 
 const tokenSchema = z.string().regex(/^[0-9a-f]{64}$/);
 // 公开说明只描述凭证形状，分享验证不在 URL 中传送凭证。
@@ -42,11 +49,10 @@ export async function recipientHttp(request: Request, env: Env) {
   const name = (secure ? '__Host-telltale_recipient_' : 'telltale_recipient_') + hash.slice(0, 16);
   if (verify) {
     const quota = env.QUOTAS.getByName('recipient-attempt:' + hash);
-    requireCondition(
-      await quota.reserve('verify', 8, 600000, crypto.randomUUID()),
-      429,
-      'RATE_LIMITED',
-      '验证过于频繁，请稍后再试。',
+    // 仍在查询分享内容之前核对窗口，错误提示不区分有效和失效的分享。
+    requireQuota(
+      await quota.reserveOrRetryAt('verify', 8, 600000, crypto.randomUUID()),
+      '验证接收码',
     );
   }
   const secret = parseCookie(request.headers.get('cookie') ?? '')[name] ?? '';

@@ -96,11 +96,8 @@ async function access(
 }
 
 function failure(error: unknown): Response {
-  if (error instanceof HttpError)
-    return Response.json(
-      { error: { code: error.code, message: error.message } },
-      { status: error.status, headers },
-    );
+  // 课堂转写也使用统一的拒绝响应，保留服务端的等待时间。
+  if (error instanceof HttpError) return error.toResponse(headers);
   if (error instanceof SpeechProviderError)
     return Response.json(
       {
