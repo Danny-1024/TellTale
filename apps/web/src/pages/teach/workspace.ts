@@ -5,6 +5,9 @@ export interface Budget {
   period: string;
   limitFen: number;
   usedFen: number;
+  actualFen: number;
+  pendingFen: number;
+  reservedFen: number;
   level: number;
   enabled: boolean;
   configured: boolean;
@@ -48,13 +51,22 @@ export function createWorkspace() {
     });
   };
 
-  async function request<T>(action: string, data: object = {}, expectedVersion = 0): Promise<T> {
+  async function request<T>(
+    action: string,
+    data: object = {},
+    expectedVersion = 0,
+    signal?: AbortSignal,
+  ): Promise<T> {
     const current = epoch;
     const controller = new AbortController();
     pending = controller;
     let operationId: string = crypto.randomUUID();
     const retryable = [
       'generate',
+      'book-approve',
+      'book-reset',
+      'photo-save',
+      'photo-revoke',
       'edit',
       'start',
       'advance',
@@ -63,6 +75,14 @@ export function createWorkspace() {
       'invite',
       'revoke',
       'reconcile',
+      'impact-scores',
+      'impact-note',
+      'impact-review',
+      'service-train',
+      'service-independent',
+      'service-feedback',
+      'service-change',
+      'service-verify',
     ].includes(action);
     if (retryable) {
       const bytes = new TextEncoder().encode(JSON.stringify([expectedVersion, data]));
@@ -87,7 +107,14 @@ export function createWorkspace() {
       body: JSON.stringify({ operationId, expectedVersion, data }),
       signal: AbortSignal.any([
         controller.signal,
-        AbortSignal.timeout(action === 'generate' ? 60_000 : 15_000),
+        ...(signal ? [signal] : []),
+        AbortSignal.timeout(
+          action === 'book-image'
+            ? 135000
+            : action === 'generate' || action.startsWith('book-')
+              ? 60_000
+              : 15_000,
+        ),
       ]),
     });
     const result = await response.json();

@@ -9,6 +9,8 @@ type Charge = {
   requestId: string | null;
   attempt: number;
   units: number | null;
+  unit: string;
+  period: string;
   classId: string;
   startedAt: number;
   estimateFen: number;
@@ -37,6 +39,8 @@ const labels: Record<string, string> = {
 };
 const events = ref<EventRow[]>([]);
 const charges = ref<Charge[]>([]);
+const next = ref<string>();
+const previous = ref<string[]>([]);
 const section = ref<'audit' | 'ledger' | null>(null);
 const selected = ref('');
 const actual = ref('');
@@ -53,16 +57,27 @@ function clearReceipts() {
   section.value = null;
   events.value = [];
   charges.value = [];
+  next.value = undefined;
+  previous.value = [];
 }
 onBeforeUnmount(clearReceipts);
 const timestamp = (when: number) =>
   new Date(when).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' });
-async function read(key: 'audit' | 'ledger') {
+async function read(key: 'audit' | 'ledger', cursors: string[] = []) {
   if (state.member?.role !== 'admin') return;
   selected.value = actual.value = '';
   if (key === 'audit')
     events.value = (await desk.request<{ entries: EventRow[] }>('audit')).entries;
-  else charges.value = (await desk.request<{ entries: Charge[] }>('ledger')).entries;
+  else {
+    const before = cursors.at(-1);
+    const page = await desk.request<{ entries: Charge[]; next?: string }>(
+      'ledger',
+      before ? { before } : {},
+    );
+    charges.value = page.entries;
+    next.value = page.next;
+    previous.value = cursors;
+  }
   section.value = key;
 }
 function reconcile() {
@@ -76,7 +91,7 @@ function reconcile() {
     return;
   void desk.run(async () => {
     await desk.request('reconcile', { receiptId, actualFen: Number(actual.value) });
-    await read('ledger');
+    await read('ledger', previous.value);
     await desk.loadBudget();
     state.notice = '已用实付金额替换该笔预留。';
   });
@@ -94,7 +109,7 @@ function reconcile() {
         <button v-if="section" :disabled="state.busy" @click="clearReceipts">收起</button>
       </div>
     </div>
-    <p class="sub">按北京时间倒序查看最近 100 笔。再次点选即可刷新。</p>
+    <p class="sub">按北京时间倒序显示。调用台账每页 100 笔，成员日志显示最近 100 笔。</p>
     <template v-if="section === 'audit'">
       <p v-if="!events.length">暂无成员操作。</p>
       <div v-for="(row, i) in events" :key="i" class="rule">
@@ -105,6 +120,21 @@ function reconcile() {
       </div>
     </template>
     <template v-if="section === 'ledger'">
+      <div v-if="previous.length || next" class="flex">
+        <button
+          :disabled="state.busy || !previous.length"
+          @click="desk.run(() => read('ledger', previous.slice(0, -1)))"
+        >
+          上一页
+        </button>
+        第 {{ previous.length + 1 }} 页
+        <button
+          :disabled="state.busy || !next"
+          @click="desk.run(() => read('ledger', [...previous, next!]))"
+        >
+          下一页
+        </button>
+      </div>
       <p v-if="!charges.length">当前阶段暂无调用费用。</p>
       <article v-for="row in charges" :key="row.receiptId" class="rule stack">
         <div class="between">
@@ -113,8 +143,8 @@ function reconcile() {
         </div>
         <div>
           <p>
-            {{ timestamp(row.startedAt) }} · 第 {{ row.attempt }} 次 · 用量
-            {{ row.units ?? '待核对' }}
+            {{ timestamp(row.startedAt) }} · 第 {{ row.attempt }} 笔 · 用量
+            {{ row.units === null ? '待核对' : row.units + ' ' + row.unit }}
           </p>
           <p>
             预留 {{ row.estimateFen }} 分
@@ -122,7 +152,13 @@ function reconcile() {
               · 实付 {{ row.actualFen }} 分 · 差额 {{ row.actualFen - row.estimateFen }} 分</span
             >
           </p>
-          <p class="sub">教案 {{ row.classId }} · 请求 {{ row.requestId ?? '未返回' }}</p>
+          <p class="sub">
+            {{
+              row.period === 'development' ? '开发累计' : '试点 ' + row.period.replace('pilot-', '')
+            }}
+            · 教案或课堂 {{ row.classId }}
+          </p>
+          <p class="sub">台账 {{ row.receiptId }} · 请求 {{ row.requestId ?? '未返回' }}</p>
         </div>
         <template v-if="row.actualFen === null && row.state !== 'reserved'">
           <form

@@ -38,6 +38,12 @@ function toggle() {
         :value="state.budget.usedFen"
         :max="state.budget.limitFen"
       ></meter>
+      <p class="sub">
+        已结 ¥{{ (state.budget.actualFen / 100).toFixed(2) }} · 未结估算 ¥{{
+          (state.budget.pendingFen / 100).toFixed(2)
+        }}
+        · 在途预留 ¥{{ (state.budget.reservedFen / 100).toFixed(2) }}
+      </p>
       <p v-if="state.budget.level" class="warning">
         {{
           state.budget.level === 100
@@ -49,8 +55,9 @@ function toggle() {
       </p>
       <p class="sub">
         本机构付费开关{{ state.budget.enabled ? '已开启' : '已关闭' }}。{{
-          state.budget.configured ? '' : '暂未完成模型配置及核价，仅用免费教案。'
+          state.budget.configured ? '' : '教案暂未完成模型配置及核价，仅用免费教案。'
         }}
+        故事、语音和插图分别核价。
       </p>
       <button v-if="state.member?.role === 'admin'" :disabled="state.busy" @click="toggle">
         {{ state.budget.enabled ? '停用本机构付费调用' : '开启本机构付费调用' }}
