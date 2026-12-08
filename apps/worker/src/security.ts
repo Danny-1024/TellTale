@@ -113,7 +113,7 @@ export function equalToken(left: string, right: string): boolean {
     difference |= leftBytes[index]! ^ rightBytes[index]!;
   return difference === 0;
 }
-export async function readJson(request: Request): Promise<unknown> {
+export async function readJson(request: Request, byteLimit = 32_000): Promise<unknown> {
   requireCondition(
     request.headers.get('content-type')?.split(';')[0] === 'application/json',
     415,
@@ -129,7 +129,7 @@ export async function readJson(request: Request): Promise<unknown> {
       const { done, value } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > 32_000) {
+      if (size > byteLimit) {
         await reader.cancel();
         throw new HttpError(413, 'INPUT_TOO_LARGE', '提交内容超过大小限制。');
       }

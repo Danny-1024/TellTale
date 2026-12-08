@@ -1,4 +1,5 @@
 import { courseRequests } from './course-requests';
+import { legacyEnvironment } from './org-budget';
 import { checkLessonText, SAFETY_POLICY, type SafetyReceipt } from './text-safety';
 import { localImage } from './illustration-local';
 import { guidance, learningEvidence, meaningKey, type FamilyCourse } from './learning';
@@ -124,7 +125,7 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
   private imageRequest: { id: string; controller: AbortController } | null = null;
 
   constructor(ctx: DurableObjectState, env: IllustrationEnvironment) {
-    super(ctx, env);
+    super(ctx, legacyEnvironment(env));
     ctx.storage.sql.exec(
       'CREATE TABLE IF NOT EXISTS room (id INTEGER PRIMARY KEY CHECK(id=1), value TEXT NOT NULL)',
     );

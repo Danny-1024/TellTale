@@ -1,4 +1,5 @@
 import { productPolicy } from './release';
+import { legacyEnvironment } from './org-budget';
 import { publicCourseRoutes } from './course-requests';
 import type { LiveResponse } from '@telltale/contracts';
 import { COURSE_AUDIO_PATH, COURSE_MEDIA_PATH, TELLTALE_VERSION } from '@telltale/contracts';
@@ -23,6 +24,7 @@ import { classSpeechHttp, familySpeechHttp } from './speech-http';
 import { accountHttp, readAccount, requireWrite, unwrap, verifyAdult } from './account-http';
 export { CourseRoom, TrafficQuota } from './room';
 export { FamilyStore } from './family';
+export { OrgStore } from './org-store';
 export default {
   async fetch(request: Request, env: IllustrationEnvironment): Promise<Response> {
     const pathname = new URL(request.url).pathname;
@@ -86,6 +88,8 @@ export default {
 
     if (!pathname.startsWith('/api/v1/'))
       return Response.json({ error: 'Not found' }, { status: 404, headers });
+    // 旧版 ASR 由 HTTP 层直接调用，必须与 CourseRoom 一同隔离。
+    if (!pathname.startsWith('/api/v1/org/')) env = legacyEnvironment(env);
     try {
       if (pathname === '/api/v1/capabilities' && request.method === 'GET')
         return Response.json(
@@ -105,6 +109,32 @@ export default {
           { headers },
         );
       const account = await readAccount(request, env);
+      if (pathname.startsWith('/api/v1/org/')) {
+        requireCondition(!account, 403, 'FAMILY_ACTIVE', '请先退出家庭模式。');
+        requireCondition(request.method === 'POST', 405, 'METHOD', '请使用 POST 提交。');
+        requireWrite(request);
+        const input = await readJson(
+          request,
+          pathname === '/api/v1/org/book-asr'
+            ? 4010000
+            : pathname === '/api/v1/org/photo-save'
+              ? 1060000
+              : undefined,
+        );
+        const ip = await digest(request.headers.get('cf-connecting-ip') ?? 'local');
+        const token =
+          /^Bearer ([a-f0-9]{64})$/.exec(request.headers.get('authorization') ?? '')?.[1] ?? '';
+        const result = await env.ORGANIZATIONS.getByName('organizations-v1').dispatch(
+          pathname.slice('/api/v1/org/'.length),
+          input,
+          token,
+          ip,
+        );
+        return new Response(result.body, {
+          status: result.status,
+          headers: { ...headers, 'Content-Type': 'application/json' },
+        });
+      }
       if (pathname.startsWith('/api/v1/shared/')) {
         requireCondition(
           account?.principal.mode !== 'child',

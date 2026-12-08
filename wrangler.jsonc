@@ -12,6 +12,8 @@
       "OPENAI_API_KEY",
       "FAMILY_SESSION_SECRET",
       "OPENAI_SPEECH_API_KEY",
+      "ORG_ADMIN_SECRET",
+      "ORG_TOTP_SECRET",
     ],
   },
   "durable_objects": {
@@ -19,11 +21,13 @@
       { "name": "COURSES", "class_name": "CourseRoom" },
       { "name": "QUOTAS", "class_name": "TrafficQuota" },
       { "name": "FAMILIES", "class_name": "FamilyStore" },
+      { "name": "ORGANIZATIONS", "class_name": "OrgStore" },
     ],
   },
   "migrations": [
     { "tag": "v1-courses", "new_sqlite_classes": ["CourseRoom", "TrafficQuota"] },
     { "tag": "v2-families", "new_sqlite_classes": ["FamilyStore"] },
+    { "tag": "v3-organizations", "new_sqlite_classes": ["OrgStore"] },
   ],
   "assets": {
     "directory": "./apps/web/dist",

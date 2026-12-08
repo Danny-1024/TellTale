@@ -107,6 +107,14 @@ export function serviceConfig(env) {
   };
   if (env.OPENAI_TTS_VOICE) bindings.OPENAI_TTS_VOICE = env.OPENAI_TTS_VOICE;
   if (env.OPENAI_API_KEY) bindings.OPENAI_API_KEY = env.OPENAI_API_KEY;
+  for (const field of [
+    'ORG_ADMIN_SECRET',
+    'ORG_TOTP_SECRET',
+    'ORG_BUDGET_STAGE',
+    'ORG_PLAN_PRICE_FEN',
+  ]) {
+    if (env[field]) bindings[field] = env[field];
+  }
   const port = Number(env.PORT ?? 8787);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('RUNTIME_PORT_INVALID');
   return {
@@ -141,6 +149,7 @@ export async function startService(env) {
         COURSES: { className: 'CourseRoom', useSQLite: true },
         QUOTAS: { className: 'TrafficQuota', useSQLite: true },
         FAMILIES: { className: 'FamilyStore', useSQLite: true },
+        ORGANIZATIONS: { className: 'OrgStore', useSQLite: true },
       },
       resourcePersistencePath: join(root, 'v3'),
       assets: {
@@ -249,6 +258,8 @@ export async function startService(env) {
       if (url.origin !== new URL(expected).origin) return fail('REQUEST_INVALID', 400);
       route = humanRoute(url.pathname);
       const headers = new Headers();
+      if (url.pathname.startsWith('/api/v1/org/') && req.headers.authorization)
+        headers.set('authorization', req.headers.authorization);
       for (const [name, value] of Object.entries(req.headers))
         if (allowedHeaders.has(name) && typeof value === 'string') headers.set(name, value);
       headers.set('cf-connecting-ip', sourceAddress(req));
@@ -349,6 +360,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     'OPENAI_API_KEY',
     'OPENAI_SPEECH_API_KEY',
     'FAMILY_SESSION_SECRET',
+    'ORG_ADMIN_SECRET',
+    'ORG_TOTP_SECRET',
     'TELLTALE_BACKUP_KEY',
   ])
     delete process.env[name];
