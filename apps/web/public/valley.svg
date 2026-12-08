@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 660 540">
+ <defs>
+  <linearGradient id="sky" x2=".3" y2="1"><stop stop-color="#b8dcd4"/><stop offset=".75" stop-color="#f6eec8"/></linearGradient>
+  <linearGradient id="paper"><stop stop-color="#fffef4"/><stop offset=".45" stop-color="#fff7dc"/><stop offset=".5" stop-color="#ebd4aa"/><stop offset=".56" stop-color="#fff5cf"/><stop offset="1" stop-color="#fffef5"/></linearGradient>
+  <clipPath id="scene"><path d="M80 378C6 245 113 98 244 55S514 49 578 208Q615 298 559 378Z"/></clipPath>
+  <g id="pine"><path d="M-3 0v-35h6V0" fill="#875a38"/><path d="m0-129-22 56h11l-25 35 15-2-22 25q52-6 81 1L19-42l13 4-22-38 12 6Z"/></g>
+  <g id="house"><path fill="#fffbda" d="M0 0v-42l28-20 25 20V0"/><path fill="#e9b680" d="M53 0v-42h32V0"/><path d="m-8-39 34-31 34 31Z" fill="#c6633d"/><path d="m26-70 38 1 29 30H60Z" fill="#9d4936"/><path fill="#27564f" d="M20 0v-21h13V0m31-31h9v12h-9z"/></g>
+  <g id="sprig" fill="#24594d"><path d="M0 0Q-8-85-60-137" fill="none" stroke="#235446" stroke-width="5"/><path d="M-4-17q-58-4-61-47 39 3 61 47m-9-40q-49-6-67-48 48 5 67 48m-23-47q-51-19-52-63 40 10 52 63m11 17q-17-55 7-85 19 38-7 85m17 50Q-21-83 9-115q15 44-17 78"/></g>
+  <g id="star"><path d="M0-18Q2-2 14 0 2 1 0 18-2 2-14 0-2-1 0-18" fill="#ef9949"/></g>
+ </defs>
+ <ellipse cx="325" cy="477" rx="278" ry="23" fill="#2d5544" opacity=".09"/>
+ <g clip-path="url(#scene)">
+  <path fill="url(#sky)" d="M0 0h660v420H0z"/>
+  <circle cx="222" cy="155" r="72" fill="#ffd984"/><circle cx="222" cy="155" r="58" fill="#ffb55f"/>
+  <path d="M33 170h196q-6-19-37-15-41-62-75-6-26-8-41 15m315-23h199q-28-33-66-25-28-68-81-4-31-4-52 29" fill="#fffdf0"/>
+  <path d="m0 287 106-84 21 12 88-46 52 27 50-17 48 16 100-44 148 83v165H0" fill="#9bc6b3"/>
+  <path d="M0 249q70-69 177 2t246-23 231-3v186H0" fill="#6caa90"/>
+  <path d="M10 281q120-34 228 8t219-33 167 32v100H10" fill="#418775"/>
+  <path d="M0 340q126-62 278-21t358-41v121H0" fill="#cbd98a"/>
+  <path d="M360 392q-198-34-48-63-188 18-44 65" fill="#fdf4d0"/>
+  <use href="#house" transform="translate(113 310) scale(.76)"/><use href="#house" transform="translate(182 306) scale(.54)"/>
+ </g>
+ <g stroke-linecap="round" stroke-linejoin="round">
+  <path d="M330 375Q210 323 21 393l47 82q129-25 245 22 18 17 38 0 95-36 239-20l47-84q-155-69-307-18Z" fill="#24594d" stroke="#16483d" stroke-width="7"/>
+  <path d="M331 379Q199 313 39 379l39 81q155-14 253 29 101-43 248-27l36-83q-134-65-284 0" fill="#efd59d" stroke="#b18955" stroke-width="2"/>
+  <path d="M70 448q139-20 256 31m11 0q116-49 249-30M65 437q142-20 261 35m9 1q110-53 253-34" fill="none" stroke="#fff7d9" stroke-width="5"/>
+  <path d="M330 365Q206 287 31 360l64 68q125-14 235 50 109-64 238-50l57-68q-164-72-295 5" fill="url(#paper)" stroke="#dcc59a" stroke-width="2"/>
+  <path d="M476 459q20 19 20 58l-19-11-15 18q0-40-17-59Z" fill="#d96b3b"/>
+  <path d="M90 383q87-28 174 0m-161 16q84-21 145-4m-115 14q45-6 78-1m200-20q76-33 138-10m-137 26q65-26 127-10" fill="none" stroke="#e2c99b" stroke-width="5"/>
+  <path d="M332 378v89" stroke="#cbaa79" stroke-width="2"/>
+  <use href="#pine" transform="translate(101 325) scale(.85)" fill="#326d58"/>
+  <use href="#pine" transform="translate(505 315) scale(1.18)" fill="#34735e"/>
+  <use href="#pine" transform="translate(555 345) scale(1.48)" fill="#214f48"/>
+  <use href="#sprig" transform="translate(129 361) rotate(-10) scale(.73)"/>
+  <use href="#sprig" transform="translate(523 369) scale(-.77 .75) rotate(-21)"/>
+  <ellipse cx="340" cy="388" rx="107" ry="10" fill="#b1975d" opacity=".24"/>
+  <path d="M55 221Q225 38 94 71c-57 15 7 71 73 16S330-15 399 26" stroke="#487868" stroke-width="2.5" stroke-dasharray="5 9" fill="none"/>
+  <path d="M389 23 478 8l-45 52-12-26Z" fill="#ec894a"/><path d="m421 34 57-26-68 24 1 17Z" fill="#bc5530"/>
+  <path d="m411 49 10-15 57-26" fill="#ffc687"/>
+  <use href="#star" x="559" y="82"/><use href="#star" transform="translate(596 121) scale(.6)"/>
+  <use href="#star" transform="translate(45 158) scale(.85)"/>
+  <use href="#star" transform="translate(620 300) scale(.7)"/>
+  <path d="M94 295q-41-15-41 9 20 12 41-9m-25 16q-31-7-24 12 15 9 24-12m484 21q30-52 48-30-3 23-48 30" fill="#fbac47"/>
+ </g>
+</svg>

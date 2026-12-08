@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 320" role="img" aria-label="背着书包和相机的小鸟 Telli">
+ <defs>
+  <linearGradient id="green" x2=".45" y2="1"><stop stop-color="#409584"/><stop offset="1" stop-color="#165348"/></linearGradient>
+  <linearGradient id="cream" x2="0" y2="1"><stop stop-color="#fffcef"/><stop offset="1" stop-color="#ffe7b9"/></linearGradient>
+ </defs>
+ <g stroke-linejoin="round" stroke-linecap="round">
+  <path d="m221 214 78-30q13 13-21 36l27-2q-6 27-78 27" fill="#17473e"/>
+  <path d="M130 252v35l-22 3m22-3 11 4m47-40 3 36-17 6m17-6 15 3" stroke="#9c562c" stroke-width="9" fill="none"/>
+  <g transform="rotate(-14 244 192)">
+   <rect x="215" y="123" width="39" height="42" rx="16" fill="none" stroke="#8a4c2f" stroke-width="10"/>
+   <rect x="194" y="135" width="82" height="111" rx="24" fill="#b85c32"/>
+   <rect x="220" y="135" width="61" height="110" rx="19" fill="#f49a53"/>
+   <path d="M216 155q0-22 19-22h27q21 0 21 21v12q-30 10-67 1" fill="#ffc56c"/>
+   <rect x="244" y="155" width="13" height="26" rx="4" fill="#84472e"/>
+   <circle cx="250" cy="172" r="3" fill="#f9dbaa"/>
+   <rect x="242" y="191" width="43" height="38" rx="10" fill="#d97134"/>
+   <path d="M247 202h30" stroke="#ffd18b" stroke-width="4"/>
+  </g>
+  <path d="M68 138Q41 79 113 48q-22-16-16-25 14-10 40 17-4-30 9-29 16 3 13 29 83 1 77 100 42 118-68 131-94 10-104-63-5-33 4-70" fill="url(#green)"/>
+  <path d="M77 150q-25-63 24-72 19-3 33 17 39-37 68-4 22 27-8 58-17 16-15 29 33 85-39 91-75-5-76-66-1-31 13-53" fill="url(#cream)"/>
+  <g fill="#143833">
+   <ellipse cx="94" cy="116" rx="8" ry="12"/><ellipse cx="166" cy="113" rx="9" ry="13"/>
+  </g>
+  <g fill="#fff"><circle cx="92" cy="112" r="3"/><circle cx="163" cy="109" r="3.5"/></g>
+  <g fill="#f4a074"><ellipse cx="81" cy="137" rx="11" ry="6"/><ellipse cx="184" cy="135" rx="14" ry="7"/></g>
+  <path d="M104 138q13 34 37 0" fill="#b65a2f"/>
+  <path d="M100 138q16-26 42-2-18 9-42 2" fill="#ffab38"/>
+  <path d="M68 167q51 32 135-8l5 18q-80 44-142 8" fill="#e67136"/>
+  <path d="M197 161q25-18 43-6l-21 14 19 17q-23 6-41-13" fill="#f3944e"/>
+  <path d="m75 190 25 39 50-6 43-39" stroke="#64432f" fill="none" stroke-width="7"/>
+  <path d="M201 189q37-18 35 18-8 34-60 39-15-7 4-18-15-6-3-13Z" fill="url(#green)"/>
+  <path d="M222 206q-5 10-23 15m26 0-19 11" stroke="#64a693" stroke-width="4"/>
+  <g transform="rotate(-6 117 225)">
+   <path d="M81 208v-10h16v8h9l6-12h25l5 13" fill="#203d3c"/>
+   <rect x="73" y="205" width="92" height="58" rx="10" fill="#183e3b"/>
+   <path d="M73 222v-10q0-9 10-9h73q9 0 9 10v9" fill="#ffb54f"/>
+   <rect x="82" y="209" width="15" height="7" rx="2" fill="#fff8d5"/>
+   <circle cx="126" cy="232" r="22" fill="#162e31" stroke="#f9d393" stroke-width="5"/>
+   <circle cx="126" cy="232" r="14" fill="#37716f"/><circle cx="121" cy="227" r="6" fill="#e4fff5"/>
+  </g>
+ </g>
+</svg>

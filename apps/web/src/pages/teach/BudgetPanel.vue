@@ -1,0 +1,66 @@
+<script setup lang="ts">
+import type { Workspace } from './workspace';
+const { desk } = defineProps<{ desk: Workspace }>();
+const state = desk.state;
+function toggle() {
+  const budget = state.budget;
+  if (!budget) return;
+  void desk.run(async () => {
+    await desk.request('switch', { enabled: !budget.enabled }, budget.version);
+    await desk.loadBudget();
+    state.notice = budget.enabled
+      ? '已停止本机构新增付费调用。'
+      : '已打开本机构付费开关，仍需核价后才能调用。';
+  });
+}
+</script>
+<template>
+  <section class="sheet stack">
+    <div class="between">
+      <h2>调用预算</h2>
+      <button :disabled="state.busy" @click="desk.run(desk.loadBudget)">刷新预算</button>
+    </div>
+    <template v-if="state.budget">
+      <p class="sub">
+        {{
+          state.budget.period === 'development'
+            ? '开发验收累计'
+            : '试点 · ' + state.budget.period.replace('pilot-', '')
+        }}，各机构共用额度。含预留和未结费用。
+      </p>
+      <strong
+        >已占用 ¥{{ (state.budget.usedFen / 100).toFixed(2) }} / ¥{{
+          (state.budget.limitFen / 100).toFixed(2)
+        }}</strong
+      >
+      <meter
+        aria-label="预算占用"
+        :value="state.budget.usedFen"
+        :max="state.budget.limitFen"
+      ></meter>
+      <p v-if="state.budget.level" class="warning">
+        {{
+          state.budget.level === 100
+            ? '已达上限，停止新增付费。'
+            : state.budget.level === 90
+              ? '已达 90%，暂停新增精美图。'
+              : '已达 70%，请留意余额。'
+        }}
+      </p>
+      <p class="sub">
+        本机构付费开关{{ state.budget.enabled ? '已开启' : '已关闭' }}。{{
+          state.budget.configured ? '' : '暂未完成模型配置及核价，仅用免费教案。'
+        }}
+      </p>
+      <button v-if="state.member?.role === 'admin'" :disabled="state.busy" @click="toggle">
+        {{ state.budget.enabled ? '停用本机构付费调用' : '开启本机构付费调用' }}
+      </button>
+    </template>
+  </section>
+</template>
+<style scoped>
+meter {
+  width: 100%;
+  height: 16px;
+}
+</style>

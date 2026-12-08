@@ -1,5 +1,7 @@
 export const APP_PATHS = [
   '/',
+  '/demo',
+  '/teach',
   '/course',
   '/guide',
   '/privacy',
@@ -9,6 +11,13 @@ export const APP_PATHS = [
 ] as const;
 
 export type AppPath = (typeof APP_PATHS)[number];
+
+export const HOME_LINKS = {
+  demo: '/demo',
+  teach: '/course?mode=custom',
+  workspace: '/teach',
+  family: '/family',
+} as const;
 
 // 未知地址回到首页，避免刷新后停在没有对应页面的路径。
 export function resolveAppPath(pathname: string): AppPath {

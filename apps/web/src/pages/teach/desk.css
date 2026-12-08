@@ -1,0 +1,317 @@
+.teach-shell {
+  --forest: #24594d;
+  --accent: #e99054;
+  --paper: #faf7ef;
+  --mint: #e4f1e9;
+  --ink: #173e35;
+  --muted: #49675d;
+  --line: #d2ded5;
+  --red: #a33223;
+  --book: Georgia, 'Songti SC', STSong, serif;
+  font:
+    400 0.83rem/1.6 'PingFang SC',
+    'Microsoft YaHei',
+    sans-serif;
+  min-height: 100dvh;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  background: var(--paper);
+}
+.teach-shell :where(form, section, article, div, label, fieldset) {
+  min-width: 0;
+}
+.teach-shell .frame {
+  width: min(1120px, 92%);
+  margin-inline: auto;
+}
+.teach-shell header {
+  background: #fffdf8;
+  border-bottom: 1px solid var(--line);
+}
+.teach-shell header .frame {
+  padding-block: 12px;
+}
+.teach-shell .flex,
+.teach-shell .between,
+.teach-shell .logo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.teach-shell .between {
+  justify-content: space-between;
+}
+.teach-shell .logo {
+  gap: 8px;
+  font: 700 1.4rem/1 var(--book);
+  letter-spacing: -0.04em;
+  text-decoration: none;
+}
+.teach-shell .logo small {
+  display: block;
+  font:
+    800 0.5rem/1.6 Nunito,
+    sans-serif;
+  letter-spacing: 0.34em;
+}
+.teach-shell main {
+  padding-block: clamp(24px, 4vh, 50px) 48px;
+}
+.teach-shell .stack {
+  display: grid;
+  align-content: start;
+  gap: 18px;
+}
+.teach-shell .twin,
+.teach-shell .desk,
+.teach-shell .entry-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+.teach-shell .desk {
+  grid-template-columns: minmax(322px, 0.85fr) minmax(0, 1.5fr);
+  gap: 24px;
+}
+.teach-shell .entry-grid {
+  grid-template-columns: 1fr minmax(360px, 0.9fr);
+  gap: clamp(28px, 6vw, 96px);
+  align-items: center;
+  padding-block: clamp(12px, 5vh, 56px);
+}
+.teach-shell .entry-art {
+  position: relative;
+  width: min(100%, 360px);
+  margin: 20px auto 0;
+}
+.teach-shell .entry-art img + img {
+  position: absolute;
+  top: 20%;
+  left: 29%;
+  width: 46%;
+  transform: rotate(-5deg);
+}
+.teach-shell .wide {
+  grid-column: 1/-1;
+}
+.teach-shell h1 {
+  font-size: clamp(1.38rem, 3vw, 2rem);
+  letter-spacing: 0;
+}
+.teach-shell h2 {
+  font-size: 1.06rem;
+}
+.teach-shell h3 {
+  font-size: 0.93rem;
+}
+.teach-shell .book-heading {
+  font: 700 clamp(1.25rem, 2.5vw, 1.6rem)/1.35 var(--book);
+}
+.teach-shell .sub,
+.teach-shell small {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+.teach-shell .flag {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+.teach-shell .flag::before {
+  content: '';
+  width: 10px;
+  height: 10px;
+  background: var(--accent);
+  border-radius: 50%;
+}
+.teach-shell .ribbon {
+  background: #fce6cf;
+  color: #834218;
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 6px;
+}
+.teach-shell .sheet {
+  padding: clamp(18px, 2.5vw, 32px);
+  border-radius: 20px;
+  border: 1px solid var(--line);
+  background: #fffefa;
+  box-shadow: 0 4px 0 #e7e9dd;
+}
+.teach-shell .accented {
+  border-top: 5px solid var(--forest);
+}
+.teach-shell .rule {
+  padding-top: 16px;
+  border-top: 1px dashed #c5d5c8;
+}
+.teach-shell a {
+  font-weight: 600;
+  text-underline-offset: 4px;
+}
+.teach-shell button,
+.teach-shell select,
+.teach-shell input:not([type='checkbox']),
+.teach-shell textarea {
+  font: inherit;
+  color: inherit;
+  min-width: 0;
+  min-height: 46px;
+  padding: 9px 14px;
+  background: white;
+  border: 1px solid #729286;
+  border-radius: 10px;
+}
+.teach-shell :is(select, input:not([type='checkbox']), textarea) {
+  font-weight: 400;
+  width: 100%;
+}
+.teach-shell input[type='checkbox'] {
+  accent-color: var(--forest);
+}
+.teach-shell button {
+  font-weight: 600;
+}
+.teach-shell summary {
+  font-weight: 700;
+  cursor: pointer;
+  padding-block: 10px;
+}
+.teach-shell button:hover:not(:disabled),
+.teach-shell summary:hover {
+  background: var(--mint);
+}
+.teach-shell button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+.teach-shell button.action,
+.teach-shell button[aria-pressed='true'] {
+  color: #fff;
+  background: var(--forest);
+  border-color: var(--forest);
+}
+.teach-shell button.action:hover:not(:disabled),
+.teach-shell button[aria-pressed='true']:hover:not(:disabled) {
+  background: #143e34;
+}
+.teach-shell button.danger {
+  color: var(--red);
+  border-color: var(--red);
+}
+.teach-shell button.danger:hover:not(:disabled) {
+  background: #fff3ed;
+}
+.teach-shell .tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  border-bottom: 1px solid var(--line);
+}
+.teach-shell .tabs button {
+  border-color: transparent;
+  background: none;
+  font-size: 0.78rem;
+  padding: 8px 12px;
+  border-radius: 8px 8px 0 0;
+}
+.teach-shell .tabs button[aria-pressed='true'],
+.teach-shell .tabs button[aria-pressed='true']:hover:not(:disabled) {
+  color: var(--forest);
+  background: var(--mint);
+  box-shadow: inset 0 -3px var(--forest);
+}
+.teach-shell label {
+  font:
+    600 0.8rem/1.5 'PingFang SC',
+    'Microsoft YaHei',
+    sans-serif;
+  gap: 6px;
+}
+.teach-shell .option {
+  flex-direction: row;
+  align-items: center;
+  min-height: 44px;
+  gap: 10px;
+}
+.teach-shell :focus-visible {
+  outline: 3px solid #0b6984;
+  outline-offset: 4px;
+}
+.teach-shell .hint,
+.teach-shell .warning {
+  padding: 14px 18px;
+  border-radius: 12px;
+  background: var(--mint);
+  font-size: 0.79rem;
+}
+.teach-shell .warning {
+  background: #ffefe7;
+  color: var(--red);
+  font-weight: 600;
+}
+.teach-shell code {
+  font: 600 0.86rem/1.5 monospace;
+  user-select: all;
+}
+@media (max-width: 860px) {
+  .teach-shell .entry-grid,
+  .teach-shell .desk {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+  }
+  .teach-shell .entry-grid {
+    max-width: 580px;
+    margin: auto;
+    padding: 0;
+  }
+  .teach-shell .entry-art {
+    display: none;
+  }
+}
+@media (max-width: 560px) {
+  .teach-shell .stack {
+    gap: 14px;
+  }
+  .teach-shell .flex,
+  .teach-shell .between {
+    gap: 9px;
+  }
+  .teach-shell .logo {
+    font-size: 1.15rem;
+  }
+  .teach-shell .logo img {
+    width: 42px;
+    height: 42px;
+  }
+  .teach-shell header .frame {
+    padding-block: 9px;
+  }
+  .teach-shell .tabs button {
+    padding-inline: 6px;
+    font-size: 0.73rem;
+    flex: auto;
+  }
+  .teach-shell .twin {
+    gap: 12px;
+  }
+  .teach-shell button {
+    font-size: 0.76rem;
+    padding-inline: 10px;
+  }
+  .teach-shell .sheet {
+    padding: 16px;
+    border-radius: 14px;
+  }
+}
+@media (max-width: 370px) {
+  .teach-shell .twin {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

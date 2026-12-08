@@ -9,11 +9,12 @@ defineProps<{ title: string }>();
     <a class="skip-link" href="#page-main">跳到主要内容</a>
     <header class="topbar">
       <RouterLink to="/" class="brand"
-        ><span class="brand-mark" aria-hidden="true">t</span> TellTale
+        ><img src="/telli.svg" width="46" height="46" alt="" /> TellTale
         <span>English</span></RouterLink
       >
       <nav class="top-links" aria-label="页面">
-        <RouterLink to="/course">开始课程</RouterLink>
+        <RouterLink to="/demo">体验故事课</RouterLink>
+        <RouterLink to="/teach">志愿者工作台</RouterLink>
         <RouterLink to="/guide">使用指南</RouterLink>
         <RouterLink to="/family">家庭档案</RouterLink>
         <RouterLink to="/privacy">隐私说明</RouterLink>

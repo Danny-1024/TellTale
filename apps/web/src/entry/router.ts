@@ -7,8 +7,23 @@ import AboutPage from '../pages/AboutPage.vue';
 
 export const router = createRouter({
   history: createWebHistory(),
+  scrollBehavior(to, from, savedPosition) {
+    if (savedPosition) return savedPosition;
+    if (to.name === 'home' && ['#impact', '#origin', '#classic-stories'].includes(to.hash)) {
+      return { el: to.hash };
+    }
+    if (
+      from.path !== to.path &&
+      (from.name === 'home' || to.name === 'home' || to.name === 'demo')
+    ) {
+      return { top: 0 };
+    }
+    return false;
+  },
   routes: [
     { path: '/', name: 'home', component: HomePage },
+    { path: '/demo', name: 'demo', component: () => import('../pages/DemoPage.vue') },
+    { path: '/teach', name: 'teach', component: () => import('../pages/TeachPage.vue') },
     { path: '/course', name: 'course', component: CourseView },
     { path: '/guide', name: 'guide', component: GuidePage },
     { path: '/privacy', name: 'privacy', component: PrivacyPage },
