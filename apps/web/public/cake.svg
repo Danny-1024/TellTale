@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="800" height="600" viewBox="0 0 800 600" role="img" aria-labelledby="title">
+  <title id="title">蓝边盘里的两块粉红色红桃粿，旁边是雕着花纹的木头粿印</title>
+  <defs>
+    <linearGradient id="wood" x1="0" y1="0" x2=".8" y2="1"><stop stop-color="#f6bc72"/><stop offset=".6" stop-color="#d9934f"/><stop offset="1" stop-color="#b96935"/></linearGradient>
+    <linearGradient id="cake" x1=".3" y1="0" x2=".7" y2="1"><stop stop-color="#ffb5ab"/><stop offset=".58" stop-color="#fc8989"/><stop offset="1" stop-color="#ea656e"/></linearGradient>
+    <linearGradient id="table" x2=".5" y2="1"><stop stop-color="#fce7b1"/><stop offset="1" stop-color="#e2ad66"/></linearGradient>
+    <path id="peach" d="M0-105C16-66 110-49 106 28C103 81 45 108 0 85C-47 108-99 86-106 30C-113-40-30-51 0-105Z"/>
+    <g id="petal" fill="none" stroke="currentColor" stroke-width="4.6" stroke-linecap="round">
+      <path d="M0-13C-29-43 0-58 0-58C0-58 29-43 0-13ZM0-39V-23"/>
+      <path d="M21-24Q15-37 25-50Q40-23 11-13"/>
+    </g>
+    <g id="motif" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+      <use xlink:href="#peach" transform="scale(.91)" stroke-width="5"/>
+      <use xlink:href="#peach" transform="scale(.8)" stroke-width="7" stroke-dasharray="1 11"/>
+      <g transform="translate(0 14) scale(.9)">
+        <circle r="11" stroke-width="5"/>
+        <use xlink:href="#petal"/>
+        <use xlink:href="#petal" transform="rotate(60)"/>
+        <use xlink:href="#petal" transform="rotate(120)"/>
+        <use xlink:href="#petal" transform="rotate(180)"/>
+        <use xlink:href="#petal" transform="rotate(240)"/>
+        <use xlink:href="#petal" transform="rotate(300)"/>
+      </g>
+      <path d="M-52 11C-45-3-58-11-68 4C-80 21-67 52-42 52C-31 52-26 42-37 40M52 11C45-3 58-11 68 4C80 21 67 52 42 52C31 52 26 42 37 40M-28-41Q-6-37 0-62Q6-37 28-41" stroke-width="5"/>
+    </g>
+    <g id="sweet">
+      <use xlink:href="#peach" y="25" x="8" fill="#783b2f" opacity=".25"/>
+      <use xlink:href="#peach" y="17" fill="#c74f54"/>
+      <use xlink:href="#peach" y="8" fill="#e6636e"/>
+      <use xlink:href="#peach" fill="url(#cake)"/>
+      <use xlink:href="#motif" color="#d75960" y="2"/>
+      <use xlink:href="#motif" color="#ffc1b5" y="-2"/>
+      <path d="M-91-9Q-77-33-53-45M-98 17l1-8" stroke="#ffede2" fill="none" stroke-width="6" stroke-linecap="round"/>
+    </g>
+    <g id="twig">
+      <path d="M0 0Q-36-45-145-66" fill="none" stroke="#356054" stroke-width="5"/>
+      <path d="M-25-24Q-26-76-90-104Q-80-56-25-24M-26-24Q-74-42-119-10Q-69 8-26-24M-95-49Q-138-99-196-71Q-152-30-95-49" fill="#388064"/>
+      <path d="M-26-24L-70-80M-26-24L-98-17M-95-49L-172-67" stroke="#9abe75" stroke-width="3"/>
+    </g>
+    <pattern id="cloth" width="52" height="52" patternUnits="userSpaceOnUse">
+      <path fill="#e8f2dc" d="M0 0H52V52H0Z"/>
+      <path fill="#70af9d" opacity=".58" d="M0 0H52V26H0Z M0 0H26V52H0Z" fill-rule="evenodd"/>
+      <path fill="#458e84" opacity=".9" d="M0 0H26V26H0Z"/>
+    </pattern>
+    <g id="star"><path fill="#fff3c7" d="M0-17Q1-2 15 0Q1 2 0 17Q-1 2-15 0Q-1-2 0-17"/></g>
+  </defs>
+  <path fill="url(#table)" d="M0 0H800V600H0Z"/>
+  <g fill="none" stroke="#b7793d" opacity=".38" stroke-width="4" stroke-linecap="round">
+    <path d="M0 114H800M0 313H800M0 523H800M0 26Q109 23 175 32T489 46M639 70Q703 65 800 70M3 165Q110 166 150 179T311 178M526 236Q648 220 814 241M476 492Q549 482 703 492M185 562Q300 549 611 564"/>
+    <path d="M20 93Q104 82 210 92M620 267Q725 246 787 265M313 582Q471 566 800 588" stroke="#fff6cf" stroke-width="6"/>
+  </g>
+  <path d="M-42 43Q110 26 238 88L596 470Q429 523 338 655H-42Z" fill="url(#cloth)"/>
+  <g transform="translate(573 132)">
+    <use xlink:href="#twig" transform="rotate(6)"/>
+    <use xlink:href="#twig" transform="translate(31 38) rotate(112) scale(.82)"/>
+    <circle r="66" cy="-4" cx="20" fill="#f68e26"/>
+    <path fill="#da6223" d="M-26 44Q51 67 81-28Q107 15 46 54Q3 79-26 44"/>
+    <ellipse fill="#ffb748" rx="24" ry="13" transform="translate(-9 -48) rotate(-27)"/>
+    <path d="M7-23Q29-35 19-63" stroke="#704b34" fill="none" stroke-width="7" stroke-linecap="round"/>
+    <path d="M20-56Q23-104 97-104Q72-52 20-56" fill="#31765b"/>
+    <path d="M20-56L72-90" stroke="#88b660" stroke-width="3"/>
+  </g>
+  <ellipse cx="286" cy="345" rx="252" ry="187" fill="#67462a" opacity=".24"/>
+  <ellipse cx="274" cy="326" rx="246" ry="182" fill="#3d746d"/>
+  <ellipse cx="273" cy="311" rx="246" ry="182" fill="#fffdf1"/>
+  <ellipse cx="273" cy="309" rx="229" ry="164" fill="#fef7df" stroke="#21726b" stroke-width="9"/>
+  <ellipse cx="273" cy="310" rx="214" ry="149" fill="none" stroke="#69a99b" stroke-width="8" stroke-dasharray="3 13" stroke-linecap="round"/>
+  <ellipse cx="273" cy="310" rx="197" ry="134" fill="#e0e8cd" stroke="#277d77" stroke-width="3"/>
+  <path d="M98 345Q178 111 456 255Q403 447 98 345" fill="#759752"/>
+  <path d="M111 339Q285 262 436 260M177 315L183 249M240 292L355 364M292 281L352 228" stroke="#b3be63" stroke-width="5" fill="none"/>
+  <use xlink:href="#sweet" transform="translate(220 260) rotate(-25) scale(1.1 .92)"/>
+  <use xlink:href="#sweet" transform="translate(344 350) rotate(22) scale(1.14 .96)"/>
+  <g transform="translate(632 320) rotate(17)">
+    <path d="M-121-94Q-121-123-95-123H99Q124-123 124-94V95Q124 119 100 119H53Q29 119 32 154L38 223Q37 250 4 250Q-35 250-33 222L-28 146Q-28 119-51 119H-94Q-121 119-121 89Z" fill="#6b4029"/>
+    <path d="M-125-110Q-125-139-99-139H95Q120-139 120-110V79Q120 103 96 103H49Q25 103 28 138L34 207Q33 234 0 234Q-39 234-37 206L-32 130Q-32 103-55 103H-98Q-125 103-125 73Z" fill="url(#wood)" stroke="#8e4e2c" stroke-width="4"/>
+    <path d="M-109-69V-115Q-92-141-19-99M52-122Q103-110 103-42M-112 55Q-96 105-26 89M89 88L108 59M-19 115Q-12 149-22 202M15 169L13 132" fill="none" stroke="#a86234" stroke-width="4" stroke-linecap="round"/>
+    <g transform="translate(-2 -12)">
+      <use xlink:href="#peach" fill="#744128" stroke="#fed389" stroke-width="5"/>
+      <use xlink:href="#peach" fill="#9c562b" transform="translate(0 6) scale(.95)"/>
+      <use xlink:href="#motif" transform="translate(0 7) scale(.88)" color="#6d3322"/>
+      <use xlink:href="#motif" transform="translate(0 4) scale(.88)" color="#e8a661"/>
+    </g>
+    <circle cy="200" r="12" fill="#7d4429"/><circle cy="202" r="8" fill="#eab771"/>
+  </g>
+  <use xlink:href="#twig" transform="translate(847 646) rotate(4) scale(1.2)"/>
+  <use xlink:href="#star" x="79" y="171"/><use xlink:href="#star" x="449" y="130"/><use xlink:href="#star" x="437" y="502"/>
+  <use xlink:href="#star" x="92" y="143" transform="translate(32 83) scale(.6)"/>
+</svg>

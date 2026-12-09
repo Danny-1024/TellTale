@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="800" height="600" viewBox="0 0 800 600" role="img" aria-labelledby="title">
+  <title id="title">绿叶随风摇摆，金黄的小鸟在枝头唱歌</title>
+  <defs>
+    <linearGradient id="sky" x1=".24" x2=".67" y2="1"><stop stop-color="#9ad6cf"/><stop offset=".48" stop-color="#e3f2d8"/><stop offset="1" stop-color="#fff0ba"/></linearGradient>
+    <linearGradient id="gold" x2=".3" y2="1"><stop stop-color="#ffda68"/><stop offset=".65" stop-color="#ffb23f"/><stop offset="1" stop-color="#e67b29"/></linearGradient>
+    <g id="leaf">
+      <path d="M0 0Q-23-49-98-27Q-45 17 0 0" fill="currentColor"/>
+      <path d="M1 0Q-44-23-98-27Q-45 17 1 0" fill="#f4ed98" opacity=".21"/>
+      <path d="M3 1Q-25-12-68-21" stroke="#fff6b8" stroke-opacity=".48" stroke-width="2" fill="none"/>
+    </g>
+    <g id="spray">
+      <path d="M0 0Q-64-89-190-104" fill="none" stroke="#477648" stroke-width="6" stroke-linecap="round"/>
+      <use xlink:href="#leaf" transform="translate(-42 -46) rotate(47)" color="#227864"/>
+      <use xlink:href="#leaf" transform="translate(-59 -58) rotate(-35)" color="#498541"/>
+      <use xlink:href="#leaf" transform="translate(-102 -82) rotate(35) scale(.92)" color="#78ac54"/>
+      <use xlink:href="#leaf" transform="translate(-129 -91) rotate(-44) scale(.82)" color="#6aa245"/>
+      <use xlink:href="#leaf" transform="translate(-171 -102) rotate(2) scale(.85)" color="#bad15d"/>
+    </g>
+    <g id="berry"><circle r="12" fill="#c54b38"/><circle r="10" cy="-3" cx="-1" fill="#ed7144"/><circle r="3" cx="-4" cy="-7" fill="#ffc37f"/></g>
+    <g id="note">
+      <path d="M0 0v-49l32 9v14L8-34V0Z" fill="#21695d"/>
+      <ellipse rx="14" ry="10" cx="-6" cy="2" fill="#21695d" transform="rotate(-18)"/>
+    </g>
+    <g id="glint"><path d="M-11 0Q-1-1 0-16Q1-1 11 0Q1 1 0 16Q-1 1-11 0" fill="#fffede"/></g>
+  </defs>
+  <path fill="url(#sky)" d="M0 0H800V600H0Z"/>
+  <circle cx="602" cy="147" r="111" fill="#fff4b7"/>
+  <circle cx="602" cy="147" r="126" fill="none" stroke="#fff4b7" stroke-width="2"/>
+  <path fill="#fffce4" d="M65 139q11-19 53-18c4-39 59-61 80-20q30-4 37 23 66 2 74 15ZM478 232q13-18 45-17 11-27 40-18 16-46 81-27 16 8 20 27 55 2 69 35Z"/>
+  <path fill="#b7d79c" d="M0 421Q95 295 221 445Q348 549 482 424Q634 268 800 317V600H0Z"/>
+  <path fill="#83bb90" d="M0 379Q123 349 314 473Q518 606 687 417Q768 346 800 360V600H0Z"/>
+  <path fill="#579b79" d="M0 505Q196 403 393 522Q630 443 800 510V600H0Z"/>
+  <g stroke="#ffffe9" stroke-width="4" stroke-linecap="round" fill="none" opacity=".95">
+    <path d="M27 238Q93 246 161 210c42-22 45 29 15 20"/>
+    <path d="M82 258Q141 243 200 253"/>
+    <path d="M538 293q33-18 78-17c73 2 77-41 49-35-13 3-11 15-3 17"/>
+    <path d="M575 303q71-16 153-9"/>
+  </g>
+  <use xlink:href="#leaf" color="#82ad4c" transform="translate(233 163) rotate(146) scale(.66)"/>
+  <use xlink:href="#leaf" color="#4f9252" transform="translate(558 326) rotate(180) scale(.58)"/>
+  <use xlink:href="#spray" transform="translate(243 -52) scale(1 -1) rotate(-10)"/>
+  <use xlink:href="#spray" transform="translate(5 169) scale(-1 1) rotate(-12)"/>
+  <use xlink:href="#spray" transform="translate(495 -58) scale(-1.35 -1.35) rotate(-3)"/>
+  <use xlink:href="#spray" transform="translate(680 -32) scale(-1 -1) rotate(32)"/>
+  <use xlink:href="#leaf" color="#50893f" transform="translate(243 -13) rotate(-80)"/>
+  <path fill="#613c2c" d="M-20 420C187 385 344 431 579 377Q729 349 820 222V302C664 469 457 452 260 468Q63 481-20 536Z"/>
+  <path fill="#9f5a35" d="M-20 412C180 378 330 424 579 370Q711 345 820 211V257C616 455 463 403 202 443Q66 457-20 486Z"/>
+  <path fill="none" stroke="#d99454" stroke-width="6" stroke-linecap="round" d="M41 425Q139 408 277 414M533 394Q629 379 711 329"/>
+  <path d="M84 429Q65 344-36 305" stroke="#804729" stroke-width="24" fill="none"/>
+  <use xlink:href="#spray" transform="translate(98 449) scale(.78) rotate(27)"/>
+  <use xlink:href="#spray" transform="translate(-16 527) scale(-.87 .87) rotate(-17)"/>
+  <use xlink:href="#spray" transform="translate(621 379) scale(-.95 .95) rotate(12)"/>
+  <use xlink:href="#berry" x="711" y="248"/><use xlink:href="#berry" x="734" y="257"/><use xlink:href="#berry" x="713" y="273"/>
+  <use xlink:href="#berry" x="119" y="382"/><use xlink:href="#berry" x="142" y="385"/><use xlink:href="#berry" x="130" y="403"/>
+  <g stroke="#453423" stroke-width="9" stroke-linecap="round" fill="none">
+    <path d="M340 342l12 54-15 13m15-13 22 6M425 341l12 47-17 12m17-12 19 5"/>
+  </g>
+  <path d="M277 286Q203 339 141 329Q156 359 243 344L166 368Q224 402 312 322Z" fill="#1d5552"/>
+  <path d="M275 311Q214 347 154 337Q200 351 275 311" fill="#62a998"/>
+  <path d="M236 296C323 263 302 138 391 118Q456 97 491 164Q515 218 488 291C453 386 284 392 236 296Z" fill="url(#gold)"/>
+  <path d="M273 334Q324 358 372 292C397 256 392 224 498 206C508 335 390 417 273 334" fill="#fff1c1"/>
+  <path d="M437 136Q404 98 358 104L383 125Q350 121 341 137Q367 140 387 158" fill="#ffcf50"/>
+  <path d="M368 216Q330 194 288 246Q259 280 194 291C234 338 346 362 384 263Q393 230 368 216Z" fill="#246c68"/>
+  <path d="M365 214Q323 189 273 260L225 286Q307 305 365 214Z" fill="#519c87"/>
+  <g stroke="#cde2a9" stroke-width="5" fill="none" stroke-linecap="round"><path d="M284 291q20-2 37-16m-10 26q19-3 34-22m-2 14 12-12"/></g>
+  <path d="M489 170l46-5-35 28 34 9-38 10Z" fill="#b55720"/>
+  <path d="M489 170l46-5-40 20Z" fill="#ed8a2d"/>
+  <circle cx="438" cy="173" r="18" fill="#32372b"/><circle cx="444" cy="167" r="6" fill="#fffef6"/>
+  <ellipse cx="421" cy="206" rx="20" ry="10" fill="#e47843"/>
+  <path d="M427 286q4 12 13 0m6-20q6 13 14 0m-48 43q7 12 14 0" fill="none" stroke="#edb761" stroke-width="5" stroke-linecap="round"/>
+  <use xlink:href="#note" transform="translate(571 163) rotate(-8) scale(.84)"/>
+  <use xlink:href="#note" transform="translate(628 128) rotate(16) scale(.68)"/>
+  <use xlink:href="#glint" x="523" y="97"/><use xlink:href="#glint" x="207" y="236"/><use xlink:href="#glint" x="572" y="376"/>
+  <use xlink:href="#spray" transform="translate(-12 628) scale(-1.4 1.4)"/>
+  <use xlink:href="#spray" transform="translate(494 665) rotate(7) scale(1.1)"/>
+  <use xlink:href="#spray" transform="translate(796 613) scale(1.2)"/>
+  <use xlink:href="#spray" transform="translate(907 564) scale(1.12) rotate(10)"/>
+</svg>
