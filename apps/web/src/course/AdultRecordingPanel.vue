@@ -3,7 +3,12 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import AdultProof from '../family/AdultProof.vue';
 import { AdultRecording, browserRecordingEnvironment, type RecordingState } from './recording';
 
-const props = defineProps<{ disabled: boolean; voiceEnabled?: boolean; classroom?: boolean }>();
+const props = defineProps<{
+  disabled: boolean;
+  voiceEnabled?: boolean;
+  classroom?: boolean;
+  orgTranscribe?: (blob: Blob, signal: AbortSignal) => Promise<string>;
+}>();
 const proof = ref<InstanceType<typeof AdultProof>>();
 const emit = defineEmits<{ transcribed: [text: string] }>();
 const editingTranscript = ref(false);
@@ -27,7 +32,9 @@ async function transcribe() {
       : undefined;
     if (props.classroom && !code) return;
     request.signal.throwIfAborted();
-    const text = await transcribeVoice(blob, request.signal, code);
+    const text = props.orgTranscribe
+      ? await props.orgTranscribe(blob, request.signal)
+      : await transcribeVoice(blob, request.signal, code);
     if (request.signal.aborted || controller !== request) return;
     recorder.clear('录音已删除，请编辑转写文字后再填入故事。');
     transcript.value = text;
@@ -127,7 +134,7 @@ onUnmounted(() => {
   <section class="recording-panel" aria-labelledby="recording-title">
     <h2 id="recording-title">成人录音与试听</h2>
     <p v-if="voiceEnabled" class="small">
-      请只由成人讲述虚构故事。确认发送后，录音会交给 OpenAI
+      请只由成人讲述已去除身份线索的故事。确认发送后，录音会交给 OpenAI
       转写，转写后可编辑。隐藏或离开页面会停止并清除录音。
     </p>
     <p v-else class="small">
