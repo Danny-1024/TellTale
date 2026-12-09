@@ -175,6 +175,10 @@ export async function generateIllustration(
   deadline: number,
   signal: AbortSignal,
   repair: boolean,
+  billing?: {
+    beforeReview: (generationId: string | null) => void;
+    reviewed: (reviewId: string) => void;
+  },
 ) {
   const result = await post(
     'images/generations',
@@ -196,6 +200,7 @@ export async function generateIllustration(
   if (!validation.success)
     throw new ProviderError('OPENAI_IMAGE_INVALID', false, { cause: validation.error });
   const image = normalizeImage(validation.data.data[0]!.b64_json);
+  billing?.beforeReview(result.requestId);
   const review = await moderate(
     apiKey,
     [
@@ -207,6 +212,7 @@ export async function generateIllustration(
     deadline,
     signal,
   );
+  billing?.reviewed(review.id);
   if (review.flagged) throw new ProviderError('IMAGE_FLAGGED', false);
   const hash = await crypto.subtle.digest('SHA-256', image.bytes);
   return {
