@@ -7,16 +7,10 @@ import {
 } from '../apps/worker/src/speech.ts';
 
 const environment = {
-  TENCENTCLOUD_SECRET_ID: 'AKID-test',
-  TENCENTCLOUD_SECRET_KEY: 'secret-test',
-  ASR_REGION: 'ap-guangzhou',
-  ASR_ENGINE_MODEL_TYPE: '16k_zh',
-  TTS_REGION: 'ap-guangzhou',
-  TTS_VOICE_TYPE: '101001',
-  TTS_CODEC: 'mp3',
+  OPENAI_SPEECH_API_KEY: 'openai-test',
 };
 
-test('ASR 请求使用TC3签名并限制真实录音输入', async () => {
+test('ASR 请求使用OpenAI文件转写并限制真实录音输入', async () => {
   let request: Request | undefined;
   const result = await transcribeAudio(
     environment,
@@ -24,27 +18,41 @@ test('ASR 请求使用TC3签名并限制真实录音输入', async () => {
     'audio/wav',
     1_000,
     {
-      now: () => Date.parse('2026-12-20T04:00:00.000Z'),
       fetcher: async (input, init) => {
         request = new Request(input, init);
-        return Response.json({ Response: { RequestId: 'asr-request', Result: 'hello world' } });
+        return new Response(JSON.stringify({ text: 'hello world' }), {
+          headers: { 'Content-Type': 'application/json', 'x-request-id': 'asr-request' },
+        });
       },
     },
   );
   assert.deepEqual(result, { text: 'hello world', requestId: 'asr-request' });
-  assert.equal(request?.headers.get('X-TC-Action'), 'SentenceRecognition');
-  assert.match(
-    request?.headers.get('Authorization') ?? '',
-    /^TC3-HMAC-SHA256 Credential=AKID-test\//,
-  );
-  assert.equal((JSON.parse(await request!.text()) as { Data: string }).Data, 'AQI=');
+  assert.equal(request?.url, 'https://api.openai.com/v1/audio/transcriptions');
+  assert.equal(request?.headers.get('Authorization'), 'Bearer openai-test');
+  const form = await request!.formData();
+  assert.equal(form.get('model'), 'gpt-transcribe');
+  assert.equal((form.get('file') as File).name, 'recording.wav');
+  assert.deepEqual([...new Uint8Array(await (form.get('file') as File).arrayBuffer())], [1, 2]);
 });
 
-test('TTS 只接受英文输入并解码MP3响应', async () => {
+test('TTS 使用OpenAI语音接口并只接受英文输入', async () => {
   const result = await synthesizeSpeech(environment, 'Hello, world!', {
-    fetcher: async () =>
-      Response.json({ Response: { RequestId: 'tts-request', Audio: 'aGVsbG8=' } }),
+    fetcher: async (input, init) => {
+      const request = new Request(input, init);
+      assert.equal(request.url, 'https://api.openai.com/v1/audio/speech');
+      assert.equal(request.headers.get('Authorization'), 'Bearer openai-test');
+      assert.deepEqual(await request.json(), {
+        model: 'gpt-4o-mini-tts',
+        voice: 'coral',
+        input: 'Hello, world!',
+        response_format: 'mp3',
+      });
+      return new Response(Uint8Array.from([104, 101, 108, 108, 111]), {
+        headers: { 'Content-Type': 'audio/mpeg', 'x-request-id': 'tts-request' },
+      });
+    },
   });
+  assert.equal(result.requestId, 'tts-request');
   assert.equal(result.mimeType, 'audio/mpeg');
   assert.deepEqual([...new Uint8Array(result.audio)], [104, 101, 108, 108, 111]);
   await assert.rejects(

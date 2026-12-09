@@ -7,6 +7,9 @@ umask 077
   printf 'DEEPSEEK_API_KEY=%s\n' "${DEEPSEEK_API_KEY:-}"
   printf 'OPENAI_API_KEY=%s\n' "${OPENAI_API_KEY:-}"
   printf 'FAMILY_SESSION_SECRET=%s\n' "${FAMILY_SESSION_SECRET:-}"
+  # 语音密钥只在运行时写入 workerd，避免进入镜像层、仓库和构建日志。
+  printf 'OPENAI_SPEECH_API_KEY=%s\n' "${OPENAI_SPEECH_API_KEY:-}"
+  printf 'OPENAI_TTS_VOICE=%s\n' "${OPENAI_TTS_VOICE:-}"
 } > /app/.dev.vars
 
 exec pnpm exec wrangler dev \
