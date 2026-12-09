@@ -1,4 +1,6 @@
 export type * from './organization.js';
+export * from './storybook.js';
+export * from './photo.js';
 export type {
   PublicContractMap,
   LiveResponse,
