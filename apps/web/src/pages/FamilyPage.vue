@@ -12,10 +12,89 @@ import {
   FAMILY_CONSENTS,
   FAMILY_POLICY_VERSION,
 } from '@telltale/contracts/family-options';
+import { FamilyApi } from '../family/api';
+import AdultProof from '../family/AdultProof.vue';
 import { familyModel } from '../family/model';
 import SitePage from './SitePage.vue';
 
-const model = familyModel();
+const proof = ref<InstanceType<typeof AdultProof>>();
+const api = new FamilyApi();
+api.confirmCode = async (purpose) => (await proof.value?.ask(purpose)) ?? '';
+const model = familyModel(api);
+const enteredCode = ref(''),
+  issuedCode = ref(''),
+  invitation = ref(''),
+  accountError = ref(''),
+  accountBusy = ref(false),
+  recordsOpen = ref(false);
+let viewTimer: ReturnType<typeof setTimeout> | undefined;
+let accountGeneration = 0;
+function clearAccount() {
+  accountGeneration++;
+  accountBusy.value = false;
+  proof.value?.cancel();
+  enteredCode.value = issuedCode.value = invitation.value = accountError.value = '';
+  shareRecipient.value = shareToken.value = dataNotice.value = '';
+  closeRecords();
+  model.clear();
+}
+async function accountAction(
+  action: 'register' | 'join' | 'login' | 'invite' | 'revoke' | 'logout',
+) {
+  if (accountBusy.value) return;
+  const generation = ++accountGeneration;
+  accountBusy.value = true;
+  accountError.value = '';
+  const code = enteredCode.value.trim();
+  enteredCode.value = '';
+  try {
+    if (action === 'logout') {
+      await api.logout();
+      if (generation === accountGeneration) clearAccount();
+      return;
+    }
+    if (action === 'invite' || action === 'revoke') {
+      const result = await api.invitation(action === 'revoke');
+      if (generation === accountGeneration) invitation.value = result.code ?? '';
+      return;
+    }
+    const result = await api.authenticate(action, code);
+    if (generation !== accountGeneration) return;
+    issuedCode.value = result;
+    await model.load();
+  } catch (cause) {
+    if (generation === accountGeneration)
+      accountError.value = cause instanceof Error ? cause.message : '操作未完成。';
+  } finally {
+    if (generation === accountGeneration) accountBusy.value = false;
+  }
+}
+function closeRecords() {
+  if (viewTimer) clearTimeout(viewTimer);
+  api.closeRecords();
+  recordsGeneration++;
+  recordsOpen.value = recordsBusy.value = false;
+  records.value = [];
+  reviews.value = [];
+  suggestion.value = null;
+  shares.value = [];
+  shareToken.value = shareRecipient.value = recordsError.value = '';
+}
+async function openRecords() {
+  closeRecords();
+  const id = selectedId.value,
+    generation = recordsGeneration;
+  try {
+    await api.openRecords(id);
+    if (generation !== recordsGeneration || id !== selectedId.value) return;
+    recordsOpen.value = true;
+    viewTimer = setTimeout(closeRecords, 600000);
+    await loadRecords();
+  } catch (cause) {
+    if (generation === recordsGeneration)
+      recordsError.value = cause instanceof Error ? cause.message : '无法打开记录。';
+  }
+}
 const {
   family,
   selectedId,
@@ -86,7 +165,7 @@ function reload() {
 function hide() {
   if (document.hidden) {
     cancel();
-    model.clear();
+    clearAccount();
   }
 }
 async function loadRecords() {
@@ -222,7 +301,7 @@ function deleteFamily() {
         childId: null,
         confirmation: true,
       });
-      model.clear();
+      clearAccount();
       dataNotice.value = '家庭删除任务已完成。';
     } catch (value) {
       recordsError.value = value instanceof Error ? value.message : '家庭资料没有删除。';
@@ -230,14 +309,6 @@ function deleteFamily() {
       dataBusy.value = false;
     }
   });
-}
-async function finishReview(item: ReviewItem, status: 'completed' | 'skipped') {
-  const result = await model.completeReview({
-    operationId: crypto.randomUUID(),
-    reviewId: item.id,
-    status,
-  });
-  if (result) reviews.value = reviews.value.filter((current) => current.id !== result.id);
 }
 async function updateSuggestion(action: 'adopt' | 'clear' | 'helpful' | 'not_helpful') {
   if (!suggestion.value) return;
@@ -248,15 +319,16 @@ async function updateSuggestion(action: 'adopt' | 'clear' | 'helpful' | 'not_hel
   });
   if (result) suggestion.value = result;
 }
-const leave = () => model.clear();
+const leave = () => clearAccount();
 onMounted(() => {
   void model.load();
   document.addEventListener('visibilitychange', hide);
   window.addEventListener('pagehide', leave);
 });
-watch([family, selectedId], () => void loadRecords());
+// 切换儿童和重新载入授权后，上一页的视图令牌和任何迟到结果都必须失效。
+watch([family, selectedId], closeRecords, { flush: 'sync' });
 onUnmounted(() => {
-  model.clear();
+  clearAccount();
   document.removeEventListener('visibilitychange', hide);
   window.removeEventListener('pagehide', leave);
 });
@@ -267,8 +339,40 @@ const startLabels = { new: '刚刚开始', words: '认识一些词语', sentence
 <template>
   <SitePage title="家庭档案与授权">
     <p class="family-intro">由成人管理昵称和学习设置，逐项决定可以保存和使用的资料。</p>
+    <AdultProof ref="proof" />
+    <p v-if="accountError" class="family-message" role="alert">{{ accountError }}</p>
+    <section v-if="issuedCode || invitation" class="family-message" aria-live="polite">
+      <h2>{{ issuedCode ? '请先保存你的个人登录码' : '一次性邀请码' }}</h2>
+      <p>
+        {{
+          issuedCode
+            ? '只显示一次。请保存在密码管理器中，登录及返回成人模式都要用到。不要交给儿童或其他成人。'
+            : '请私下交给受邀成人，15 分钟内有效。对方加入后会获得独立登录码。'
+        }}
+      </p>
+      <input
+        aria-label="本次生成的凭据"
+        class="account-input"
+        readonly
+        :value="issuedCode || invitation"
+        @focus="($event.target as HTMLInputElement).select()"
+      />
+      <button
+        class="button outline compact"
+        @click="
+          issuedCode = '';
+          invitation = '';
+        "
+      >
+        已保存，隐藏
+      </button>
+    </section>
     <p v-if="busy" role="status">正在读取或保存，请稍候。</p>
-    <div v-if="error" class="family-message" role="alert">
+    <div
+      v-if="error && !['FAMILY_IDENTITY_REQUIRED', 'SESSION_EXPIRED'].includes(errorCode)"
+      class="family-message"
+      role="alert"
+    >
       <p>{{ error }}</p>
       <p v-if="conflict">你的编辑仍保留在本页。请先重新读取，核对最新内容后再修改。</p>
       <button v-if="pending" class="button outline" :disabled="busy" @click="model.retry">
@@ -278,7 +382,41 @@ const startLabels = { new: '刚刚开始', words: '认识一些词语', sentence
     <p v-if="notice" class="family-message" role="status">{{ notice }}</p>
     <section v-if="!ready" class="paper-card family-gate">
       <h2>{{ errorCode === 'ADULT_REQUIRED' ? '请交给成人处理' : '查看家庭资料' }}</h2>
-      <p>只有完成家庭登录的成人可以查看档案。临时课堂不使用儿童的长期资料。</p>
+      <p>首次使用可创建家庭。每位成人独立登录，同一家庭的成人可以共同管理儿童档案。</p>
+      <form v-if="!busy" @submit.prevent="accountAction('login')">
+        <label for="family-key">个人登录码或一次性邀请码</label>
+        <input
+          id="family-key"
+          v-model.trim="enteredCode"
+          class="account-input"
+          type="password"
+          maxlength="80"
+          autocomplete="off"
+          autocapitalize="none"
+          placeholder="粘贴完整的码"
+        />
+        <div class="action-row">
+          <button class="button primary" type="submit" :disabled="accountBusy || !enteredCode">
+            登录家庭
+          </button>
+          <button
+            class="button outline"
+            type="button"
+            :disabled="accountBusy || !enteredCode"
+            @click="accountAction('join')"
+          >
+            接受邀请
+          </button>
+          <button
+            class="button outline"
+            type="button"
+            :disabled="accountBusy"
+            @click="accountAction('register')"
+          >
+            创建新家庭
+          </button>
+        </div>
+      </form>
       <div class="action-row">
         <button class="button outline" :disabled="busy" @click="model.load">重新读取</button>
         <RouterLink class="button primary" to="/course">使用临时课堂</RouterLink>
@@ -299,6 +437,29 @@ const startLabels = { new: '刚刚开始', words: '认识一些词语', sentence
         </div>
         <button class="button outline compact" :disabled="busy || Boolean(pending)" @click="reload">
           重新读取
+        </button>
+      </div>
+      <div class="action-row">
+        <button
+          class="button outline compact"
+          :disabled="accountBusy || !!issuedCode"
+          @click="accountAction('invite')"
+        >
+          邀请成人加入
+        </button>
+        <button
+          class="button outline compact"
+          :disabled="accountBusy"
+          @click="accountAction('revoke')"
+        >
+          撤销未使用的邀请
+        </button>
+        <button
+          class="button outline compact"
+          :disabled="accountBusy"
+          @click="accountAction('logout')"
+        >
+          退出登录
         </button>
       </div>
       <section class="family-profiles" aria-labelledby="profiles-title">
@@ -382,9 +543,13 @@ const startLabels = { new: '刚刚开始', words: '认识一些词语', sentence
       </section>
       <section v-if="selectedId" class="family-records" aria-labelledby="records-title">
         <h2 id="records-title">学习记录与复习</h2>
+        <button v-if="!recordsOpen" class="button outline" @click="openRecords">
+          验证并查看记录
+        </button>
+        <button v-else class="button outline compact" @click="closeRecords">关闭记录</button>
         <p v-if="recordsBusy" role="status">正在读取这名儿童的记录。</p>
         <p v-if="recordsError" class="family-message" role="alert">{{ recordsError }}</p>
-        <template v-else>
+        <template v-if="recordsOpen && !recordsBusy">
           <p v-if="!records.length" class="small">还没有已保存的跨课记录。</p>
           <article v-for="record in records" :key="record.id" class="family-record">
             <strong>{{ record.status === 'completed' ? '已完成课程' : '提前结束课程' }}</strong>
@@ -399,14 +564,7 @@ const startLabels = { new: '刚刚开始', words: '认识一些词语', sentence
             <article v-for="item in reviews" :key="item.id" class="family-record">
               <strong>{{ item.word }}</strong>
               <span class="small">来自上一节课，已满足24小时等待</span>
-              <div class="action-row">
-                <button class="button primary compact" @click="finishReview(item, 'completed')">
-                  记录完成
-                </button>
-                <button class="button outline compact" @click="finishReview(item, 'skipped')">
-                  暂时跳过
-                </button>
-              </div>
+              <p class="small">在新课程里独立完成新题后，由系统自动确认复习表现。</p>
             </article>
           </div>
           <div v-if="suggestion" class="family-suggestion">
@@ -432,7 +590,10 @@ const startLabels = { new: '刚刚开始', words: '认识一些词语', sentence
           分享只包含当前儿童的学习记录编号范围。当前环境不会代发短信，接收人验证和媒体存储仍需可用的正式资源。
         </p>
         <p v-if="dataNotice" class="family-message" role="status">{{ dataNotice }}</p>
-        <div v-if="family.consents.artworkSharing.granted" class="family-data-card">
+        <p v-if="family.consents.artworkSharing.granted && !recordsOpen" class="small">
+          请先验证并查看记录，再选择分享内容。
+        </p>
+        <div v-if="family.consents.artworkSharing.granted && recordsOpen" class="family-data-card">
           <h3>创建指定分享</h3>
           <label for="share-recipient">接收人提示</label>
           <input
@@ -561,6 +722,16 @@ const startLabels = { new: '刚刚开始', words: '认识一些词语', sentence
 </template>
 
 <style scoped>
+.account-input {
+  display: block;
+  width: 100%;
+  padding: 0.875rem;
+  margin: 0.65rem 0 1rem;
+  border: 1px solid var(--control-border);
+  border-radius: 12px;
+  background: white;
+  font: inherit;
+}
 .family-intro {
   max-width: 42rem;
   margin-bottom: 1.5rem;

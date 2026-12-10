@@ -1,0 +1,67 @@
+<script setup lang="ts">
+import { nextTick, onUnmounted, ref } from 'vue';
+const modal = ref<HTMLDialogElement>();
+const code = ref(''),
+  purpose = ref('');
+let resolve: ((value: string) => void) | undefined;
+function finish(accepted = false) {
+  const value = accepted ? code.value.trim() : '';
+  code.value = '';
+  modal.value?.close();
+  resolve?.(value);
+  resolve = undefined;
+}
+async function ask(label: string) {
+  if (resolve) return '';
+  purpose.value = label;
+  await nextTick();
+  if (!modal.value) return '';
+  modal.value.showModal();
+  modal.value.querySelector('input')?.focus();
+  return new Promise<string>((done) => {
+    resolve = done;
+  });
+}
+// 只在本次操作期间持有登录码，取消、离开、切换到后台均清空。
+const cancel = () => finish();
+const hide = () => {
+  if (document.hidden) cancel();
+};
+document.addEventListener('visibilitychange', hide);
+onUnmounted(() => {
+  document.removeEventListener('visibilitychange', hide);
+  cancel();
+});
+defineExpose({ ask, cancel });
+</script>
+<template>
+  <dialog ref="modal" class="app-dialog" aria-labelledby="proof-title" @cancel.prevent="cancel">
+    <form @submit.prevent="finish(true)">
+      <h2 id="proof-title">请成人验证</h2>
+      <p>{{ purpose }}</p>
+      <label
+        >个人登录码<input
+          v-model.trim="code"
+          type="password"
+          required
+          maxlength="80"
+          autocomplete="off"
+          autocapitalize="none"
+      /></label>
+      <div class="action-row">
+        <button class="button outline" type="button" @click="cancel">取消</button>
+        <button class="button primary" type="submit" :disabled="!code">验证并继续</button>
+      </div>
+    </form>
+  </dialog>
+</template>
+<style scoped>
+input {
+  display: block;
+  width: 100%;
+  margin: 0.5rem 0 1rem;
+  padding: 0.75rem;
+  border: 1px solid var(--control-border);
+  border-radius: 10px;
+}
+</style>
