@@ -4,6 +4,10 @@ import type { OrgMember } from '@telltale/contracts';
 import BudgetPanel from './BudgetPanel.vue';
 import AdminReceipts from './AdminReceipts.vue';
 import type { Workspace } from './workspace';
+import ImpactPanel from './impact/ImpactPanel.vue';
+import ServicePanel from './impact/ServicePanel.vue';
+const tabs = { manage: '志愿者与预算', impact: '公益统计', service: '志愿服务' };
+const tab = ref<keyof typeof tabs>('manage');
 const { desk } = defineProps<{ desk: Workspace }>();
 const state = desk.state;
 const group = ref('');
@@ -34,7 +38,23 @@ function revoke() {
 }
 </script>
 <template>
-  <div class="desk">
+  <nav class="tabs" aria-label="管理工作台">
+    <button
+      v-for="(label, id) in tabs"
+      :key="id"
+      :aria-pressed="tab === id"
+      :disabled="state.busy"
+      @click="
+        tab = id;
+        state.notice = state.error = '';
+      "
+    >
+      {{ label }}
+    </button>
+  </nav>
+  <ImpactPanel v-if="tab === 'impact'" :desk="desk" />
+  <ServicePanel v-else-if="tab === 'service'" :desk="desk" />
+  <div v-else class="desk">
     <div class="stack">
       <form class="sheet stack" autocomplete="off" @submit.prevent="invite">
         <h2>邀请志愿者</h2>

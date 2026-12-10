@@ -3,10 +3,31 @@ defineOptions({ name: 'GroupClassroom' });
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import type { OrgSession } from '@telltale/contracts';
 import type { Workspace } from './workspace';
-const { desk, lesson } = defineProps<{ desk: Workspace; lesson: OrgSession }>();
+import StoryReader from './reader/StoryReader.vue';
+import { useEditionPhoto } from './photos';
+import { clips, illustration, type Library, type Edition } from './library';
+const { desk, lesson, library } = defineProps<{
+  desk: Workspace;
+  lesson: OrgSession;
+  library: Library;
+}>();
+const edition = ref<Edition>();
+const reading = ref(false);
+const audio = computed(() => (edition.value?.book ? clips(edition.value.book, media.value) : []));
+const feedback = desk.state;
+const media = computed(() => library.assets(lesson.sessionId, edition.value?.version ?? 0));
+useEditionPhoto(desk, lesson.sessionId, edition, media);
+onMounted(async () => {
+  try {
+    edition.value = await desk.request<Edition>('book', { sessionId: lesson.sessionId });
+  } catch {
+    feedback.error = '绘本暂不可用，可继续使用带课提示。';
+  }
+});
 const emit = defineEmits<{ updated: [lesson: OrgSession] }>();
 const pin = ref('');
 const closing = ref(false);
+const games = ref(0);
 const index = ref(0);
 const now = ref(Date.now());
 let clock: number;
@@ -45,7 +66,11 @@ function act(command: 'pause' | 'resume' | 'rotate' | 'finish' | 'refresh') {
         ? await desk.request<OrgSession>('session', { sessionId })
         : await desk.request<OrgSession>(
             'advance',
-            { sessionId, command, ...(command === 'finish' ? { pin: secret } : {}) },
+            {
+              sessionId,
+              command,
+              ...(command === 'finish' ? { pin: secret, games: games.value } : {}),
+            },
             lesson.version,
           );
     now.value = Date.now();
@@ -55,6 +80,22 @@ function act(command: 'pause' | 'resume' | 'rotate' | 'finish' | 'refresh') {
 </script>
 <template>
   <section class="stack">
+    <template v-if="edition?.book">
+      <button class="action" :disabled="lesson.phase === 'paused'" @click="reading = true">
+        打开绘本 · {{ edition.book.titleZh }}
+      </button>
+      <StoryReader
+        v-if="reading"
+        :book="edition.book"
+        :artwork="illustration(edition.book, media)"
+        :size="lesson.size"
+        :audio="audio"
+        :pages="media.pages"
+        :starting-turn="lesson.turn"
+        @exit="reading = false"
+        @progress="games = Math.max(games, $event)"
+      />
+    </template>
     <div class="between">
       <h1>第 {{ lesson.turn + 1 }} 轮 · 伙伴故事会</h1>
       <div class="flex">

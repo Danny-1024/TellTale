@@ -1,15 +1,32 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, ref, onBeforeUnmount } from 'vue';
+import BookStudio from './BookStudio.vue';
+import { createLibrary } from './library';
+const library = createLibrary();
+const studio = ref<OrgSession>();
+onBeforeUnmount(library.dispose);
 import type { OrgConsent, OrgPlan, OrgSession } from '@telltale/contracts';
 import type { Workspace } from './workspace';
 import Classroom from './Classroom.vue';
 import PlanBoard from './PlanBoard.vue';
 import ConsentPanel from './ConsentPanel.vue';
+import PhotoShelf from './PhotoShelf.vue';
 
 const { desk } = defineProps<{ desk: Workspace }>();
 const state = desk.state;
-const tab = ref<'prep' | 'consent' | 'schedule'>('prep');
-const tabs = { prep: '准备教案', consent: '授权登记', schedule: '小组课堂' };
+import ImpactPanel from './impact/ImpactPanel.vue';
+import RecordPanel from './impact/RecordPanel.vue';
+import ServicePanel from './impact/ServicePanel.vue';
+const record = ref<OrgSession>();
+const tabs = {
+  prep: '准备教案',
+  consent: '授权登记',
+  schedule: '小组课堂',
+  impact: '公益统计',
+  service: '志愿服务',
+  photos: '小组图库',
+};
+const tab = ref<keyof typeof tabs>('prep');
 const ready = ref(false);
 const dirty = ref(false);
 const plans = ref<OrgPlan[]>([]);
@@ -125,6 +142,7 @@ function advance(session: OrgSession, command: 'confirm' | 'clean') {
     );
     show(next);
     if (command === 'clean') {
+      library.clear(session.sessionId);
       state.notice = '课次已清理。请退出工作台后再交给下一组。';
       if (!ready.value) await reload();
     }
@@ -132,12 +150,46 @@ function advance(session: OrgSession, command: 'confirm' | 'clean') {
 }
 </script>
 <template>
-  <Classroom v-if="active" :key="active.sessionId" :lesson="active" :desk="desk" @updated="show" />
+  <Classroom
+    v-if="active"
+    :key="active.sessionId"
+    :lesson="active"
+    :library="library"
+    :desk="desk"
+    @updated="show"
+  />
+  <RecordPanel
+    v-else-if="record"
+    :key="record.sessionId"
+    :lesson="record"
+    :desk="desk"
+    @back="
+      record = undefined;
+      state.notice = state.error = '';
+    "
+  />
+  <BookStudio
+    v-else-if="studio"
+    :key="studio.sessionId"
+    :lesson="studio"
+    :desk="desk"
+    :library="library"
+    @back="
+      studio = undefined;
+      state.error = state.notice = '';
+    "
+  />
   <div v-else class="stack">
     <div class="between">
       <h1>
         {{
-          tab === 'prep' ? '准备一节故事课' : tab === 'consent' ? '学习编号与授权' : '安排小组课堂'
+          tab === 'prep'
+            ? '准备一节故事课'
+            : tab === 'consent'
+              ? '学习编号与授权'
+              : tab === 'schedule'
+                ? '安排小组课堂'
+                : tabs[tab]
         }}
       </h1>
       <button :disabled="state.busy || dirty" @click="desk.run(reload)">重新读取</button>
@@ -167,6 +219,9 @@ function advance(session: OrgSession, command: 'confirm' | 'clean') {
       :items="items"
       @updated="updateConsent"
     />
+    <ImpactPanel v-else-if="ready && tab === 'impact'" :desk="desk" @record="record = $event" />
+    <ServicePanel v-else-if="ready && tab === 'service'" :desk="desk" />
+    <PhotoShelf v-else-if="ready && tab === 'photos'" :desk="desk" />
     <div v-else-if="tab === 'schedule'" class="desk">
       <form
         v-if="ready && plans.length"
@@ -236,8 +291,22 @@ function advance(session: OrgSession, command: 'confirm' | 'clean') {
             >{{ s.groupId }} 组 · {{ s.minutes }} 分钟 · 教案第 {{ s.planVersion }} 版<br />课次
             {{ s.sessionId }}</small
           >
+          <button
+            :disabled="state.busy"
+            @click="
+              studio = s;
+              state.notice = state.error = '';
+            "
+          >
+            {{ s.phase === 'prepared' ? '制作本课绘本' : '绘本下载与打印' }}
+          </button>
+          <button v-if="s.phase === 'closed'" :disabled="state.busy" @click="record = s">
+            课后与测评
+          </button>
           <template v-if="s.phase === 'prepared'">
-            <p>请确认每个环节适合本组。开课后只显示座位、角色和带课提示，结课需验证成人口令。</p>
+            <p>
+              可先准备绘本，也可以只使用教案。确认开课后只能阅读已审核的版本，结课需验证成人口令。
+            </p>
             <details>
               <summary>核对六个环节</summary>
               <div v-for="step in s.steps" :key="step.title" class="rule">
