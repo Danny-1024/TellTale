@@ -1,3 +1,5 @@
+import { learningEvidence, meaningKey, type FamilyCourse } from './learning';
+import { unwrap } from './account-http';
 import { DurableObject } from 'cloudflare:workers';
 import { z } from 'zod';
 import { hasContactInformation, inspectStoryInput } from '@telltale/contracts';
@@ -48,6 +50,8 @@ interface RoomState {
   mode: 'adult' | 'child';
   phase: CourseSnapshot['phase'];
   kind: CourseSnapshot['kind'];
+  family?: FamilyCourse;
+  learningStarted?: number;
   settings: CourseSnapshot['settings'];
   content: ReviewContent | null;
   raw: GeneratedStory | null;
@@ -68,12 +72,14 @@ interface RoomState {
   leaseUntil: number;
   attempts: CourseAttempt[];
   reviewAttempts?: CourseAttempt[];
-  events: { kind: string; targetId: string }[];
+  events: { kind: string; targetId: string; at?: string }[];
   seen: Record<string, { hash: string; value: unknown }>;
   generationCount: number;
   summary: CourseSummary | null;
 }
 interface Identity {
+  account?: { sessionHash: string; childId: string | null; mode: 'adult' | 'child' };
+  adultProof?: string;
   cookieHash: string;
   csrf: string;
   runtime: string;
@@ -182,6 +188,15 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
       mode: state.mode,
       phase: state.phase,
       kind: state.kind,
+      ...(state.family && state.mode === 'adult'
+        ? {
+            familyPreparation: {
+              voiceInput: state.family.voiceInput,
+              reviewWords: state.family.reviewWords.map((w) => w.word),
+              ...(state.family.suggestion ? { suggestion: state.family.suggestion } : {}),
+            },
+          }
+        : {}),
       settings: state.settings,
       lesson:
         canRead && ['learning', 'finished'].includes(state.phase) ? state.content!.lesson : null,
@@ -209,6 +224,7 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
     id: string;
     cookieHash: string;
     kind: RoomState['kind'];
+    family?: FamilyCourse;
     settings: RoomState['settings'];
   }) {
     requireCondition(!this.read(), 409, 'SESSION_EXISTS', '课程已存在。');
@@ -247,6 +263,23 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
       'SESSION_EXPIRED',
       '本课已结束或已过期，请成人重新准备课程。',
     );
+    if (state.family) {
+      // 即使临时课堂 Cookie 尚在，家庭注销、切换档案或撤回授权也应立即关闭原课。
+      requireCondition(
+        identity.account &&
+          equalToken(identity.account.sessionHash, state.family.sessionHash) &&
+          identity.account.childId === state.family.childId,
+        401,
+        'SESSION_EXPIRED',
+        '家庭课堂已结束，请重新登录。',
+      );
+      requireCondition(
+        identity.account.mode === state.mode,
+        403,
+        'MODE_CHANGED',
+        '本课模式已切换，请重新打开。',
+      );
+    }
     if (write)
       requireCondition(
         equalToken(state.csrf, identity.csrf),
@@ -256,7 +289,39 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
       );
     return state;
   }
+  private async storeLearning(state: RoomState) {
+    if (!state.family || !state.summary || !state.content) return;
+    const { familyId, adultId, childId } = state.family;
+    const { record, approved } = await learningEvidence(
+      state.id,
+      childId,
+      state.learningStarted ?? state.createdAt,
+      state.content.lesson,
+      state.summary,
+      state.events,
+    );
+    unwrap(
+      await this.env.FAMILIES.getByName(familyId).recordLearning(
+        { familyId, adultId, mode: 'adult' },
+        record,
+        approved,
+      ),
+    );
+  }
   async handle(
+    action: string,
+    input: unknown,
+    identity: Identity,
+    requestHash: string,
+  ): Promise<Response> {
+    // 只有短事务需要串行切换模式，媒体和供应商等待不得占用整个课堂的请求队列。
+    if (identity.account && ['approve', 'unlock', 'finish'].includes(action))
+      return this.ctx.blockConcurrencyWhile(() =>
+        this.respond(action, input, identity, requestHash),
+      );
+    return this.respond(action, input, identity, requestHash);
+  }
+  private async respond(
     action: string,
     input: unknown,
     identity: Identity,
@@ -348,12 +413,26 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
     }
     if (action === 'unlock') {
       z.strictObject({}).parse(input);
-      // 切换入口不验证身份；学习中的切换会结束本课并保留已提交结果。
+      if (state.family && state.mode === 'child') {
+        const { familyId, sessionHash } = state.family;
+        unwrap(
+          await this.env.FAMILIES.getByName(familyId).accountAction(
+            familyId,
+            sessionHash,
+            'unlock',
+            identity.adultProof ?? '',
+            state.id,
+          ),
+        );
+      }
+      // 成人提前结束也只保存已经提交的学习事实。
       state.mode = 'adult';
       state.runtime = '';
       if (state.phase === 'learning') state.summary = this.summarize(state, 'early');
-      if (state.phase === 'learning') state.phase = 'finished';
+      const interrupted = state.phase === 'learning';
+      if (interrupted) state.phase = 'finished';
       this.save(state);
+      if (interrupted) await this.storeLearning(state);
       return Response.json({ session: this.snapshot(state, '') });
     }
     if (action === 'heartbeat') {
@@ -365,6 +444,7 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
       return Response.json({ expiresAt: state.leaseUntil });
     }
     if (action === 'close') {
+      if (state.family) adult();
       if (state.mode === 'child') child();
       this.deleteCourse();
       await this.ctx.storage.deleteAlarm();
@@ -391,6 +471,7 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
           '本次审核已失效，请重新检查当前内容。',
         );
       } else child();
+      if (action === 'finish') await this.storeLearning(state);
       return Response.json(existing.value);
     }
     requireCondition(
@@ -401,6 +482,8 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
     );
     let value: unknown;
     let discardImages = false;
+    if (state.family && state.phase === 'finished' && ['sample', 'generate'].includes(action))
+      throw new HttpError(409, 'COURSE_CLOSED', '请从儿童档案开始新课。');
     if (action === 'sample') {
       adult();
       // 缺省仍打开原来的公园示例，已有调用不需要额外字段。
@@ -415,6 +498,12 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
         409,
         'INVALID_TRANSITION',
         '请先结束当前处理。',
+      );
+      requireCondition(
+        !state.family?.reviewWords.length,
+        409,
+        'REVIEW_STORY_REQUIRED',
+        '已选复习词，请使用自编故事。',
       );
       state.content = sampleContent(data.sampleId);
       state.reviewAttempts = [];
@@ -726,6 +815,33 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
         'ILLUSTRATIONS_NOT_READY',
         '请先生成本课配图并通过文字和图片安全检查。',
       );
+      if (state.family) {
+        const { familyId, sessionHash, reviewWords } = state.family;
+        const lesson = state.content.lesson;
+        const focus = new Set(lesson.exercises.flatMap((e) => e.targetWordIds));
+        requireCondition(
+          reviewWords.every((w) =>
+            lesson.words.some(
+              (item) =>
+                focus.has(item.id) &&
+                meaningKey(w.word, w.meaning) === meaningKey(item.word, item.meaning),
+            ),
+          ),
+          422,
+          'CONTENT_CONSTRAINT_UNSATISFIED',
+          '重点练习词需要覆盖所选复习词及原词义。',
+        );
+        unwrap(
+          await this.env.FAMILIES.getByName(familyId).accountAction(
+            familyId,
+            sessionHash,
+            'lock',
+            '',
+            state.id,
+          ),
+        );
+      }
+      state.learningStarted = Date.now();
       state.phase = 'learning';
       state.mode = 'child';
       state.runtime = randomToken();
@@ -764,7 +880,11 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
           (event) => !(event.kind === 'favorite' && event.targetId === data.targetId),
         );
       else if (!state.events.some((e) => e.kind === data.kind && e.targetId === data.targetId))
-        state.events.push({ kind: data.kind, targetId: data.targetId });
+        state.events.push({
+          kind: data.kind,
+          targetId: data.targetId,
+          at: new Date().toISOString(),
+        });
       value =
         data.kind === 'hint' ? { hint: state.content!.hints[data.targetId] } : { recorded: true };
     } else if (action === 'answer') {
@@ -882,6 +1002,7 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
     await this.ctx.storage.setAlarm(
       state.job?.status === 'queued' ? Date.now() + 1 : Math.min(state.leaseUntil, state.expiresAt),
     );
+    if (action === 'finish') await this.storeLearning(state);
     return Response.json(value);
   }
   private summarize(
@@ -1087,6 +1208,7 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
             state.job.difficulty,
             state.job.deadline,
             correction,
+            state.family?.reviewWords,
           );
           const latest = this.read();
           if (!latest || latest.job?.id !== id || latest.job.status !== 'running') break;
@@ -1101,6 +1223,22 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
             latest.job.stage = '生成未完成';
             this.save(latest);
             break;
+          }
+          const requested = latest.family?.reviewWords ?? [];
+          if (requested.length) {
+            const words = result.content.lesson.words;
+            const targets = requested.map((w) =>
+              words.find(
+                (item) => meaningKey(item.word, item.meaning) === meaningKey(w.word, w.meaning),
+              ),
+            );
+            if (targets.some((t) => !t))
+              throw new ProviderError('CONTENT_CONSTRAINT_UNSATISFIED', true);
+            const ids = targets.map((t) => t!.id);
+            if (ids.length === 1) ids.push(words.find((w) => !ids.includes(w.id))!.id);
+            const focused = focusExercises(result.content, result.raw, ids);
+            result.content = focused.content;
+            result.raw = focused.raw;
           }
           latest.content = result.content;
           latest.raw = result.raw;

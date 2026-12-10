@@ -4,6 +4,7 @@ import { parseCookie, stringifySetCookie } from 'cookie';
 import { z } from 'zod';
 import {
   createSchema,
+  secureCookies,
   digest,
   HttpError,
   randomToken,
@@ -14,7 +15,7 @@ import {
 import type { IllustrationEnvironment } from './openai-images';
 import { familyHttp } from './family-http';
 import { familySpeechHttp } from './speech-http';
-import { accountHttp, readAccount, unwrap, verifyAdult } from './account-http';
+import { accountHttp, readAccount, requireWrite, unwrap, verifyAdult } from './account-http';
 export { CourseRoom, TrafficQuota } from './room';
 export { FamilyStore } from './family';
 export default {
@@ -171,20 +172,49 @@ export default {
           '请求来源验证失败。',
         );
       const input = write ? await readJson(request) : null;
-      const cookieName = url.protocol === 'https:' ? '__Host-telltale_session' : 'telltale_session';
+      const cookieName = secureCookies(request, env)
+        ? '__Host-telltale_session'
+        : 'telltale_session';
       if (pathname === '/api/v1/session' && write) {
         const data = createSchema.parse(input);
-        const ipHash = await digest(request.headers.get('cf-connecting-ip') ?? 'local');
+        if (data.kind === 'family') {
+          requireCondition(account, 401, 'SESSION_EXPIRED', '请先登录家庭。');
+          requireCondition(
+            account.principal.mode === 'adult',
+            403,
+            'ADULT_REQUIRED',
+            '进行中的家庭课程结束后才能切换儿童。',
+          );
+          requireWrite(request, account);
+        }
+        const ipHash = await digest(
+          data.kind === 'family'
+            ? 'family:' + account!.principal.familyId
+            : (request.headers.get('cf-connecting-ip') ?? 'local'),
+        );
         const quota = await env.QUOTAS.getByName(`creation:${ipHash}`).reserve(
           'creation',
-          5,
+          data.kind === 'family' ? 24 : 5,
           60 * 60_000,
           crypto.randomUUID(),
         );
         requireCondition(quota, 429, 'RATE_LIMITED', '创建课程过于频繁，请稍后再试。');
         const id = crypto.randomUUID();
         const secret = randomToken();
+        const family =
+          data.kind === 'family'
+            ? unwrap(
+                await env.FAMILIES.getByName(account!.principal.familyId).openCourse(
+                  account!.principal.familyId,
+                  account!.sessionHash,
+                  id,
+                  data.childId,
+                  data.reviewKeys,
+                ),
+              )
+            : undefined;
         const response = await env.COURSES.getByName(id).initialize({
+          ...(family ? { family } : {}),
           id,
           cookieHash: await digest(secret),
           kind: data.kind,
@@ -198,7 +228,7 @@ export default {
               name: cookieName,
               value: `${id}.${secret}`,
               httpOnly: true,
-              secure: url.protocol === 'https:',
+              secure: secureCookies(request, env),
               sameSite: 'lax',
               path: '/',
               maxAge: 4 * 60 * 60,
@@ -237,6 +267,18 @@ export default {
           cookieHash: await digest(secret!),
           csrf: request.headers.get('x-csrf-token') ?? '',
           runtime: request.headers.get('x-runtime-token') ?? '',
+          ...(account && account.courseId === id
+            ? {
+                account: {
+                  sessionHash: account.sessionHash,
+                  mode: account.principal.mode,
+                  childId: account.childId,
+                },
+              }
+            : {}),
+          ...(action === 'unlock'
+            ? { adultProof: await digest(request.headers.get('x-adult-code') ?? '') }
+            : {}),
         },
         await digest(`${action}:${JSON.stringify(input)}`),
       );
@@ -250,7 +292,7 @@ export default {
             value: '',
             path: '/',
             httpOnly: true,
-            secure: url.protocol === 'https:',
+            secure: secureCookies(request, env),
             sameSite: 'lax',
             maxAge: 0,
           }),

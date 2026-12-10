@@ -28,7 +28,9 @@ export const LearningRecordAttemptSchema = Type.Object(
 
 export const WordEvidenceSchema = Type.Object(
   {
-    wordKey: Type.String({ minLength: 1, maxLength: 120 }),
+    // 延迟复习保留同一儿童上次独立证据的记录编号，原始表现仍单独显示。
+    previousEvidenceId: Type.Optional(IdentifierSchema),
+    wordKey: Type.String({ minLength: 1, maxLength: 400 }),
     word: Type.String({ minLength: 1, maxLength: 80 }),
     status: Type.Union([
       Type.Literal('unpracticed'),
@@ -55,7 +57,7 @@ export const LearningRecordInputSchema = Type.Object(
     status: Type.Union([Type.Literal('completed'), Type.Literal('ended_early')]),
     startedAt: UtcTimestampSchema,
     finishedAt: UtcTimestampSchema,
-    attempts: Type.Array(LearningRecordAttemptSchema, { maxItems: 100 }),
+    attempts: Type.Array(LearningRecordAttemptSchema, { maxItems: 500 }),
     wordEvidence: Type.Array(WordEvidenceSchema, { maxItems: 100 }),
   },
   closed,
@@ -72,7 +74,7 @@ export const LearningRecordSchema = Type.Object(
     status: Type.Union([Type.Literal('completed'), Type.Literal('ended_early')]),
     startedAt: UtcTimestampSchema,
     finishedAt: UtcTimestampSchema,
-    attempts: Type.Array(LearningRecordAttemptSchema, { maxItems: 100 }),
+    attempts: Type.Array(LearningRecordAttemptSchema, { maxItems: 500 }),
     wordEvidence: Type.Array(WordEvidenceSchema, { maxItems: 100 }),
   },
   closed,
@@ -84,7 +86,7 @@ export const ReviewItemSchema = Type.Object(
     familyId: IdentifierSchema,
     childId: IdentifierSchema,
     sourceRecordId: IdentifierSchema,
-    wordKey: Type.String({ minLength: 1, maxLength: 120 }),
+    wordKey: Type.String({ minLength: 1, maxLength: 400 }),
     word: Type.String({ minLength: 1, maxLength: 80 }),
     dueAt: UtcTimestampSchema,
     status: Type.Union([Type.Literal('due'), Type.Literal('completed'), Type.Literal('skipped')]),

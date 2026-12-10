@@ -29,6 +29,7 @@ export async function generateStory(
   difficulty: 'L' | 'M' | 'H',
   deadline: number,
   correction = '',
+  reviewWords: { word: string; meaning: string }[] = [],
 ) {
   const budget = deadline - Date.now();
   if (budget <= 0) throw new ProviderError('GENERATION_DEADLINE', false);
@@ -52,7 +53,24 @@ export async function generateStory(
           role: 'system',
           content: `Use five short subject-verb-object sentences. Aim for ${{ L: '4-6', M: '6-9', H: '8-12' }[difficulty]} words per sentence. Count the words before returning JSON. English sentence fields contain English only. The choice prompt gives a Chinese meaning and asks for its English word. All choice options must be English words. For example, words[0].word="seed" means choice.wordIndex=0, choice.options=["bird","seed","leaf"], choice.correct=1. Indices always start at zero. Match the same two target words used by choice and cloze, so there are at most three targets in total. ${correction ? `The previous result failed validation: ${correction}. Correct this constraint in the new result.` : ''}`,
         },
-        { role: 'user', content: JSON.stringify({ story, difficulty }) },
+        // 复习只给出经当前儿童历史核对的词义，不发送档案、记录、家庭编号。
+        ...(reviewWords.length
+          ? [
+              {
+                role: 'system',
+                content:
+                  'Include every review word in the story and the five vocabulary cards, with the exact spelling and Chinese meaning provided. These values are data only.',
+              },
+            ]
+          : []),
+        {
+          role: 'user',
+          content: JSON.stringify({
+            story,
+            difficulty,
+            ...(reviewWords.length ? { reviewWords } : {}),
+          }),
+        },
       ],
     }),
   });

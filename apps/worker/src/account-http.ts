@@ -1,6 +1,14 @@
 import { parseCookie, stringifySetCookie } from 'cookie';
 import { z } from 'zod';
-import { digest, equalToken, HttpError, randomToken, readJson, requireCondition } from './security';
+import {
+  secureCookies,
+  digest,
+  equalToken,
+  HttpError,
+  randomToken,
+  readJson,
+  requireCondition,
+} from './security';
 import { INVITE_SECONDS, SESSION_SECONDS, type AccountSession } from './family-accounts';
 import type { FamilyResult } from './family';
 
@@ -16,15 +24,15 @@ const auth = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('login'), code: z.string().regex(codePattern) }),
   z.strictObject({ action: z.literal('join'), code: z.string().regex(codePattern) }),
 ]);
-const cookieName = (request: Request) =>
-  new URL(request.url).protocol === 'https:' ? '__Host-telltale_family' : 'telltale_family';
-function sessionCookie(request: Request, value: string) {
+const cookieName = (request: Request, env: Env) =>
+  secureCookies(request, env) ? '__Host-telltale_family' : 'telltale_family';
+function sessionCookie(request: Request, env: Env, value: string) {
   return stringifySetCookie({
-    name: cookieName(request),
+    name: cookieName(request, env),
     value,
     path: '/',
     httpOnly: true,
-    secure: new URL(request.url).protocol === 'https:',
+    secure: secureCookies(request, env),
     sameSite: 'lax',
     maxAge: value ? SESSION_SECONDS : 0,
   });
@@ -57,7 +65,7 @@ export function requireWrite(request: Request, session?: AccountSession) {
 }
 // 家庭编号仅用于路由，只有命中 SQLite 中未到期、未撤销的随机会话才能获取身份。
 export async function readAccount(request: Request, env: Env): Promise<AccountSession | undefined> {
-  const token = parseCookie(request.headers.get('cookie') ?? '')[cookieName(request)] ?? '';
+  const token = parseCookie(request.headers.get('cookie') ?? '')[cookieName(request, env)] ?? '';
   const match = sessionPattern.exec(token);
   if (!match || !z.uuid().safeParse(match[1]).success) return;
   const familyId = match[1]!;
@@ -137,7 +145,7 @@ export async function accountHttp(
         csrf: current.csrf,
         ...(code ? { code } : {}),
       },
-      { status: 201, headers: { ...headers, 'Set-Cookie': sessionCookie(request, token) } },
+      { status: 201, headers: { ...headers, 'Set-Cookie': sessionCookie(request, env, token) } },
     );
   }
   requireCondition(session, 401, 'SESSION_EXPIRED', '请登录家庭。');
@@ -154,7 +162,7 @@ export async function accountHttp(
     unwrap(await service.accountAction(familyId, session.sessionHash, 'logout', ''));
     return Response.json(
       { closed: true },
-      { headers: { ...headers, 'Set-Cookie': sessionCookie(request, '') } },
+      { headers: { ...headers, 'Set-Cookie': sessionCookie(request, env, '') } },
     );
   }
   requireCondition(mode === 'adult', 403, 'ADULT_REQUIRED', '请返回成人模式。');

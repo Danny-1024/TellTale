@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
-import { verifyAccounts } from './family-browser-client.mjs';
+import { verifyLearning, verifyAccounts } from './family-browser-client.mjs';
 
 // 打包正式入口，避免使用本地固定身份的演示适配器。
 export function createFamilyWorker(t, extras = {}) {
@@ -54,3 +54,26 @@ test(
     await verifyAccounts('https://telltale.test', (url, options) => mf.dispatchFetch(url, options));
   },
 );
+test('课程真实作答写入指定儿童，拒绝手工完成及跨档案继承', { timeout: 90000 }, async (t) => {
+  const mf = createFamilyWorker(t);
+  await verifyLearning('https://telltale.test', (url, options) => mf.dispatchFetch(url, options));
+});
+test('容器传入的本地 HTTP 请求仍然设置 Secure 及主机限制', { timeout: 90000 }, async (t) => {
+  const mf = createFamilyWorker(t, { bindings: { TELLTALE_SECURE_COOKIES: '1' } });
+  const origin = 'http://127.0.0.1';
+  for (const [route, input] of [
+    ['family/session', { action: 'register' }],
+    ['session', { kind: 'class', settings: { showChinese: true, volume: 1, reduceMotion: true } }],
+  ]) {
+    const response = await mf.dispatchFetch(origin + '/api/v1/' + route, {
+      method: 'POST',
+      headers: { Origin: origin, 'X-Telltale-Request': '1', 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    });
+    assert.equal(response.status, 201);
+    const cookie = response.headers.get('set-cookie');
+    assert(
+      cookie.startsWith('__Host-') && cookie.includes('Secure') && cookie.includes('HttpOnly'),
+    );
+  }
+});

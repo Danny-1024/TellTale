@@ -1,14 +1,32 @@
 import { z } from 'zod';
 
+// Dokploy 在容器外终止 TLS，容器明确强制 Secure。只有本地开发的回环 HTTP 地址允许普通 Cookie。
+export function secureCookies(request: Request, env: Env) {
+  const url = new URL(request.url);
+  return (
+    ('TELLTALE_SECURE_COOKIES' in env && env.TELLTALE_SECURE_COOKIES === '1') ||
+    url.protocol === 'https:' ||
+    !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
+  );
+}
 export const settingsSchema = z.strictObject({
   showChinese: z.boolean(),
   volume: z.number().min(0).max(1),
   reduceMotion: z.boolean(),
 });
-export const createSchema = z.strictObject({
-  kind: z.enum(['sample', 'class']),
-  settings: settingsSchema,
-});
+export const createSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.enum(['sample', 'class']), settings: settingsSchema }),
+  z.strictObject({
+    kind: z.literal('family'),
+    settings: settingsSchema,
+    childId: z.uuid(),
+    reviewKeys: z
+      .array(z.string().min(1).max(400))
+      .max(3)
+      .refine((keys) => new Set(keys).size === keys.length)
+      .default([]),
+  }),
+]);
 export const uuid = z.uuid();
 export class HttpError extends Error {
   constructor(

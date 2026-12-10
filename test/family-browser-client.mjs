@@ -23,7 +23,8 @@ export function client(origin, transport = fetch) {
         Origin: origin,
         'X-Telltale-Request': '1',
         'Content-Type': 'application/json',
-        'X-CSRF-Token': family ? familyCsrf : courseCsrf,
+        'X-CSRF-Token':
+          family || (path === 'session' && body?.kind === 'family') ? familyCsrf : courseCsrf,
         ...(runtime && !family ? { 'X-Runtime-Token': runtime } : {}),
         ...(view && family ? { 'X-Record-View': view } : {}),
         ...(options.verify ? { 'X-Adult-Code': key } : {}),
@@ -45,20 +46,23 @@ export function client(origin, transport = fetch) {
       for (const header of response.headers.getSetCookie()) {
         const parsed = parseSetCookie(header);
         assert(parsed.httpOnly && parsed.path === '/');
-        if (origin.startsWith('https:')) assert(parsed.secure);
+        if (origin.startsWith('https:')) {
+          assert(parsed.secure, 'HTTPS requires Secure');
+          assert(parsed.name.startsWith('__Host-'), 'host-only cookie required');
+        }
         if (parsed.value) cookies.set(parsed.name, parsed.value);
         else cookies.delete(parsed.name);
       }
-      if (data.csrf) {
+      if (data?.csrf) {
         if (family) familyCsrf = data.csrf;
         else courseCsrf = data.csrf;
       }
-      if (data.runtime) runtime = data.runtime;
+      if (data?.runtime) runtime = data.runtime;
       if (path === 'family/session' && body) {
         key = data.code ?? body.code;
         view = '';
       }
-      if (data.view) view = data.view;
+      if (data?.view) view = data.view;
     }
     return data;
   };
@@ -151,5 +155,109 @@ export async function verifyAccounts(origin, transport) {
       await owner.request('family', undefined, 401);
       await owner.request('family/session', { action: 'login', code }, 401);
     }
+  }
+}
+
+// 测试用答题依据来自成人审核响应。儿童模式的请求只携带当前课堂凭据，不读取任何内部状态。
+export async function verifyLearning(origin, transport, hooks = {}) {
+  const parent = client(origin, transport);
+  await parent.request('family/session', { action: 'register' }, 201);
+  const settings = { showChinese: true, volume: 0.8, reduceMotion: true };
+  const req = parent.request;
+  const command = (name, body, status = 200) =>
+    req('course/' + name, { operationId: randomUUID(), ...body }, status);
+  let inChild = false;
+  try {
+    await parent.consent('learningRecords');
+    await parent.consent('artworkSharing');
+    await parent.consent('adultVoice');
+    const first = await parent.child('小兔验收'),
+      second = await parent.child('小猫验收');
+    const open = (id, reviewKeys = [], status = 201) =>
+      req('session', { kind: 'family', childId: id, settings, reviewKeys }, status);
+    assert.equal((await open(first)).session.kind, 'family');
+    const work = { parent, first, second, settings, command, req };
+    if (hooks.before) await hooks.before(work);
+    if (hooks.prepare) await hooks.prepare(work);
+    else await command('sample', { sampleId: 'park-morning' });
+    const review = await req('course/review');
+    const { lesson, answers } = review;
+    const revision = lesson.revision;
+    if (hooks.audio) await hooks.audio({ ...work, lesson });
+    const approval = await command('approve', { revision, checks: Array(5).fill(true), settings });
+    inChild = true;
+    assert.equal(approval.session.mode, 'child');
+    assert(
+      !/"(raw|answers|hints|adultId|childId|familyId|familyPreparation|sessionHash)"\s*:/.test(
+        JSON.stringify(approval.session),
+      ),
+    );
+    await req('family', undefined, 403);
+    await req('course/review', undefined, 403);
+    await req('course/unlock', {}, 403);
+    await open(second, [], 403);
+    if (hooks.child) await hooks.child({ ...work, lesson: approval.session.lesson });
+    for (const sentence of lesson.sentences)
+      await command('event', { kind: 'sentence', targetId: sentence.id });
+    await command('event', { kind: 'word', targetId: lesson.words[0].id });
+    await command('event', { kind: 'rest', targetId: '' });
+    let attempts = 0;
+    for (const exercise of lesson.exercises) {
+      const answer = answers[exercise.id];
+      for (const leftId of exercise.type === 'match' ? exercise.left.map((l) => l.id) : [null]) {
+        const optionId = leftId ? answer[leftId] : answer;
+        const result = await command('answer', {
+          revision,
+          exerciseId: exercise.id,
+          leftId,
+          optionId,
+          skip: false,
+        });
+        assert.equal(result.attempt.result, 'correct');
+        attempts++;
+      }
+    }
+    const finish = { operationId: randomUUID(), reason: 'completed' };
+    await req('course/finish', finish);
+    await req('course/finish', finish);
+    await req('course/unlock', {}, 200, { verify: true });
+    inChild = false;
+    await req('course/close', {});
+    await parent.authorize(first);
+    const records = await req('family/records?childId=' + first);
+    assert.equal(records.length, 1);
+    assert.equal(records[0].attempts.length, attempts);
+    assert.equal(records[0].contentVersionId, lesson.id);
+    assert(records[0].wordEvidence.some((w) => w.independentCount > 0));
+    assert.equal((await req('family/reviews?childId=' + first)).length, 0);
+    await req('family/records', {}, 403);
+    await req('family/reviews/complete', {}, 403);
+    const tip = await req('family/suggestion?childId=' + first);
+    await req('family/suggestions', {
+      operationId: randomUUID(),
+      suggestionId: tip.id,
+      action: 'adopt',
+    });
+    if (hooks.records) await hooks.records({ ...work, records });
+    await parent.authorize(second);
+    assert.equal((await req('family/records?childId=' + second)).length, 0);
+    assert.equal(await req('family/suggestion?childId=' + second), null);
+    const word = records[0].wordEvidence[0].wordKey;
+    await open(second, [word], 404);
+    const next = await open(first, [word]);
+    assert.equal(next.session.familyPreparation.reviewWords.length, 1);
+    assert(next.session.familyPreparation.suggestion.includes(tip.title));
+    await req('course/close', {});
+    await parent.consent('learningRecords', false);
+    assert.equal((await parent.family()).children.length, 0);
+    return {
+      attempts,
+      words: records[0].wordEvidence.length,
+      records: records.length,
+      isolated: true,
+    };
+  } finally {
+    if (inChild) await req('course/unlock', {}, 200, { verify: true });
+    await parent.remove();
   }
 }
