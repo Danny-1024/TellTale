@@ -25,6 +25,7 @@ const advance = z.strictObject({
   sessionId: z.uuid(),
   command: z.enum(['confirm', 'rotate', 'pause', 'resume', 'finish', 'clean']),
   pin: pin.optional(),
+  games: z.int().min(0).max(3).optional(),
 });
 const record = z.strictObject({
   sessionId: z.uuid(),
@@ -271,8 +272,10 @@ export class OrgClassroom {
         break;
       case 'clean':
         conflict(s.phase === 'closed' || s.phase === 'prepared');
-        if (s.phase === 'prepared')
+        if (s.phase === 'prepared') {
+          s.cancelled = true;
           this.sql.exec('DELETE FROM org_attendance WHERE session_id=?', sessionId);
+        }
         delete s.steps;
         s.phase = 'cleaned';
         break;

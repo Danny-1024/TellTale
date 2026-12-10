@@ -26,6 +26,7 @@ export interface OrgPlan extends OrgPlanInput {
   steps: OrgStep[];
 }
 export interface OrgSession {
+  cancelled?: true;
   steps?: OrgStep[];
   sessionId: string;
   activityId: string;

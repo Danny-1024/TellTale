@@ -1,4 +1,6 @@
 export type * from './organization.js';
+export type * from './impact-card.js';
+export * from './impact.js';
 export * from './storybook.js';
 export * from './photo.js';
 export type {
