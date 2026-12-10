@@ -2,6 +2,9 @@ import { DurableObject } from 'cloudflare:workers';
 import { z } from 'zod';
 import { OrgIdentity } from './org-identity';
 import { OrgClassroom } from './org-classroom';
+import { OrgBooks } from './org-books';
+import { OrgImpact } from './org-impact';
+import { OrgService } from './org-service';
 import { OrgPlans, type OrgPlanEnv } from './org-plans';
 import { HttpError, requireCondition } from './security';
 
@@ -49,11 +52,18 @@ export class OrgStore extends DurableObject<Config> {
   private identity: OrgIdentity;
   private plans: OrgPlans;
   private classroom: OrgClassroom;
+  private books: OrgBooks;
+  private impact: OrgImpact;
+  private service: OrgService;
   constructor(ctx: DurableObjectState, env: Config) {
     super(ctx, env);
     const sql = ctx.storage.sql;
     this.identity = new OrgIdentity(sql, env);
     this.plans = new OrgPlans(sql, env);
+    this.books = new OrgBooks(sql, env);
+    const stage = env.ORG_BUDGET_STAGE === 'pilot' ? 'pilot' : 'test';
+    this.service = new OrgService(sql, stage);
+    this.impact = new OrgImpact(sql, stage, this.service);
     this.classroom = new OrgClassroom(
       sql,
       (m, id) => this.plans.get(m, id),
@@ -81,6 +91,44 @@ export class OrgStore extends DurableObject<Config> {
         });
       }
       const member = this.identity.require(token);
+      if (action.startsWith('photo-')) {
+        requireCondition(!this.classroom.locked(member), 403, 'CLASS_ACTIVE', '请先结束儿童课堂。');
+        return {
+          status: 200,
+          body: this.ctx.storage.transactionSync(() =>
+            this.books.photos.execute(action, data, member, operationId, expectedVersion),
+          ),
+        };
+      }
+      if (action.startsWith('impact-') || action.startsWith('service-')) {
+        requireCondition(!this.classroom.locked(member), 403, 'CLASS_ACTIVE', '请先结束儿童课堂。');
+        const handler = action.startsWith('impact-') ? this.impact : this.service;
+        return {
+          status: 200,
+          body: this.ctx.storage.transactionSync(() =>
+            handler.execute(action, data, member, operationId, expectedVersion),
+          ),
+        };
+      }
+      if (action === 'book' || action.startsWith('book-')) {
+        const body = await this.books.execute(
+          action,
+          data,
+          member,
+          operationId,
+          expectedVersion,
+          (sessionId) =>
+            this.classroom.execute(
+              'session',
+              { sessionId },
+              this.identity.require(token),
+              operationId,
+              0,
+            ) as import('@telltale/contracts').OrgSession,
+          (planId) => this.plans.get(member, planId),
+        );
+        return { status: 200, body };
+      }
       if (planActions.has(action)) {
         const reauthorize = () => {
           const current = this.identity.require(token);
@@ -111,6 +159,11 @@ export class OrgStore extends DurableObject<Config> {
       return this.ctx.storage.transactionSync(() => {
         try {
           const body = this.classroom.execute(action, data, member, operationId, expectedVersion);
+          if (action === 'consent') this.impact.purge();
+          if (action === 'advance' && body && 'phase' in body)
+            this.impact.capture(body, String(data.command), Number(data.games ?? 0));
+          if (action === 'advance' && body && 'phase' in body && body.phase === 'cleaned')
+            this.books.clear(body.sessionId);
           return { status: 200, body };
         } catch (e) {
           // 口令失败次数须提交；其他异常回滚整个写入。
