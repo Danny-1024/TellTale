@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { nextTick, onUnmounted, ref } from 'vue';
 const modal = ref<HTMLDialogElement>();
+const isClassroom = ref(false);
 const code = ref(''),
   purpose = ref('');
 let resolve: ((value: string) => void) | undefined;
@@ -11,8 +12,9 @@ function finish(accepted = false) {
   resolve?.(value);
   resolve = undefined;
 }
-async function ask(label: string) {
+async function ask(label: string, classroom = false) {
   if (resolve) return '';
+  isClassroom.value = classroom;
   purpose.value = label;
   await nextTick();
   if (!modal.value) return '';
@@ -40,11 +42,14 @@ defineExpose({ ask, cancel });
       <h2 id="proof-title">请成人验证</h2>
       <p>{{ purpose }}</p>
       <label
-        >个人登录码<input
+        >{{ isClassroom ? '本课六位成人口令' : '个人登录码'
+        }}<input
           v-model.trim="code"
           type="password"
           required
-          maxlength="80"
+          :maxlength="isClassroom ? 6 : 80"
+          :inputmode="isClassroom ? 'numeric' : 'text'"
+          :pattern="isClassroom ? '[0-9]{6}' : undefined"
           autocomplete="off"
           autocapitalize="none"
       /></label>

@@ -16,6 +16,7 @@ import {
 
 const {
   proof,
+  classCode,
   stage,
   session,
   review,
@@ -349,6 +350,29 @@ function matchAnswer(item: StoryExercise, id: string) {
           {{ { L: '轻松', M: '适中', H: '挑战' }[difficulty] }}，可以在故事输入页调整。
         </p>
         <form @submit.prevent="create">
+          <fieldset
+            v-if="session?.kind !== 'family' && session?.phase !== 'prepare'"
+            class="settings"
+          >
+            <legend>临时课堂成人验证</legend>
+            <label
+              >本课六位数字口令
+              <input
+                v-model="classCode"
+                name="class-code"
+                type="password"
+                autocomplete="off"
+                inputmode="numeric"
+                required
+                pattern="[0-9]{6}"
+                maxlength="6"
+                aria-describedby="class-code-tip"
+              />
+            </label>
+            <p id="class-code-tip" class="small">
+              请成人设置并记好口令。返回成人设置和清理课堂时需要验证，连续输错五次会锁定十分钟。请勿使用生日或其他账户密码。
+            </p>
+          </fieldset>
           <fieldset class="settings">
             <legend>学习支持</legend>
             <label class="check"

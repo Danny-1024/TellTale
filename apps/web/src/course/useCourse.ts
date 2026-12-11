@@ -15,6 +15,13 @@ import { type SampleId } from './sampleCatalog';
 
 export function useCourse() {
   const proof = ref<InstanceType<typeof AdultProof>>();
+  // 本课口令只在成人设置阶段输入，提交或离开页面立即清除。
+  const classCode = ref('');
+  async function openClass(settings: CourseSnapshot['settings']) {
+    const pin = classCode.value;
+    classCode.value = '';
+    return api.createSession(settings, pin);
+  }
   const stage = ref('home');
   const session = ref<CourseSnapshot | null>(null);
   const review = ref<CourseReview | null>(null);
@@ -236,8 +243,7 @@ export function useCourse() {
       if (isClassicStoryId(book)) {
         // 首页已选择书目，保存本次显示设置后直接进入该书的成人审核。
         const selectedSettings = { ...settings.value };
-        if (session.value?.phase !== 'prepare')
-          await apply(await api.createSession(selectedSettings));
+        if (session.value?.phase !== 'prepare') await apply(await openClass(selectedSettings));
         await apply(await api.command('sample', { sampleId: book }));
         settings.value = selectedSettings;
         return;
@@ -247,7 +253,7 @@ export function useCourse() {
         move(chosen.value === 'sample' ? 'choose' : 'input');
         return;
       }
-      await apply(await api.createSession(settings.value));
+      await apply(await openClass(settings.value));
     });
   }
   async function chooseStory() {
@@ -490,9 +496,14 @@ export function useCourse() {
     } else await finish('completed');
   }
   async function returnToAdult() {
-    const needsCode = session.value?.kind === 'family' && session.value.mode === 'child';
+    const classroom = Boolean(session.value?.requiresAdultCode);
+    const needsCode =
+      (session.value?.kind === 'family' || classroom) && session.value?.mode === 'child';
     const code = needsCode
-      ? await proof.value?.ask('返回成人模式。学习中返回会结束本课，并保留已提交的练习。')
+      ? await proof.value?.ask(
+          '返回成人模式。学习中返回会结束本课，并保留已提交的练习。',
+          classroom,
+        )
       : '';
     if (needsCode && !code) throw new api.ApiError(400, 'CANCELLED', '已取消，仍在儿童模式。');
     return api.unlock(code ?? '');
@@ -525,7 +536,10 @@ export function useCourse() {
     await act(async () => {
       // 页面重新打开后运行令牌已失效，先恢复当前课堂再执行已确认的清理。
       const household = session.value?.kind === 'family';
-      if (stage.value === 'recover' || (household && session.value?.mode === 'child'))
+      if (
+        stage.value === 'recover' ||
+        ((household || session.value?.requiresAdultCode) && session.value?.mode === 'child')
+      )
         await returnToAdult();
       await api.closeSession();
       session.value = null;
@@ -549,6 +563,7 @@ export function useCourse() {
         await router.replace('/family');
         return;
       }
+      if (session.value?.requiresAdultCode && session.value.mode === 'child') await returnToAdult();
       const current = await api.loadSession();
       const preparation = nextLessonPreparation(current.session);
       // 清理成功后才切换入口，失败保留本课结果与已选建议，允许继续重试。
@@ -583,8 +598,10 @@ export function useCourse() {
     });
   }
   async function background() {
-    if (document.hidden) audio.stop();
-    else if (session.value && stage.value !== 'recover') {
+    if (document.hidden) {
+      audio.stop();
+      classCode.value = '';
+    } else if (session.value && stage.value !== 'recover') {
       try {
         await api.heartbeat();
       } catch (cause) {
@@ -659,6 +676,7 @@ export function useCourse() {
   });
   return {
     proof,
+    classCode,
     stage,
     session,
     review,

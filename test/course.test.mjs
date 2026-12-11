@@ -78,6 +78,7 @@ function client() {
           Cookie: cookie,
           'X-CSRF-Token': csrf,
           'X-Runtime-Token': runtime,
+          ...(route === 'course/unlock' ? { 'X-Adult-Code': '523017' } : {}),
           ...overrides,
         },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -113,12 +114,12 @@ test('real Workers course flow protects answers, persists state, grades attempts
     rmSync(directory, { recursive: true });
   });
   const adult = client();
-  await adult.request('session', { kind: 'class', settings }, 403, {
+  await adult.request('session', { kind: 'class', adultCode: '523017', settings }, 403, {
     Origin: 'https://untrusted.example',
   });
-  await adult.request('session', { kind: 'class', settings }, 201);
+  await adult.request('session', { kind: 'class', adultCode: '523017', settings }, 201);
   const catalog = client();
-  await catalog.request('session', { kind: 'class', settings }, 201);
+  await catalog.request('session', { kind: 'class', adultCode: '523017', settings }, 201);
   const classics = ['hare-tortoise', 'lion-mouse', 'crow-pitcher', 'fox-grapes'];
   const sampleIds = [
     'park-morning',
@@ -254,7 +255,7 @@ test('real Workers course flow protects answers, persists state, grades attempts
   await adult.command('event', { kind: 'rest', targetId: '' }, 403);
   adult.setRuntime(started.runtime);
   const second = client();
-  await second.request('session', { kind: 'class', settings }, 201);
+  await second.request('session', { kind: 'class', adultCode: '523017', settings }, 201);
   await second.command('sample');
   await second.command('approve', { revision: 1, checks: Array(5).fill(true), settings });
   second.setRuntime(started.runtime);
