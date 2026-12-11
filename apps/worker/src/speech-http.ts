@@ -1,9 +1,9 @@
+import { voicePcm } from './pcm';
 import type { FamilyPrincipal } from '@telltale/contracts/family';
 import type { FamilyResult } from './family';
-import { equalToken, HttpError, readJson, requireCondition } from './security';
+import { equalToken, HttpError, requireCondition } from './security';
 import {
   SpeechProviderError,
-  synthesizeSpeech,
   transcribeAudio,
   type SpeechEnvironment,
   type SpeechRequestOptions,
@@ -19,6 +19,7 @@ interface SpeechFamilyService {
 export interface VerifiedSpeechSession {
   principal: FamilyPrincipal;
   csrf: string;
+  childId?: string | null;
 }
 
 const headers = {
@@ -90,6 +91,7 @@ async function access(
 ) {
   const result = await service.checkAccess(session.principal, { childId, kind: 'adultVoice' });
   if (!result.ok) throw new HttpError(result.error.status, result.error.code, result.error.message);
+  return result.value.revision;
 }
 
 function failure(error: unknown): Response {
@@ -120,15 +122,23 @@ export async function familySpeechHttp(
   env: SpeechEnvironment,
   session: VerifiedSpeechSession | undefined,
   service: SpeechFamilyService | undefined,
-  options: SpeechRequestOptions = {},
+  options: SpeechRequestOptions & { verifyCourse?: () => Promise<void> } = {},
 ): Promise<Response> {
   try {
     requireCondition(session, 401, 'FAMILY_IDENTITY_REQUIRED', '需要家庭登录。');
     requireCondition(service, 503, 'FAMILY_UNAVAILABLE', '家庭资料暂时无法读取，请稍后重试。');
     const url = assertRequest(request, session, 'POST');
-    const childId = url.searchParams.get('childId');
+    const requested = url.searchParams.get('childId');
+    const childId = session.childId ?? requested;
+    if (requested && session.childId)
+      requireCondition(
+        requested === session.childId,
+        404,
+        'RESOURCE_NOT_FOUND',
+        '找不到本课档案。',
+      );
     requireCondition(childId, 400, 'INPUT_INVALID', '需要指定儿童档案。');
-    await access(service, session, childId);
+    const revision = await access(service, session, childId);
     if (url.pathname === '/api/v1/family/speech/asr') {
       const mimeType = request.headers.get('content-type') ?? '';
       const durationMs = Number(request.headers.get('x-audio-duration-ms') ?? '0');
@@ -138,25 +148,35 @@ export async function familySpeechHttp(
         'INPUT_INVALID',
         '录音时长无效。',
       );
-      const audio = await readAudio(request);
-      const result = await transcribeAudio(env, audio, mimeType, durationMs, options);
-      return Response.json(result, { headers });
-    }
-    if (url.pathname === '/api/v1/family/speech/tts') {
-      const input = await readJson(request);
       requireCondition(
-        input &&
-          typeof input === 'object' &&
-          typeof (input as { text?: unknown }).text === 'string',
-        400,
-        'INPUT_INVALID',
-        '需要提供英语文本。',
+        /^audio\/wav(?:;|$)/i.test(mimeType),
+        415,
+        'ASR_FORMAT_UNSUPPORTED',
+        '请提交 WAV 音频。',
       );
-      const result = await synthesizeSpeech(env, (input as { text: string }).text, options);
-      return new Response(result.audio, {
-        headers: { ...headers, 'Content-Type': result.mimeType },
+      requireCondition(durationMs <= 60000, 400, 'ASR_INPUT_TOO_LONG', '录音不能超过60秒。');
+      const pcm = voicePcm(await readAudio(request));
+      await options.verifyCourse?.();
+      const result = await transcribeAudio(env, pcm.audio, 'audio/wav', pcm.durationMs, {
+        ...options,
+        signal: AbortSignal.any([
+          request.signal,
+          AbortSignal.timeout(30000),
+          ...(options.signal ? [options.signal] : []),
+        ]),
       });
+      // 到达供应商的请求不能撤回，但归属或授权变化后禁止回填识别文字。
+      await options.verifyCourse?.();
+      requireCondition(
+        (await access(service, session, childId)) === revision,
+        409,
+        'CONSENT_CHANGED',
+        '家庭资料已变化，请重新确认授权。',
+      );
+      requireCondition(!request.signal.aborted, 409, 'CANCELLED', '转写已取消。');
+      return Response.json({ text: result.text }, { headers });
     }
+    // 朗读只能由课堂审批流程取出本版内容，家庭接口不接收自由文本。
     throw new HttpError(404, 'NOT_FOUND', '找不到该操作。');
   } catch (error) {
     return failure(error);

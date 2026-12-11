@@ -121,3 +121,18 @@ test('朗读语速跟随难度，缺少语音时保留文字学习', async () =>
   const audio = new LessonAudio(() => undefined);
   await assert.rejects(() => audio.speak('park', 1), /朗读语音/);
 });
+test('停止时取消私有音频，旧加载结果不能再创建播放器', async () => {
+  const audio = new LessonAudio((playing) => assert(!playing));
+  let deliver!: (blob: Blob) => void;
+  const loading = audio.play(
+    '/api/v1/course/audio/' + crypto.randomUUID(),
+    1,
+    () =>
+      new Promise((resolve) => {
+        deliver = resolve;
+      }),
+  );
+  audio.stop();
+  deliver(new Blob(['test']));
+  await loading;
+});

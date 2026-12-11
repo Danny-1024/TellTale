@@ -5,7 +5,7 @@ import type {
   PracticeReport,
   MistakeReview,
 } from '@telltale/contracts';
-import { COURSE_MEDIA_PATH } from '@telltale/contracts';
+import { COURSE_MEDIA_PATH, COURSE_AUDIO_PATH } from '@telltale/contracts';
 
 export class ApiError extends Error {
   constructor(
@@ -66,6 +66,23 @@ export async function getCourseImage(path: string) {
   });
   if (!response.ok || response.headers.get('content-type') !== 'image/png')
     throw new ApiError(response.status, 'MEDIA_LOAD_FAILED', '本课图片加载失败，请重试。');
+  return response.blob();
+}
+export async function getCourseAudio(path: string, signal: AbortSignal) {
+  if (
+    !path.startsWith(COURSE_AUDIO_PATH) ||
+    !/^[a-f0-9-]{36}$/.test(path.slice(COURSE_AUDIO_PATH.length))
+  )
+    throw new Error('无效的课堂音频。');
+  const response = await fetch(path, {
+    credentials: 'same-origin',
+    cache: 'no-store',
+    redirect: 'error',
+    headers: { 'X-Runtime-Token': runtime },
+    signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
+  });
+  if (!response.ok || response.headers.get('content-type') !== 'audio/mpeg')
+    throw new ApiError(response.status, 'AUDIO_LOAD_FAILED', '朗读加载失败，请重试。');
   return response.blob();
 }
 export const getReport = () => request<PracticeReport>('course/report');

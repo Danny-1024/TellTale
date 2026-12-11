@@ -1,5 +1,5 @@
 import type { StoryLesson, PracticeReport } from '@telltale/contracts';
-import { AESOP_ART_CREDIT, wordResultLabels } from '@telltale/contracts';
+import { AESOP_ART_CREDIT, wordResultLabels, COURSE_AUDIO_PATH } from '@telltale/contracts';
 
 export function speechRate(difficulty: 'L' | 'M' | 'H'): number {
   if (difficulty === 'L') return 0.85;
@@ -10,25 +10,61 @@ export function speechRate(difficulty: 'L' | 'M' | 'H'): number {
 export class LessonAudio {
   private audio: HTMLAudioElement | null = null;
   private utterance: SpeechSynthesisUtterance | null = null;
+  private pending: AbortController | null = null;
+  private objectUrl: string | null = null;
   constructor(private changed: (playing: boolean, kind: 'audio' | 'speech' | null) => void) {}
   stop() {
+    this.pending?.abort();
+    this.pending = null;
     if (this.audio) {
       this.audio.pause();
       this.audio.currentTime = 0;
       this.audio = null;
     }
+    if (this.objectUrl) {
+      URL.revokeObjectURL(this.objectUrl);
+      this.objectUrl = null;
+    }
     this.utterance = null;
     if ('speechSynthesis' in globalThis) globalThis.speechSynthesis.cancel();
     this.changed(false, null);
   }
-  async play(url: string, volume: number) {
+  async play(
+    url: string,
+    volume: number,
+    load?: (path: string, signal: AbortSignal) => Promise<Blob>,
+    rate = 1,
+  ) {
     this.stop();
-    const audio = new Audio(url);
-    this.audio = audio;
-    audio.volume = volume;
-    audio.addEventListener('ended', () => this.stop(), { once: true });
-    await audio.play();
-    if (this.audio === audio) this.changed(true, 'audio');
+    const task = new AbortController();
+    this.pending = task;
+    try {
+      // 页面隐藏、切句、切换词卡后旧请求即使晚到，也不能创建新播放器抢回声音。
+      if (url.startsWith(COURSE_AUDIO_PATH)) {
+        if (!load) throw new Error('请重新打开本课音频。');
+        const blob = await load(url, task.signal);
+        if (task.signal.aborted || this.pending !== task) return;
+        this.objectUrl = URL.createObjectURL(blob);
+        url = this.objectUrl;
+      }
+      const audio = new Audio(url);
+      this.audio = audio;
+      audio.volume = volume;
+      audio.playbackRate = rate;
+      audio.addEventListener(
+        'ended',
+        () => {
+          if (this.audio === audio) this.stop();
+        },
+        { once: true },
+      );
+      await audio.play();
+      if (this.audio === audio && this.pending === task) this.changed(true, 'audio');
+    } catch (cause) {
+      if (this.pending !== task || task.signal.aborted) return;
+      this.stop();
+      throw cause;
+    }
   }
   // 只使用浏览器本地语音。离开页面、切换句子或进入后台时由 stop 取消。
   // 没有语音时返回拒绝的 Promise，调用方可以继续保留文字学习。
@@ -44,13 +80,21 @@ export class LessonAudio {
     this.utterance = utterance;
     return new Promise((resolve, reject) => {
       utterance.onend = () => {
-        if (this.utterance === utterance) this.utterance = null;
+        if (this.utterance !== utterance) {
+          resolve();
+          return;
+        }
+        this.utterance = null;
         this.changed(false, null);
         resolve();
       };
       utterance.onerror = (event) => {
         const reason = 'error' in event ? String(event.error) : '';
-        if (this.utterance === utterance) this.utterance = null;
+        if (this.utterance !== utterance) {
+          resolve();
+          return;
+        }
+        this.utterance = null;
         this.changed(false, null);
         if (reason === 'canceled' || reason === 'interrupted') {
           resolve();

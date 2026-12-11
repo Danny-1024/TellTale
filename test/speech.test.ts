@@ -35,26 +35,59 @@ test('ASR 请求使用OpenAI文件转写并限制真实录音输入', async () =
   assert.deepEqual([...new Uint8Array(await (form.get('file') as File).arrayBuffer())], [1, 2]);
 });
 
-test('TTS 使用OpenAI语音接口并只接受英文输入', async () => {
-  const result = await synthesizeSpeech(environment, 'Hello, world!', {
-    fetcher: async (input, init) => {
-      const request = new Request(input, init);
-      assert.equal(request.url, 'https://api.openai.com/v1/audio/speech');
-      assert.equal(request.headers.get('Authorization'), 'Bearer openai-test');
-      assert.deepEqual(await request.json(), {
-        model: 'gpt-4o-mini-tts',
-        voice: 'coral',
-        input: 'Hello, world!',
-        response_format: 'mp3',
+// WebSocket 事件由测试构造。编码器使用真实非静音 PCM，供应商验收另行执行。
+function syntheticSocket(transcript: string, status = 'completed', silent = false) {
+  const socket = Object.assign(new EventTarget(), {
+    readyState: 1,
+    accept() {},
+    close() {
+      this.readyState = 3;
+    },
+    send(data: string) {
+      const request = JSON.parse(data);
+      assert.equal(request.type, 'response.create');
+      assert.equal(request.response.conversation, 'none');
+      assert.equal(request.response.audio.output.voice, 'coral');
+      assert.equal(request.response.input[0].content[0].text, 'Hello, world!');
+      const samples = new Int16Array(12000);
+      if (!silent)
+        for (let i = 0; i < samples.length; i++) samples[i] = Math.round(10000 * Math.sin(i / 12));
+      const emit = (event: unknown) =>
+        socket.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(event) }));
+      emit({
+        type: 'response.output_audio.delta',
+        delta: Buffer.from(samples.buffer).toString('base64'),
       });
-      return new Response(Uint8Array.from([104, 101, 108, 108, 111]), {
-        headers: { 'Content-Type': 'audio/mpeg', 'x-request-id': 'tts-request' },
-      });
+      emit({ type: 'response.output_audio.done' });
+      emit({ type: 'response.output_audio_transcript.done', transcript });
+      emit({ type: 'response.done', response: { id: 'tts-id', status } });
     },
   });
-  assert.equal(result.requestId, 'tts-request');
+  const fetcher: typeof fetch = async (input, init) => {
+    assert.equal(String(input), 'https://api.openai.com/v1/realtime?model=gpt-realtime-2.1-mini');
+    assert.equal(new Headers(init?.headers).get('Authorization'), 'Bearer openai-test');
+    return { status: 101, webSocket: socket } as unknown as Response;
+  };
+  return { fetcher, socket };
+}
+test('模拟 Realtime 事件仅在音频、文字和完成状态均一致时编码 MP3', async () => {
+  const options = syntheticSocket('Hello world.');
+  const result = await synthesizeSpeech(environment, 'Hello, world!', options);
   assert.equal(result.mimeType, 'audio/mpeg');
-  assert.deepEqual([...new Uint8Array(result.audio)], [104, 101, 108, 108, 111]);
+  assert.equal(result.requestId, 'tts-id');
+  assert(result.audio.byteLength > 4000);
+  assert.equal(options.socket.readyState, 3);
+  for (const bad of [
+    syntheticSocket('Hello, children!'),
+    syntheticSocket('Hello world', 'cancelled'),
+    syntheticSocket('Hello world', 'completed', true),
+  ]) {
+    await assert.rejects(
+      () => synthesizeSpeech(environment, 'Hello, world!', bad),
+      SpeechProviderError,
+    );
+    assert.equal(bad.socket.readyState, 3);
+  }
   await assert.rejects(
     () => synthesizeSpeech(environment, '你好'),
     (error: unknown) => error instanceof SpeechProviderError && error.code === 'TTS_INPUT_INVALID',
