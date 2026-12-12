@@ -1,3 +1,4 @@
+import { workerModules } from './worker-modules.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
@@ -33,8 +34,7 @@ test('real workerd rejects invalid input before outbound calls and sends normali
   const outbound = [];
   worker = new Miniflare(
     convertV4MiniflareOptions({
-      modules: true,
-      scriptPath: path.join(directory, 'index.js'),
+      modules: workerModules(directory, 'index.js'),
       compatibilityDate: '2026-10-22',
       bindings: { DEEPSEEK_API_KEY: 'isolated-provider-test' },
       durableObjects: {

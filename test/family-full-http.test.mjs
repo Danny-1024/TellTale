@@ -1,3 +1,4 @@
+import { workerModules } from './worker-modules.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
@@ -28,8 +29,7 @@ function setup(t) {
   assert.equal(build.status, 0, build.stderr);
   const mf = new Miniflare(
     convertV4MiniflareOptions({
-      modules: true,
-      scriptPath: path.join(directory, 'family-ui-worker.js'),
+      modules: workerModules(directory, 'family-ui-worker.js'),
       compatibilityDate: '2026-10-22',
       durableObjects: {
         FAMILIES: { className: 'FamilyStore', useSQLite: true },

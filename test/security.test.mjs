@@ -1,3 +1,4 @@
+import { workerModules } from './worker-modules.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
@@ -96,8 +97,7 @@ test('real workerd enforces security, lifecycle and isolated provider failure bo
   worker = new Miniflare(
     convertV4MiniflareOptions({
       name,
-      modules: true,
-      scriptPath: path.join(directory, 'security-worker.js'),
+      modules: workerModules(directory, 'security-worker.js'),
       compatibilityDate: '2026-10-22',
       unsafeInspectDurableObjects: true,
       bindings: { DEEPSEEK_API_KEY: isolatedKey },

@@ -28,7 +28,7 @@
   "scripts": {
     "generate": "tsx scripts/generate.mjs",
     "generate:check": "tsx scripts/generate.mjs --check",
-    "build": "pnpm generate:check && tsc -p tsconfig.build.json && node scripts/copy-generated.mjs",
+    "build": "pnpm generate:check && tsc -p tsconfig.build.json && node scripts/copy-generated.mjs && node scripts/prepare-artwork.mjs",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test test/*.test.ts"
   },
@@ -36,6 +36,7 @@
     "typebox": "1.4.2"
   },
   "devDependencies": {
+    "@iconify-json/noto": "1.2.10",
     "@types/node": "^24.13.3",
     "ajv": "8.20.0",
     "ajv-formats": "3.0.1",

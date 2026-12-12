@@ -1,3 +1,4 @@
+import { workerModules } from './worker-modules.mjs';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
@@ -39,8 +40,7 @@ test('家庭档案及授权通过真实workerd和SQLite验收', { timeout: 90_00
     new Miniflare(
       convertV4MiniflareOptions({
         name: 'telltale-family-test',
-        modules: true,
-        scriptPath: path.join(directory, 'family-worker.js'),
+        modules: workerModules(directory, 'family-worker.js'),
         compatibilityDate: '2026-10-22',
         unsafeInspectDurableObjects: true,
         durableObjects: {

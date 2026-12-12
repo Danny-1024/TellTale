@@ -151,7 +151,9 @@ const sourceLabel = computed(() => {
   if (classicStory.value) return '经典故事 · 伊索寓言';
   if (lesson.value?.source !== 'custom') return '英语故事课';
   return lesson.value.sentences.some((item) => item.imageUrl)
-    ? '我的故事 · AI 生成文字和配图'
+    ? lesson.value.illustrationSource === 'local'
+      ? '我的故事 · AI 生成文字 · 素材配图'
+      : '我的故事 · AI 生成文字和配图'
     : '我的故事 · AI 生成文字';
 });
 const illustrationFailure = computed(() => {
@@ -830,7 +832,10 @@ function matchAnswer(item: StoryExercise, id: string) {
           <section v-if="review.illustrations !== 'disabled'" class="approval paper-card">
             <h2>本课配图</h2>
             <template v-if="review.illustrations === 'required'">
-              <p>
+              <p v-if="review.illustrationSource === 'local'">
+                根据句子和词语从本地素材库选择插图，不向图片服务发送内容。配图可能与原意不同，请逐张核对。
+              </p>
+              <p v-else>
                 请先删去真实姓名、学校、住址和联系方式。当前英语句子、词卡及教学文字将发给
                 OpenAI，用于配图和安全检查。
               </p>
@@ -848,14 +853,24 @@ function matchAnswer(item: StoryExercise, id: string) {
                 :disabled="busy || !consentToIllustrate || focusChanged"
                 @click="illustrate"
               >
-                {{ illustrationFailure ? '重试配图' : '生成并检查配图' }}
+                {{
+                  illustrationFailure
+                    ? '重试配图'
+                    : review.illustrationSource === 'local'
+                      ? '使用素材库配图'
+                      : '生成并检查配图'
+                }}
               </button>
             </template>
             <p v-else-if="review.illustrations === 'unavailable'">
               配图服务暂不可用，当前内容尚不能交给孩子。
             </p>
             <p v-else-if="illustrationsVisible">
-              AI 生成配图已通过安全检查，请在故事和词卡中逐一查看。
+              {{
+                review.illustrationSource === 'local'
+                  ? '本地素材配图已就绪，请逐一核对故事和词卡。'
+                  : 'AI 生成配图已通过安全检查，请在故事和词卡中逐一查看。'
+              }}
             </p>
             <button v-else class="button outline" :disabled="busy" @click="reloadPictures">
               重新加载配图
@@ -1522,7 +1537,7 @@ function matchAnswer(item: StoryExercise, id: string) {
         </p>
         <p>
           经成人确认后，OpenAI
-          处理用于转写的成人录音、需要生成配图的教学文字或需要朗读的英文内容。请勿录入儿童声音。
+          处理用于转写的成人录音和需要朗读的英文内容。本地素材配图不发送教学文字。请勿录入儿童声音。
         </p>
         <p>
           临时课堂在 OpenGust 最多保留 4 小时，连续 15

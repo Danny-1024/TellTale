@@ -53,7 +53,12 @@ export default {
         return Response.json(
           {
             generation: Boolean(env.DEEPSEEK_API_KEY),
-            illustrations: Boolean(env.OPENAI_API_KEY),
+            illustrations: Boolean(env.OPENAI_API_KEY || env.TELLTALE_LOCAL_ILLUSTRATIONS === '1'),
+            illustrationSource: env.OPENAI_API_KEY
+              ? 'openai'
+              : env.TELLTALE_LOCAL_ILLUSTRATIONS === '1'
+                ? 'local'
+                : null,
             model: 'deepseek-flash',
             family: true,
             speech: Boolean(env.OPENAI_SPEECH_API_KEY),

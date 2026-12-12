@@ -80,13 +80,14 @@ export class CourseImages {
     // 图片和对应的审核修订版本在同一事务中写入。每个目标具有独立的受限资源标识。
     for (const image of images) {
       this.sql.exec(
-        `INSERT INTO course_image VALUES (?,?,?,?,?,?,1,?,?,?,?,?,?,?,?,?,'pass',?)`,
+        `INSERT INTO course_image VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'pass',?)`,
         image.id,
         lesson.id,
         lesson.revision,
         jobId,
         image.target.id,
         image.target.kind,
+        image.model === 'noto-local-v1' ? 0 : 1,
         IMAGE_MIME,
         image.width,
         image.height,
@@ -99,6 +100,7 @@ export class CourseImages {
         image.bytes.buffer,
       );
     }
+    lesson.illustrationSource = images[0]?.model === 'noto-local-v1' ? 'local' : 'openai';
     const urls = new Map(images.map(({ id, target }) => [target.id, `${COURSE_MEDIA_PATH}${id}`]));
     for (const sentence of lesson.sentences) {
       sentence.imageUrl = urls.get(sentence.id)!;

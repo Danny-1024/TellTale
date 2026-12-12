@@ -1,3 +1,4 @@
+import { localImage } from './illustration-local';
 import { learningEvidence, meaningKey, type FamilyCourse } from './learning';
 import { validateClassLock, type ClassroomLock } from './class-code';
 import { CourseAudio, AUDIO_DEADLINE } from './course-audio';
@@ -76,6 +77,7 @@ interface RoomState {
       })
     | null;
   illustrationsRequired?: boolean;
+  imageMode?: 'local' | 'openai' | undefined;
   illustrationCount?: number;
   illustrationReview?: { revision: number; safetyModel: string; safetyId: string } | null;
   runtime: string;
@@ -156,6 +158,12 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
       JSON.stringify(state),
     );
   }
+  // 外部图片与本地素材是独立模式。已送外部审核的版本不得在被拒后转为本地配图。
+  private imageMode() {
+    if (this.env.OPENAI_API_KEY) return 'openai' as const;
+    if (this.env.TELLTALE_LOCAL_ILLUSTRATIONS === '1') return 'local' as const;
+    return undefined;
+  }
   private illustrationStatus(state: RoomState): IllustrationStatus {
     if (!state.illustrationsRequired) return 'disabled';
     const lesson = state.content?.lesson;
@@ -165,7 +173,9 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
       this.images.count(lesson) === lesson.sentences.length + lesson.words.length
     )
       return 'ready';
-    return this.env.OPENAI_API_KEY ? 'required' : 'unavailable';
+    return this.imageMode() && (!state.imageMode || state.imageMode === this.imageMode())
+      ? 'required'
+      : 'unavailable';
   }
 
   private discardIllustrations(state: RoomState, keepCancelledJob: boolean) {
@@ -412,6 +422,9 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
         ...state.content,
         raw: state.raw,
         illustrations: this.illustrationStatus(state),
+        ...(state.illustrationsRequired
+          ? { illustrationSource: state.imageMode ?? ('openai' as const) }
+          : {}),
         ...(this.env.OPENAI_SPEECH_API_KEY
           ? {
               narration:
@@ -663,7 +676,8 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
       state.attempts = [];
       state.events = [];
       state.summary = null;
-      state.illustrationsRequired = Boolean(this.env.OPENAI_API_KEY);
+      state.imageMode = this.imageMode();
+      state.illustrationsRequired = Boolean(state.imageMode);
       discardImages = true;
       state.job = {
         id: crypto.randomUUID(),
@@ -715,7 +729,7 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
         '内容已更新，请重新打开审核。',
       );
       requireCondition(
-        this.env.OPENAI_API_KEY,
+        this.imageMode() && this.imageMode() === (state.imageMode ?? 'openai'),
         503,
         'IMAGE_PROVIDER_NOT_CONFIGURED',
         '本课配图服务尚未配置。',
@@ -739,12 +753,14 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
         'IMAGE_LIMIT',
         '本课已达到10次配图上限。',
       );
-      const reserved = await this.env.QUOTAS.getByName('generation-budget').reserve(
-        'illustration',
-        30,
-        24 * 60 * 60_000,
-        `illustration:${state.id}:${operationId}`,
-      );
+      const reserved =
+        state.imageMode === 'local' ||
+        (await this.env.QUOTAS.getByName('generation-budget').reserve(
+          'illustration',
+          30,
+          24 * 60 * 60_000,
+          `illustration:${state.id}:${operationId}`,
+        ));
       requireCondition(reserved, 429, 'IMAGE_LIMIT', '今天的课堂配图额度已用完，请稍后再来。');
       state = this.authorize(identity, true);
       adult();
@@ -1277,9 +1293,12 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
     let requests = 0;
     let failedImage: typeof job.failedImage;
     try {
-      if (!apiKey) throw new ProviderError('IMAGE_PROVIDER_NOT_CONFIGURED', false);
+      if (this.imageMode() !== (state.imageMode ?? 'openai'))
+        throw new ProviderError('IMAGE_PROVIDER_NOT_CONFIGURED', false);
       // 成人确认后审核当前教学文字，保留独立的文本安全结果。原始经历不进入 OpenAI 请求。
-      const textSafety = await moderate(apiKey, JSON.stringify(state.raw), job.deadline, signal);
+      const textSafety = apiKey
+        ? await moderate(apiKey, JSON.stringify(state.raw), job.deadline, signal)
+        : { flagged: false, model: 'curated-library', id: 'noto-1.2.10' };
       if (textSafety.flagged) throw new ProviderError('ILLUSTRATION_TEXT_FLAGGED', false);
       const status = current();
       if (!status) return;
@@ -1292,12 +1311,14 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
         for (let target = targets.shift(); target && !signal.aborted; target = targets.shift()) {
           try {
             images.push(
-              await makeCourseImage(apiKey, target, job.deadline, signal, (run) =>
-                this.withImageSlot(job.deadline, signal, () => {
-                  requests++;
-                  return run();
-                }),
-              ),
+              !apiKey
+                ? await localImage(target)
+                : await makeCourseImage(apiKey, target, job.deadline, signal, (run) =>
+                    this.withImageSlot(job.deadline, signal, () => {
+                      requests++;
+                      return run();
+                    }),
+                  ),
             );
             const latest = current();
             if (!latest || signal.aborted) return;
@@ -1331,7 +1352,7 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
         safetyId: textSafety.id,
       };
       latest.job!.status = 'ready';
-      latest.job!.stage = '配图已通过检查，请成人审核';
+      latest.job!.stage = apiKey ? '配图已通过检查，请成人审核' : '已用本地素材配图，请成人审核';
       this.ctx.storage.transactionSync(() => {
         this.images.store(latest.content!.lesson, job.id, images);
         this.save(latest);
