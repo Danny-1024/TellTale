@@ -7,7 +7,6 @@ import type {
 import { FAMILY_POLICY_VERSION } from '@telltale/contracts/family-options';
 import type { FamilyResult, LearningRecordReceipt, MutationReceipt, ShareReceipt } from './family';
 import { equalToken, HttpError, readJson, requireCondition } from './security';
-import { buildFamilyExportZip } from './family-export';
 
 interface FamilyService {
   read(identity: unknown): FamilyResult<FamilySnapshot> | Promise<FamilyResult<FamilySnapshot>>;
@@ -36,7 +35,11 @@ interface FamilyService {
     identity: unknown,
     childId: string,
   ): FamilyResult<unknown[]> | Promise<FamilyResult<unknown[]>>;
-  createDataTask(identity: unknown, input: unknown): Promise<FamilyResult<unknown>>;
+  createDataTask(
+    identity: unknown,
+    input: unknown,
+    sessionHash?: string,
+  ): Promise<FamilyResult<unknown>>;
   dataTask(
     identity: unknown,
     taskId: string,
@@ -44,12 +47,15 @@ interface FamilyService {
   readExport(
     identity: unknown,
     exportId: string,
-  ): Promise<FamilyResult<{ metadata: FamilyExport; payload: string }>>;
+    downloadToken: string,
+    sessionHash?: string,
+  ): Promise<FamilyResult<{ metadata: FamilyExport; archive: ReadableStream<Uint8Array> }>>;
 }
 export interface VerifiedFamilySession {
   principal: FamilyPrincipal;
   csrf: string;
   expiresAt?: number;
+  sessionHash?: string;
 }
 const headers = {
   'Cache-Control': 'no-store',
@@ -113,14 +119,15 @@ export async function familyHttp(
     if (taskMatch && request.method === 'GET')
       return respond(await service.dataTask(session.principal, taskMatch[1]!));
     if (exportMatch && request.method === 'GET') {
-      const result = await service.readExport(session.principal, exportMatch[1]!);
+      const result = await service.readExport(
+        session.principal,
+        exportMatch[1]!,
+        request.headers.get('x-download-token') ?? '',
+        session.sessionHash,
+      );
       if (!result.ok)
         throw new HttpError(result.error.status, result.error.code, result.error.message);
-      const archive = buildFamilyExportZip(
-        result.value.metadata as FamilyExport,
-        result.value.payload,
-      );
-      return new Response(archive, {
+      return new Response(result.value.archive, {
         headers: {
           ...headers,
           'Content-Type': 'application/zip',
@@ -168,7 +175,7 @@ export async function familyHttp(
         return respond(result);
       }
       if (url.pathname === '/api/v1/family/data-tasks')
-        return respond(await service.createDataTask(session.principal, input));
+        return respond(await service.createDataTask(session.principal, input, session.sessionHash));
     }
     if (shareMatch && request.method === 'DELETE') {
       requireCondition(

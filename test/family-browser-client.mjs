@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, createHash } from 'node:crypto';
 const require = createRequire(new URL('../apps/worker/package.json', import.meta.url));
 const { parseSetCookie, stringifyCookie } = require('cookie');
+const { decode } = require('fast-png');
+const { unzipSync, strFromU8 } = require('fflate');
 
 // 只使用被测服务真实签发的 Cookie、CSRF 和运行令牌，输出不包含任何凭据或用户内容。
 export function client(origin, transport = fetch) {
@@ -239,8 +241,50 @@ export async function verifyLearning(origin, transport, hooks = {}) {
       suggestionId: tip.id,
       action: 'adopt',
     });
-    if (hooks.records) await hooks.records({ ...work, records });
+    // 清除原课堂后才尝试从家庭读取。编码、文件摘要和儿童隔离都走实际 HTTP 入口。
+    const artwork = (child) => 'family/artwork?childId=' + child + '&recordId=' + records[0].id;
+    await req(artwork(first), undefined, 403, { headers: { 'X-Record-View': '' } });
+    const png = await req(artwork(first));
+    const decoded = decode(png, { checkCrc: true });
+    assert.equal(decoded.width, 1080);
+    assert(decoded.height > 800 && decoded.height <= 8000);
+    assert(Buffer.from(png).equals(Buffer.from(await req(artwork(first)))));
+    const exported = await req(
+      'family/data-tasks',
+      { kind: 'export', childId: first, operationId: randomUUID(), confirmation: true },
+      200,
+      { verify: true },
+    );
+    const archivePath = 'family/exports/' + exported.export.id + '/download';
+    await req(archivePath, undefined, 403);
+    const options = { headers: { 'X-Download-Token': exported.downloadToken } };
+    const archive = await req(archivePath, undefined, 200, options);
+    const files = unzipSync(archive);
+    const manifest = JSON.parse(strFromU8(files['manifest.json']));
+    assert.equal(manifest.fileCount, Object.keys(files).length);
+    for (const file of Object.keys(files)) {
+      if (file === 'manifest.json') continue;
+      assert.equal(manifest.sha256[file], createHash('sha256').update(files[file]).digest('hex'));
+      if (file.endsWith('.csv'))
+        assert.equal(Buffer.from(files[file].slice(0, 3)).toString('hex'), 'efbbbf');
+    }
+    const works = JSON.parse(strFromU8(files['artworks/index.json']));
+    assert.equal(works.length, 1);
+    assert(Buffer.from(png).equals(Buffer.from(files[works[0].path])));
+    assert.equal(JSON.parse(strFromU8(files['content-versions.json']))[0].lesson.id, lesson.id);
+    const payload = strFromU8(files['data.json']);
+    assert(
+      !payload.includes(second) &&
+        !payload.includes(parent.code()) &&
+        !payload.includes('"answers"'),
+    );
+    assert(
+      Buffer.from(archive).equals(Buffer.from(await req(archivePath, undefined, 200, options))),
+    );
+    if (hooks.records) await hooks.records({ ...work, records, png });
     await parent.authorize(second);
+    await req(artwork(first), undefined, 403);
+    await req(artwork(second), undefined, 404);
     assert.equal((await req('family/records?childId=' + second)).length, 0);
     assert.equal(await req('family/suggestion?childId=' + second), null);
     const word = records[0].wordEvidence[0].wordKey;
@@ -251,11 +295,14 @@ export async function verifyLearning(origin, transport, hooks = {}) {
     await req('course/close', {});
     await parent.consent('learningRecords', false);
     assert.equal((await parent.family()).children.length, 0);
+    await req(archivePath, undefined, 404, options);
     return {
       attempts,
       words: records[0].wordEvidence.length,
       records: records.length,
       isolated: true,
+      book: [decoded.width, decoded.height],
+      zipFiles: manifest.fileCount,
     };
   } finally {
     if (inChild) await req('course/unlock', {}, 200, { verify: true });

@@ -34,8 +34,10 @@ export interface FamilyClient {
   shares?(childId: string): Promise<FamilyShare[]>;
   createShare?(input: ShareCreateInput): Promise<{ share: FamilyShare; token: string }>;
   revokeShare?(shareId: string): Promise<FamilyShare>;
-  createDataTask?(input: DataTaskCreateInput): Promise<{ task: DataTask; export?: FamilyExport }>;
-  downloadExport?(exportId: string): Promise<Blob>;
+  createDataTask?(
+    input: DataTaskCreateInput,
+  ): Promise<{ task: DataTask; export?: FamilyExport; downloadToken?: string }>;
+  downloadExport?(exportId: string, downloadToken: string): Promise<Blob>;
 }
 export class FamilyApi implements FamilyClient {
   #csrf = '';
@@ -199,7 +201,7 @@ export class FamilyApi implements FamilyClient {
   }
   async createDataTask(
     input: DataTaskCreateInput,
-  ): Promise<{ task: DataTask; export?: FamilyExport }> {
+  ): Promise<{ task: DataTask; export?: FamilyExport; downloadToken?: string }> {
     return this.#requestPath(
       '/api/v1/family/data-tasks',
       input,
@@ -213,19 +215,32 @@ export class FamilyApi implements FamilyClient {
       ),
     );
   }
-  async downloadExport(exportId: string): Promise<Blob> {
+  async downloadArtwork(childId: string, recordId: string) {
+    const params = new URLSearchParams({ childId, recordId });
+    return this.#download(
+      '/api/v1/family/artwork?' + params,
+      { 'X-Record-View': this.#view },
+      'image/png',
+    );
+  }
+  async downloadExport(exportId: string, downloadToken: string): Promise<Blob> {
+    return this.#download(
+      '/api/v1/family/exports/' + encodeURIComponent(exportId) + '/download',
+      { 'X-Download-Token': downloadToken },
+      'application/zip',
+    );
+  }
+  async #download(path: string, headers: Record<string, string>, type: string) {
     const generation = this.#generation;
     let response: Response;
     try {
-      response = await this.transport(
-        `/api/v1/family/exports/${encodeURIComponent(exportId)}/download`,
-        {
-          method: 'GET',
-          credentials: 'same-origin',
-          cache: 'no-store',
-          signal: AbortSignal.timeout(15_000),
-        },
-      );
+      response = await this.transport(path, {
+        method: 'GET',
+        headers,
+        credentials: 'same-origin',
+        cache: 'no-store',
+        signal: AbortSignal.timeout(15_000),
+      });
     } catch (error) {
       if (
         error instanceof TypeError ||
@@ -245,7 +260,12 @@ export class FamilyApi implements FamilyClient {
     }
     if (generation !== this.#generation)
       throw new FamilyApiError(0, 'STALE_RESPONSE', '页面已更新，请重新读取。');
-    return response.blob();
+    if (response.headers.get('Content-Type')?.split(';')[0] !== type)
+      throw new FamilyApiError(0, 'FILE_TYPE', '下载内容格式异常。');
+    const file = await response.blob();
+    if (!file.size || generation !== this.#generation)
+      throw new FamilyApiError(0, 'STALE_RESPONSE', '文件已失效，请重新读取。');
+    return file;
   }
   async #requestPath<T>(
     path: string,

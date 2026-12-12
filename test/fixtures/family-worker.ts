@@ -4,6 +4,49 @@ export { CourseRoom, TrafficQuota } from '../../apps/worker/src/room';
 
 // 只在本地验收暴露故障注入与存储检查，正式入口不导出这些方法。
 export class FamilyTestStore extends FamilyStore {
+  // 在真实 workerd 内消费流，避免 Node 验收桥重复序列化同一个 ReadableStream。
+  async archiveForTest(identity: unknown, id: string, token: string) {
+    const result = await this.readExport(identity, id, token);
+    if (!result.ok) return result;
+    return { ok: true, value: await new Response(result.value.archive).arrayBuffer() };
+  }
+  async advanceArchiveForTest(id: string, kind: 'corruption' | 'expired' | 'denied' | 'count') {
+    const sql = this.ctx.storage.sql;
+    if (kind === 'corruption')
+      sql.exec(
+        'UPDATE private_parts SET data=zeroblob(length(data)) WHERE file_id=? AND part=0',
+        id,
+      );
+    if (kind === 'denied')
+      sql.exec(
+        "UPDATE family_exports SET value=json_set(value,'$.downloadExpiresAt',?) WHERE id=?",
+        new Date(Date.now() - 1000).toISOString(),
+        id,
+      );
+    if (kind === 'expired') {
+      sql.exec(
+        "UPDATE family_exports SET value=json_set(value,'$.expiresAt',?) WHERE id=?",
+        new Date(Date.now() - 1000).toISOString(),
+        id,
+      );
+      await this.alarm();
+    }
+    return sql
+      .exec<{ n: number }>('SELECT COUNT(*) AS n FROM private_parts WHERE file_id=?', id)
+      .one().n;
+  }
+  async fillRecordsForTest(identity: unknown, input: Record<string, unknown>, count: number) {
+    for (let index = 0; index < count; index++) {
+      const result = await this.recordLearning(identity, {
+        ...input,
+        operationId: crypto.randomUUID(),
+        courseId: crypto.randomUUID(),
+        contentVersionId: crypto.randomUUID(),
+      });
+      if (!result.ok) return false;
+    }
+    return true;
+  }
   async captureFailureForTest(identity: unknown, command: unknown) {
     // 故障只在验收端捕获，保留真实SQLite原因，避免Node侧RPC代理改写异常。
     try {

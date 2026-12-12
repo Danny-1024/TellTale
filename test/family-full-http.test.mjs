@@ -57,10 +57,10 @@ function requestHeaders(role, extra = {}) {
   };
 }
 
-async function call(mf, role, pathSuffix, method = 'GET', input) {
+async function call(mf, role, pathSuffix, method = 'GET', input, extra = {}) {
   const response = await mf.dispatchFetch(`http://localhost/api/v1/family${pathSuffix}`, {
     method,
-    headers: requestHeaders(role),
+    headers: requestHeaders(role, extra),
     ...(input === undefined ? {} : { body: JSON.stringify(input) }),
   });
   assert.equal(response.headers.get('cache-control'), 'no-store');
@@ -228,7 +228,11 @@ test(
     const task = await call(mf, role, `/data-tasks/${exported.body.task.id}`);
     assert.equal(task.response.status, 200);
     assert.equal(task.body.id, exported.body.task.id);
-    const download = await call(mf, role, `/exports/${exported.body.export.id}/download`);
+    const path = '/exports/' + exported.body.export.id + '/download';
+    assert.equal((await call(mf, role, path)).response.status, 403);
+    const download = await call(mf, role, path, 'GET', undefined, {
+      'X-Download-Token': exported.body.downloadToken,
+    });
     assert.equal(download.response.status, 200);
     assert.equal(download.response.headers.get('content-type'), 'application/zip');
     const files = unzipSync(download.bytes);

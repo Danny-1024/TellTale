@@ -1,3 +1,7 @@
+import { buildFamilyExportZip } from './family-export';
+import { FamilyFiles, checksum, textChecksum } from './family-files';
+import { bookVersion, imageVersion, renderBook, type ArchiveImage } from './book';
+import { COURSE_MEDIA_PATH } from '@telltale/contracts';
 import { delayedEvidence, type ApprovedEvidence, type FamilyCourse } from './learning';
 import { FamilyAccounts, type AccountSession, type LoginRequest } from './family-accounts';
 import { DurableObject } from 'cloudflare:workers';
@@ -60,6 +64,7 @@ function canonical(value: unknown): string {
 /** 仅由已验证家庭身份的服务端调用；不能把HTTP请求正文或临时课堂Cookie作为principal。 */
 export class FamilyStore extends DurableObject<Env> {
   readonly #accounts: FamilyAccounts;
+  readonly #files: FamilyFiles;
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.#accounts = new FamilyAccounts(ctx.storage.sql);
@@ -99,6 +104,7 @@ export class FamilyStore extends DurableObject<Env> {
         id INTEGER PRIMARY KEY CHECK(id=1), status TEXT NOT NULL
       );
     `);
+    this.#files = new FamilyFiles(ctx.storage.sql);
   }
 
   // 完成注册、邀请消费和会话签发后再统一提交，避免并发接受同一个邀请。
@@ -300,8 +306,44 @@ export class FamilyStore extends DurableObject<Env> {
     this.ctx.storage.sql.exec('DELETE FROM family_exports WHERE child_id=?', childId);
   }
 
+  // 分页取出完整对象清单，防止儿童较早的记录因列表的展示上限被无声省略。
+  #exportRows<T>(
+    table: 'family_learning_records' | 'family_approved' | 'family_reviews' | 'family_suggestions',
+    childId: string,
+  ) {
+    const values: T[] = [];
+    let cursor = 0;
+    for (;;) {
+      const page = this.ctx.storage.sql
+        .exec<{ rowid: number; value: string }>(
+          `SELECT rowid,value FROM ${table} WHERE child_id=? AND rowid>? ORDER BY rowid LIMIT 50`,
+          childId,
+          cursor,
+        )
+        .toArray();
+      for (const row of page) {
+        values.push(JSON.parse(row.value) as T);
+        cursor = row.rowid;
+      }
+      if (page.length < 50) return values;
+    }
+  }
+  async #scheduleCleanup() {
+    const row = this.ctx.storage.sql
+      .exec<{ expires: string | null }>(
+        "SELECT MIN(json_extract(value,'$.expiresAt')) AS expires FROM family_exports",
+      )
+      .one();
+    if (row.expires) await this.ctx.storage.setAlarm(Date.parse(row.expires));
+  }
+  async alarm() {
+    this.#purgeExpiredExports();
+    this.#accounts.cleanup();
+    this.ctx.storage.sql.exec('DELETE FROM family_operations WHERE expires_at<=?', Date.now());
+    await this.#scheduleCleanup();
+  }
   #purgeExpiredExports(now = Date.now()) {
-    // Durable Object没有独立的清理进程时，在家庭请求边界回收已超过24小时的产物。
+    // 定时任务和下载入口都核对实际截止时间。
     this.ctx.storage.sql.exec(
       "DELETE FROM family_exports WHERE json_extract(value,'$.expiresAt') <= ?",
       new Date(now).toISOString(),
@@ -430,6 +472,8 @@ export class FamilyStore extends DurableObject<Env> {
     identity: unknown,
     input: unknown,
     approved?: ApprovedEvidence,
+    media: ArchiveImage[] = [],
+    sessionHash?: string,
   ): Promise<FamilyResult<LearningRecordReceipt>> {
     const validated = this.#result(() => {
       const principal = this.#principal(identity);
@@ -470,7 +514,53 @@ export class FamilyStore extends DurableObject<Env> {
           attempts: record.attempts,
           wordEvidence: record.wordEvidence,
         };
-        if (approved) this.#saveEvidence(value, approved);
+        if (approved) {
+          requireCondition(
+            approved.lesson.id === record.contentVersionId,
+            409,
+            'REVISION_CONFLICT',
+            '学习版本已变化。',
+          );
+          if (sessionHash) {
+            const current = this.#accounts.session(principal.familyId, sessionHash);
+            requireCondition(
+              current.principal.adultId === principal.adultId &&
+                current.childId === record.childId &&
+                current.courseId === record.courseId,
+              403,
+              'COURSE_REQUIRED',
+              '该儿童的学习课堂已结束。',
+            );
+          }
+          const urls = new Set(
+            approved.lesson.sentences
+              .map((s) => s.imageUrl)
+              .filter((s): s is string => !!s?.startsWith(COURSE_MEDIA_PATH)),
+          );
+          for (const file of media) {
+            const bytes = new Uint8Array(file.bytes);
+            requireCondition(
+              urls.delete(file.path) && checksum(bytes) === file.sha256,
+              409,
+              'ARTWORK_MEDIA_INVALID',
+              '插图与课程版本不匹配。',
+            );
+            this.#files.write(
+              record.childId,
+              'image',
+              value.id,
+              imageVersion(approved.lesson, file.path),
+              bytes,
+            );
+          }
+          requireCondition(
+            urls.size === 0,
+            409,
+            'ARTWORK_MEDIA_MISSING',
+            '当前课程缺少已审核插图。',
+          );
+          this.#saveEvidence(value, approved);
+        }
         assertFamilyContract('LearningRecord', value);
         this.ctx.storage.sql.exec(
           'INSERT INTO family_learning_records(id,operation_id,request_hash,child_id,finished_at,value) VALUES(?,?,?,?,?,?)',
@@ -484,6 +574,73 @@ export class FamilyStore extends DurableObject<Env> {
         return { recordId: value.id, revision: state.revision };
       }),
     );
+  }
+
+  // 下载前后都要复查视图授权。异步渲染期间发生的撤回、切换或删除应立即生效。
+  async artwork(
+    identity: unknown,
+    sessionHash: string,
+    viewHash: string,
+    childId: string,
+    recordId: string,
+  ): Promise<FamilyResult<ArrayBuffer>> {
+    const read = () => {
+      const principal = this.#principal(identity);
+      this.#child(principal, childId, 'learningRecords');
+      const session = this.#accounts.session(principal.familyId, sessionHash);
+      requireCondition(
+        session.principal.adultId === principal.adultId,
+        403,
+        'ADULT_REQUIRED',
+        '请由当前成人操作。',
+      );
+      this.#accounts.requireView(sessionHash, childId, viewHash);
+      const row = this.ctx.storage.sql
+        .exec<{ value: string }>(
+          'SELECT value FROM family_approved WHERE child_id=? AND record_id=?',
+          childId,
+          recordId,
+        )
+        .toArray()[0];
+      requireCondition(row, 404, 'RESOURCE_NOT_FOUND', '找不到本课审核版本。');
+      const { lesson } = JSON.parse(row.value) as ApprovedEvidence;
+      const version = bookVersion(lesson);
+      return { lesson, version, stored: this.#files.info(childId, 'artwork', recordId, version) };
+    };
+    const input = this.#result(read);
+    if (!input.ok) return input;
+    const { stored, lesson, version } = input.value;
+    if (stored) return this.#result(() => this.#files.read(stored).buffer);
+    const quota = this.env.QUOTAS.getByName('artwork-concurrency');
+    const ticket = crypto.randomUUID();
+    if (!(await quota.acquireImageSlot(ticket, Date.now() + 30000, 1)))
+      return {
+        ok: false,
+        error: { status: 429, code: 'ARTWORK_BUSY', message: '正在处理另一本绘本，请稍后重试。' },
+      };
+    try {
+      const bytes = await renderBook(this.#files, childId, recordId, lesson);
+      return this.#result(() =>
+        this.ctx.storage.transactionSync(() => {
+          const current = read();
+          requireCondition(
+            current.version === version,
+            409,
+            'REVISION_CONFLICT',
+            '课程版本已变化。',
+          );
+          const file =
+            current.stored ?? this.#files.write(childId, 'artwork', recordId, version, bytes);
+          return this.#files.read(file).buffer;
+        }),
+      );
+    } catch (error) {
+      return this.#result(() => {
+        throw error;
+      });
+    } finally {
+      await quota.releaseImageSlot(ticket);
+    }
   }
 
   listLearningRecords(identity: unknown, childId: string): FamilyResult<LearningRecord[]> {
@@ -868,7 +1025,8 @@ export class FamilyStore extends DurableObject<Env> {
   async createDataTask(
     identity: unknown,
     input: unknown,
-  ): Promise<FamilyResult<{ task: DataTask; export?: FamilyExport }>> {
+    sessionHash = '',
+  ): Promise<FamilyResult<{ task: DataTask; export?: FamilyExport; downloadToken?: string }>> {
     const validated = this.#result(() => {
       const principal = this.#principal(identity);
       assertFamilyContract('DataTaskCreateInput', input);
@@ -876,7 +1034,11 @@ export class FamilyStore extends DurableObject<Env> {
     });
     if (!validated.ok) return validated;
     const { principal, input: taskInput } = validated.value;
-    const hash = await digest(canonical(taskInput));
+    const hash = await digest(canonical({ taskInput, adultId: principal.adultId, sessionHash }));
+    const downloadToken = randomToken();
+    const grant = textChecksum(
+      canonical({ adultId: principal.adultId, sessionHash, downloadToken }),
+    );
     const result = this.#result(() =>
       this.ctx.storage.transactionSync(() => {
         this.#purgeExpiredExports();
@@ -904,6 +1066,20 @@ export class FamilyStore extends DurableObject<Env> {
             '同一操作编号不能提交不同内容。',
           );
           const result = JSON.parse(previous.value) as { task: DataTask; export?: FamilyExport };
+          if (result.export) {
+            requireCondition(
+              Date.parse(result.export.downloadExpiresAt) > Date.now(),
+              410,
+              'EXPORT_DOWNLOAD_EXPIRED',
+              '下载授权已过期，请重新导出。',
+            );
+            const refreshed = this.ctx.storage.sql.exec(
+              'UPDATE family_exports SET payload=? WHERE id=?',
+              grant,
+              result.export.id,
+            );
+            requireCondition(refreshed.rowsWritten === 1, 410, 'EXPORT_EXPIRED', '文件已过期。');
+          }
           return result;
         }
         const now = new Date();
@@ -923,33 +1099,33 @@ export class FamilyStore extends DurableObject<Env> {
         };
         let exported: FamilyExport | undefined;
         if (task.kind === 'export') {
-          const records = this.#jsonRows<LearningRecord>(
-            'family_learning_records',
-            ' WHERE child_id=? ORDER BY finished_at ASC LIMIT 200',
-            [task.childId],
+          const childId = task.childId!;
+          this.#child(principal, childId, 'learningRecords');
+          const records = this.#exportRows<LearningRecord>('family_learning_records', childId);
+          // 只输出所选儿童及其审核内容，剔除成人成员、比较用摘要、短期媒体链接和访问凭据。
+          const approved = this.#exportRows<ApprovedEvidence>('family_approved', childId).map(
+            ({ lesson, events }) => ({
+              lesson: {
+                ...lesson,
+                sentences: lesson.sentences.map((s) => ({ ...s, imageUrl: null, audioUrl: null })),
+                words: lesson.words.map((w) => ({ ...w, imageUrl: null, audioUrl: null })),
+              },
+              events,
+            }),
           );
           const payload = JSON.stringify({
             schemaVersion: 1,
-            // 选择单个儿童导出时只复制该儿童的档案，避免把同一家庭的其他儿童一并带出。
+            childId,
             family: {
-              ...state,
-              children: state.children.filter((child) => child.id === task.childId),
+              id: state.id,
+              consents: state.consents,
+              children: state.children.filter((c) => c.id === childId),
             },
-            childId: task.childId,
             records,
-            approved: this.#jsonRows<ApprovedEvidence>('family_approved', ' WHERE child_id=?', [
-              task.childId,
-            ]),
-            reviews: this.#jsonRows<ReviewItem>('family_reviews', ' WHERE child_id=?', [
-              task.childId,
-            ]),
-            suggestions: this.#jsonRows<FamilySuggestion>(
-              'family_suggestions',
-              ' WHERE child_id=?',
-              [task.childId],
-            ),
+            approved,
+            reviews: this.#exportRows<ReviewItem>('family_reviews', childId),
+            suggestions: this.#exportRows<FamilySuggestion>('family_suggestions', childId),
           });
-          // 导出摘要在事务外无法等待WebCrypto，因此先记录内容，哈希由下载前校验生成并写回。
           exported = {
             id: crypto.randomUUID(),
             familyId: state.id,
@@ -960,7 +1136,7 @@ export class FamilyStore extends DurableObject<Env> {
             // 下载凭证的有效期短于导出产物，满足“可重新下载前先重新发起授权”的边界。
             downloadExpiresAt: new Date(now.getTime() + 30 * 60_000).toISOString(),
             expiresAt: task.expiresAt,
-            sha256: '0'.repeat(64),
+            sha256: textChecksum(payload),
           };
           assertFamilyContract('FamilyExport', exported);
           this.ctx.storage.sql.exec(
@@ -968,7 +1144,17 @@ export class FamilyStore extends DurableObject<Env> {
             exported.id,
             exported.childId,
             JSON.stringify(exported),
-            payload,
+            grant,
+          );
+          const metadata = exported;
+          this.#files.archive(childId, metadata.id, metadata.sha256, (push) =>
+            buildFamilyExportZip(
+              metadata,
+              payload,
+              this.#files.list(childId, 'artwork'),
+              (file) => this.#files.read(file),
+              push,
+            ),
           );
           task.total = records.length;
           task.completed = records.length;
@@ -1033,28 +1219,8 @@ export class FamilyStore extends DurableObject<Env> {
       }),
     );
     if (!result.ok || !result.value.export) return result;
-    const row = this.ctx.storage.sql
-      .exec<{ payload: string }>(
-        'SELECT payload FROM family_exports WHERE id=?',
-        result.value.export.id,
-      )
-      .toArray()[0];
-    if (row) {
-      result.value.export.sha256 = await digest(row.payload);
-      assertFamilyContract('FamilyExport', result.value.export);
-      this.ctx.storage.sql.exec(
-        'UPDATE family_exports SET value=? WHERE id=?',
-        JSON.stringify(result.value.export),
-        result.value.export.id,
-      );
-      // 导出摘要在事务外计算后同步更新幂等回执，重试仍返回同一份完整清单。
-      this.ctx.storage.sql.exec(
-        'UPDATE family_operations SET value=? WHERE operation_id=?',
-        JSON.stringify(result.value),
-        taskInput.operationId,
-      );
-    }
-    return result;
+    await this.#scheduleCleanup();
+    return { ok: true, value: { ...result.value, downloadToken } };
   }
 
   dataTask(identity: unknown, taskId: string): FamilyResult<DataTask> {
@@ -1079,9 +1245,14 @@ export class FamilyStore extends DurableObject<Env> {
   async readExport(
     identity: unknown,
     exportId: string,
-  ): Promise<FamilyResult<{ metadata: FamilyExport; payload: string }>> {
-    const loaded = this.#result(() => {
-      const principal = this.#principal(identity);
+    downloadToken: string,
+    sessionHash = '',
+  ): Promise<FamilyResult<{ metadata: FamilyExport; archive: ReadableStream<Uint8Array> }>> {
+    const principal = this.#result(() => this.#principal(identity));
+    if (!principal.ok) return principal;
+    const { adultId, familyId } = principal.value;
+    const grant = textChecksum(canonical({ adultId, sessionHash, downloadToken }));
+    const authorize = () => {
       const row = this.ctx.storage.sql
         .exec<{ value: string; payload: string }>(
           'SELECT value,payload FROM family_exports WHERE id=?',
@@ -1090,13 +1261,23 @@ export class FamilyStore extends DurableObject<Env> {
         .toArray()[0];
       requireCondition(row, 404, 'RESOURCE_NOT_FOUND', '找不到导出文件。');
       const metadata = JSON.parse(row.value) as FamilyExport;
+      assertFamilyContract('FamilyExport', metadata);
       requireCondition(
-        metadata.familyId === principal.familyId,
+        metadata.familyId === familyId && metadata.childId,
         404,
         'RESOURCE_NOT_FOUND',
         '找不到导出文件。',
       );
-      assertFamilyContract('FamilyExport', metadata);
+      this.#child(principal.value, metadata.childId, 'learningRecords');
+      if (sessionHash) {
+        const actor = this.#accounts.session(familyId, sessionHash).principal;
+        requireCondition(
+          actor.mode === 'adult' && actor.adultId === adultId,
+          403,
+          'ADULT_REQUIRED',
+          '请由原成人下载。',
+        );
+      }
       const now = Date.now();
       if (Date.parse(metadata.expiresAt) <= now) {
         this.ctx.storage.sql.exec('DELETE FROM family_exports WHERE id=?', exportId);
@@ -1106,21 +1287,28 @@ export class FamilyStore extends DurableObject<Env> {
         Date.parse(metadata.downloadExpiresAt) > now,
         410,
         'EXPORT_DOWNLOAD_EXPIRED',
-        '导出下载地址已过期，请重新发起导出。',
+        '请重新发起导出。',
       );
-      return { metadata, payload: row.payload };
+      requireCondition(
+        downloadToken?.length === 64 && row.payload === grant,
+        403,
+        'DOWNLOAD_AUTH_REQUIRED',
+        '请使用原账号和此次下载凭证。',
+      );
+      return metadata;
+    };
+    return this.#result(() => {
+      const metadata = authorize();
+      const file = this.#files.info(metadata.childId!, 'export', exportId, metadata.sha256);
+      requireCondition(
+        file && file.id === exportId,
+        500,
+        'FILE_CORRUPT',
+        '导出版本不一致，已停止下载。',
+      );
+      this.#files.verify(file);
+      return { metadata, archive: this.#files.stream(file, authorize) };
     });
-    if (!loaded.ok) return loaded;
-    const checksum = await digest(loaded.value.payload);
-    if (loaded.value.metadata.sha256 !== checksum) {
-      loaded.value.metadata.sha256 = checksum;
-      this.ctx.storage.sql.exec(
-        'UPDATE family_exports SET value=? WHERE id=?',
-        JSON.stringify(loaded.value.metadata),
-        exportId,
-      );
-    }
-    return loaded;
   }
 
   /** 身份适配器在完成成人验证后调用，家庭服务本身不接受请求正文中的成人身份。 */
