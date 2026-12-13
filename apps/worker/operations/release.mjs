@@ -31,6 +31,7 @@ export function releaseIdentity(commitSha = '') {
     'apps/worker/operations',
     'apps/worker/src',
     'apps/web/src',
+    'apps/web/scripts',
     'apps/web/public',
     'packages/contracts/src',
     'packages/contracts/scripts',

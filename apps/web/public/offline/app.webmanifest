@@ -1,0 +1,10 @@
+{
+  "name": "TellTale English · 离线故事课",
+  "short_name": "离线故事课",
+  "start_url": "/offline/",
+  "scope": "/offline/",
+  "display": "standalone",
+  "background_color": "#faf6eb",
+  "theme_color": "#174d40",
+  "icons": [{ "src": "mark.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

@@ -1,0 +1,1778 @@
+[
+  {
+    "id": "W01-L",
+    "title": "纸上的猫",
+    "titleEn": "My Paper Cat",
+    "topic": "认识我自己",
+    "topicEn": "This Is Me",
+    "question": "我喜欢做什么？",
+    "plan": [
+      "2 分钟 · 先了解英语起点，再邀请孩子画画或口述",
+      "4 分钟 · 我喜欢做什么？画一个兴趣符号，请伙伴猜",
+      "5 分钟 · 先用五张个人词题卡收齐独立前测，再揭示双语释义",
+      "4 分钟 · 分句听读。指图说出一个词，做动作帮助记忆",
+      "4 分钟 · 轮换完成三题，再换序独立后测",
+      "1 分钟 · 画一页故事并盖章，询问是否愿意再来"
+    ],
+    "minutes": 20,
+    "grade": "1–2",
+    "lines": [
+      {
+        "en": "I like to draw.",
+        "zh": "我喜欢画画。",
+        "audio": "/offline/W01-L-1.mp3"
+      },
+      {
+        "en": "My cat has round eyes.",
+        "zh": "我画的猫有圆圆的眼睛。",
+        "audio": "/offline/W01-L-2.mp3"
+      },
+      {
+        "en": "I give it a big smile.",
+        "zh": "我给它画了一个大大的笑脸。",
+        "audio": "/offline/W01-L-3.mp3"
+      }
+    ],
+    "words": [
+      {
+        "en": "draw",
+        "zh": "画",
+        "example": "I like to draw."
+      },
+      {
+        "en": "cat",
+        "zh": "猫",
+        "example": "My cat has round eyes."
+      },
+      {
+        "en": "round",
+        "zh": "圆的",
+        "example": "My cat has round eyes."
+      },
+      {
+        "en": "eyes",
+        "zh": "眼睛",
+        "example": "My cat has round eyes."
+      },
+      {
+        "en": "smile",
+        "zh": "微笑",
+        "example": "I give it a big smile."
+      }
+    ],
+    "image": "/offline/W01.svg",
+    "rights": "原创示范文本及矢量图。朗读由 CMU Flite 2.2（cmu_us_slt）合成。教学候选，待教师核听。",
+    "paper": [
+      "仅使用获授权的学习编号，身份对照由机构保管。",
+      "前测 1 2 3 4 5　后测 3 5 2 1 4　下次复测 4 2 5 3 1",
+      "每项记 1、0、辅助或缺测。按原词义还原，未到期留空。"
+    ]
+  },
+  {
+    "id": "W01-M",
+    "title": "桌角的小画展",
+    "titleEn": "My Tiny Art Show",
+    "topic": "认识我自己",
+    "topicEn": "This Is Me",
+    "question": "我喜欢做什么？",
+    "plan": [
+      "3 分钟 · 先了解英语起点，再邀请孩子画画或口述",
+      "5 分钟 · 我喜欢做什么？画一个兴趣符号，请伙伴猜",
+      "5 分钟 · 先用五张个人词题卡收齐独立前测，再揭示双语释义",
+      "5 分钟 · 分句听读。用两个短句描述图中发生的事",
+      "5 分钟 · 轮换完成三题，再换序独立后测",
+      "2 分钟 · 画一页故事并盖章，询问是否愿意再来"
+    ],
+    "minutes": 25,
+    "grade": "3–4",
+    "lines": [
+      {
+        "en": "I make a sketch of a cat.",
+        "zh": "我给一只猫画了一张速写。",
+        "audio": "/offline/W01-M-1.mp3"
+      },
+      {
+        "en": "I use a pencil to add stripes.",
+        "zh": "我用铅笔添上条纹。",
+        "audio": "/offline/W01-M-2.mp3"
+      },
+      {
+        "en": "I show my picture to a friend.",
+        "zh": "我把画给朋友看。",
+        "audio": "/offline/W01-M-3.mp3"
+      },
+      {
+        "en": "Drawing makes me happy.",
+        "zh": "画画让我很开心。",
+        "audio": "/offline/W01-M-4.mp3"
+      }
+    ],
+    "words": [
+      {
+        "en": "sketch",
+        "zh": "速写",
+        "example": "I make a sketch of a cat."
+      },
+      {
+        "en": "pencil",
+        "zh": "铅笔",
+        "example": "I use a pencil to add stripes."
+      },
+      {
+        "en": "stripes",
+        "zh": "条纹",
+        "example": "I use a pencil to add stripes."
+      },
+      {
+        "en": "show",
+        "zh": "展示",
+        "example": "I show my picture to a friend."
+      },
+      {
+        "en": "happy",
+        "zh": "开心的",
+        "example": "Drawing makes me happy."
+      }
+    ],
+    "image": "/offline/W01.svg",
+    "rights": "原创示范文本及矢量图。朗读由 CMU Flite 2.2（cmu_us_slt）合成。教学候选，待教师核听。",
+    "paper": [
+      "仅使用获授权的学习编号，身份对照由机构保管。",
+      "前测 1 2 3 4 5　后测 3 5 2 1 4　下次复测 4 2 5 3 1",
+      "每项记 1、0、辅助或缺测。按原词义还原，未到期留空。"
+    ]
+  },
+  {
+    "id": "W01-H",
+    "title": "会说话的画笔",
+    "titleEn": "A Picture Speaks",
+    "topic": "认识我自己",
+    "topicEn": "This Is Me",
+    "question": "我喜欢做什么？",
+    "plan": [
+      "3 分钟 · 先了解英语起点，再邀请孩子画画或口述",
+      "6 分钟 · 我喜欢做什么？画一个兴趣符号，请伙伴猜",
+      "6 分钟 · 先用五张个人词题卡收齐独立前测，再揭示双语释义",
+      "6 分钟 · 分句听读。按先后顺序复述，再解释原因",
+      "6 分钟 · 轮换完成三题，再换序独立后测",
+      "3 分钟 · 画一页故事并盖章，询问是否愿意再来"
+    ],
+    "minutes": 30,
+    "grade": "5–6",
+    "lines": [
+      {
+        "en": "I am quiet when I meet new people.",
+        "zh": "我见到陌生人时很安静。",
+        "audio": "/offline/W01-H-1.mp3"
+      },
+      {
+        "en": "Today I introduce myself with a drawing.",
+        "zh": "今天我用一幅画介绍自己。",
+        "audio": "/offline/W01-H-2.mp3"
+      },
+      {
+        "en": "First I draw a kitten in the corner of the page.",
+        "zh": "我先在纸张角落画一只小猫。",
+        "audio": "/offline/W01-H-3.mp3"
+      },
+      {
+        "en": "My friends are curious about the tiny paintbrush in its paw.",
+        "zh": "朋友们很好奇它爪子里的小画笔。",
+        "audio": "/offline/W01-H-4.mp3"
+      },
+      {
+        "en": "I explain that the kitten loves painting just like me.",
+        "zh": "我解释说这只小猫和我一样喜欢画画。",
+        "audio": "/offline/W01-H-5.mp3"
+      }
+    ],
+    "words": [
+      {
+        "en": "quiet",
+        "zh": "安静的",
+        "example": "I am quiet when I meet new people."
+      },
+      {
+        "en": "introduce",
+        "zh": "介绍",
+        "example": "Today I introduce myself with a drawing."
+      },
+      {
+        "en": "corner",
+        "zh": "角落",
+        "example": "First I draw a kitten in the corner of the page."
+      },
+      {
+        "en": "curious",
+        "zh": "好奇的",
+        "example": "My friends are curious about the tiny paintbrush in its paw."
+      },
+      {
+        "en": "explain",
+        "zh": "解释",
+        "example": "I explain that the kitten loves painting just like me."
+      }
+    ],
+    "image": "/offline/W01.svg",
+    "rights": "原创示范文本及矢量图。朗读由 CMU Flite 2.2（cmu_us_slt）合成。教学候选，待教师核听。",
+    "paper": [
+      "仅使用获授权的学习编号，身份对照由机构保管。",
+      "前测 1 2 3 4 5　后测 3 5 2 1 4　下次复测 4 2 5 3 1",
+      "每项记 1、0、辅助或缺测。按原词义还原，未到期留空。"
+    ]
+  },
+  {
+    "id": "W02-L",
+    "title": "小桥下",
+    "titleEn": "Under the Bridge",
+    "topic": "我的家乡",
+    "topicEn": "My Hometown",
+    "question": "我最喜欢家乡的什么？",
+    "plan": [
+      "2 分钟 · 如有到期复测，先收齐独立纸卡，再复习",
+      "4 分钟 · 我最喜欢家乡的什么？在纸上画一条想象中的小河，不画真实路线",
+      "5 分钟 · 先用五张个人词题卡收齐独立前测，再揭示双语释义",
+      "4 分钟 · 分句听读。指图说出一个词，做动作帮助记忆",
+      "4 分钟 · 轮换完成三题，再换序独立后测",
+      "1 分钟 · 画一页故事并盖章，询问是否愿意再来"
+    ],
+    "minutes": 20,
+    "grade": "1–2",
+    "lines": [
+      {
+        "en": "A river runs near my home.",
+        "zh": "我家附近有一条河。",
+        "audio": "/offline/W02-L-1.mp3"
+      },
+      {
+        "en": "I stand on a bridge.",
+        "zh": "我站在桥上。",
+        "audio": "/offline/W02-L-2.mp3"
+      },
+      {
+        "en": "A blue boat goes under it.",
+        "zh": "一条蓝色小船从桥下驶过。",
+        "audio": "/offline/W02-L-3.mp3"
+      }
+    ],
+    "words": [
+      {
+        "en": "river",
+        "zh": "河流",
+        "example": "A river runs near my home."
+      },
+      {
+        "en": "home",
+        "zh": "家",
+        "example": "A river runs near my home."
+      },
+      {
+        "en": "bridge",
+        "zh": "桥",
+        "example": "I stand on a bridge."
+      },
+      {
+        "en": "boat",
+        "zh": "小船",
+        "example": "A blue boat goes under it."
+      },
+      {
+        "en": "blue",
+        "zh": "蓝色的",
+        "example": "A blue boat goes under it."
+      }
+    ],
+    "image": "/offline/W02.svg",
+    "rights": "原创示范文本及矢量图。朗读由 CMU Flite 2.2（cmu_us_slt）合成。教学候选，待教师核听。",
+    "paper": [
+      "仅使用获授权的学习编号，身份对照由机构保管。",
+      "前测 1 2 3 4 5　后测 3 5 2 1 4　下次复测 4 2 5 3 1",
+      "每项记 1、0、辅助或缺测。按原词义还原，未到期留空。"
+    ]
+  },
+  {
+    "id": "W02-M",
+    "title": "小船出发",
+    "titleEn": "A Little Boat Sets Sail",
+    "topic": "我的家乡",
+    "topicEn": "My Hometown",
+    "question": "我最喜欢家乡的什么？",
+    "plan": [
+      "3 分钟 · 如有到期复测，先收齐独立纸卡，再复习",
+      "5 分钟 · 我最喜欢家乡的什么？在纸上画一条想象中的小河，不画真实路线",
+      "5 分钟 · 先用五张个人词题卡收齐独立前测，再揭示双语释义",
+      "5 分钟 · 分句听读。用两个短句描述图中发生的事",
+      "5 分钟 · 轮换完成三题，再换序独立后测",
+      "2 分钟 · 画一页故事并盖章，询问是否愿意再来"
+    ],
+    "minutes": 25,
+    "grade": "3–4",
+    "lines": [
+      {
+        "en": "My town has an old stone bridge.",
+        "zh": "我的小镇有一座古老的石桥。",
+        "audio": "/offline/W02-M-1.mp3"
+      },
+      {
+        "en": "I walk across it every morning.",
+        "zh": "每天早晨我都走过这座桥。",
+        "audio": "/offline/W02-M-2.mp3"
+      },
+      {
+        "en": "A boat floats slowly down the river.",
+        "zh": "一条小船顺流慢慢漂去。",
+        "audio": "/offline/W02-M-3.mp3"
+      },
+      {
+        "en": "I wave to the people on board.",
+        "zh": "我向船上的人挥手。",
+        "audio": "/offline/W02-M-4.mp3"
+      }
+    ],
+    "words": [
+      {
+        "en": "town",
+        "zh": "小镇",
+        "example": "My town has an old stone bridge."
+      },
+      {
+        "en": "stone",
+        "zh": "石头",
+        "example": "My town has an old stone bridge."
+      },
+      {
+        "en": "morning",
+        "zh": "早晨",
+        "example": "I walk across it every morning."
+      },
+      {
+        "en": "slowly",
+        "zh": "慢慢地",
+        "example": "A boat floats slowly down the river."
+      },
+      {
+        "en": "wave",
+        "zh": "挥手",
+        "example": "I wave to the people on board."
+      }
+    ],
+    "image": "/offline/W02.svg",
+    "rights": "原创示范文本及矢量图。朗读由 CMU Flite 2.2（cmu_us_slt）合成。教学候选，待教师核听。",
+    "paper": [
+      "仅使用获授权的学习编号，身份对照由机构保管。",
+      "前测 1 2 3 4 5　后测 3 5 2 1 4　下次复测 4 2 5 3 1",
+      "每项记 1、0、辅助或缺测。按原词义还原，未到期留空。"
+    ]
+  },
+  {
+    "id": "W02-H",
+    "title": "声音地图",
+    "titleEn": "A Map of Sounds",
+    "topic": "我的家乡",
+    "topicEn": "My Hometown",
+    "question": "我最喜欢家乡的什么？",
+    "plan": [
+      "3 分钟 · 如有到期复测，先收齐独立纸卡，再复习",
+      "6 分钟 · 我最喜欢家乡的什么？在纸上画一条想象中的小河，不画真实路线",
+      "6 分钟 · 先用五张个人词题卡收齐独立前测，再揭示双语释义",
+      "6 分钟 · 分句听读。按先后顺序复述，再解释原因",
+      "6 分钟 · 轮换完成三题，再换序独立后测",
+      "3 分钟 · 画一页故事并盖章，询问是否愿意再来"
+    ],
+    "minutes": 30,
+    "grade": "5–6",
+    "lines": [
+      {
+        "en": "I want to make a sound map of my hometown.",
+        "zh": "我想给家乡做一张声音地图。",
+        "audio": "/offline/W02-H-1.mp3"
+      },
+      {
+        "en": "First I listen to the water under the bridge.",
+        "zh": "我先听桥下的流水声。",
+        "audio": "/offline/W02-H-2.mp3"
+      },
+      {
+        "en": "Then a wooden boat passes with a soft splash.",
+        "zh": "接着一艘木船轻轻划水而过。",
+        "audio": "/offline/W02-H-3.mp3"
+      },
+      {
+        "en": "I draw a little bell where the boats arrive.",
+        "zh": "我在小船靠岸的地方画一枚小铃铛。",
+        "audio": "/offline/W02-H-4.mp3"
+      },
+      {
+        "en": "These sounds help me remember my favorite place.",
+        "zh": "这些声音让我想起最喜欢的地方。",
+        "audio": "/offline/W02-H-5.mp3"
+      }
+    ],
+    "words": [
+      {
+        "en": "hometown",
+        "zh": "家乡",
+        "example": "I want to make a sound map of my hometown."
+      },
+      {
+        "en": "listen",
+        "zh": "聆听",
+        "example": "First I listen to the water under the bridge."
+      },
+      {
+        "en": "wooden",
+        "zh": "木制的",
+        "example": "Then a wooden boat passes with a soft splash."
+      },
+      {
+        "en": "bell",
+        "zh": "铃铛",
+        "example": "I draw a little bell where the boats arrive."
+      },
+      {
+        "en": "remember",
+        "zh": "记得",
+        "example": "These sounds help me remember my favorite place."
+      }
+    ],
+    "image": "/offline/W02.svg",
+    "rights": "原创示范文本及矢量图。朗读由 CMU Flite 2.2（cmu_us_slt）合成。教学候选，待教师核听。",
+    "paper": [
+      "仅使用获授权的学习编号，身份对照由机构保管。",
+      "前测 1 2 3 4 5　后测 3 5 2 1 4　下次复测 4 2 5 3 1",
+      "每项记 1、0、辅助或缺测。按原词义还原，未到期留空。"
+    ]
+  },
+  {
+    "id": "W03-L",
+    "title": "小圆饼",
+    "titleEn": "Little Round Cakes",
+    "topic": "家乡的味道",
+    "topicEn": "My Favorite Food",
+    "question": "什么食物让我想起家乡？",
+    "plan": [
+      "2 分钟 · 如有到期复测，先收齐独立纸卡，再复习",
+      "4 分钟 · 什么食物让我想起家乡？用动作演示一道点心的做法",
+      "5 分钟 · 先用五张个人词题卡收齐独立前测，再揭示双语释义",
+      "4 分钟 · 分句听读。指图说出一个词，做动作帮助记忆",
+      "4 分钟 · 轮换完成三题，再换序独立后测",
+      "1 分钟 · 画一页故事并盖章，询问是否愿意再来"
+    ],
+    "minutes": 20,
+    "grade": "1–2",
+    "lines": [
+      {
+        "en": "We make rice cakes.",
+        "zh": "我们做米饼。",
+        "audio": "/offline/W03-L-1.mp3"
+      },
+      {
+        "en": "I press a pattern on top.",
+        "zh": "我在饼上压出花纹。",
+        "audio": "/offline/W03-L-2.mp3"
+      },
+      {
+        "en": "They smell sweet.",
+        "zh": "它们闻起来甜甜的。",
+        "audio": "/offline/W03-L-3.mp3"
+      }
+    ],
+    "words": [
+      {
+        "en": "rice",
+        "zh": "米",
+        "example": "We make rice cakes."
+      },
+      {
+        "en": "cakes",
+        "zh": "饼",
+        "example": "We make rice cakes."
+      },
+      {
+        "en": "press",
+        "zh": "按压",
+        "example": "I press a pattern on top."
+      },
+      {
+        "en": "pattern",
+        "zh": "花纹",
+        "example": "I press a pattern on top."
+      },
+      {
+        "en": "sweet",
+        "zh": "甜的",
+        "example": "They smell sweet."
+      }
+    ],
+    "image": "/offline/W03.svg",
+    "rights": "原创示范文本及矢量图。朗读由 CMU Flite 2.2（cmu_us_slt）合成。教学候选，待教师核听。",
+    "paper": [
+      "仅使用获授权的学习编号，身份对照由机构保管。",
+      "前测 1 2 3 4 5　后测 3 5 2 1 4　下次复测 4 2 5 3 1",
+      "每项记 1、0、辅助或缺测。按原词义还原，未到期留空。"
+    ]
+  },
+  {
+    "id": "W03-M",
+    "title": "红色的花",
+    "titleEn": "A Red Flower",
+    "topic": "家乡的味道",
+    "topicEn": "My Favorite Food",
+    "question": "什么食物让我想起家乡？",
+    "plan": [
+      "3 分钟 · 如有到期复测，先收齐独立纸卡，再复习",
+      "5 分钟 · 什么食物让我想起家乡？用动作演示一道点心的做法",
+      "5 分钟 · 先用五张个人词题卡收齐独立前测，再揭示双语释义",
+      "5 分钟 · 分句听读。用两个短句描述图中发生的事",
+      "5 分钟 · 轮换完成三题，再换序独立后测",
+      "2 分钟 · 画一页故事并盖章，询问是否愿意再来"
+    ],
+    "minutes": 25,
+    "grade": "3–4",
+    "lines": [
+      {
+        "en": "A warm smell fills the kitchen.",
+        "zh": "厨房里满是暖暖的香气。",
+        "audio": "/offline/W03-M-1.mp3"
+      },
+      {
+        "en": "I roll the red dough into a ball.",
+        "zh": "我把红色面团搓成球。",
+        "audio": "/offline/W03-M-2.mp3"
+      },
+      {
+        "en": "I press it into a wooden mold.",
+        "zh": "我把它压进木头模具里。",
+        "audio": "/offline/W03-M-3.mp3"
+      },
+      {
+        "en": "A flower appears on my little cake.",
+        "zh": "我的小饼上出现了一朵花。",
+        "audio": "/offline/W03-M-4.mp3"
+      }
+    ],
+    "words": [
+      {
+        "en": "kitchen",
+        "zh": "厨房",
+        "example": "A warm smell fills the kitchen."
+      },
+      {
+        "en": "dough",
+        "zh": "面团",
+        "example": "I roll the red dough into a ball."
+      },
+      {
+        "en": "red",
+        "zh": "红色的",
+        "example": "I roll the red dough into a ball."
+      },
+      {
+        "en": "mold",
+        "zh": "模具",
+        "example": "I press it into a wooden mold."
+      },
+      {
+        "en": "flower",
+        "zh": "花",
+        "example": "A flower appears on my little cake."
+      }
+    ],
+    "image": "/offline/W03.svg",
+    "rights": "原创示范文本及矢量图。朗读由 CMU Flite 2.2（cmu_us_slt）合成。教学候选，待教师核听。",
+    "paper": [
+      "仅使用获授权的学习编号，身份对照由机构保管。",
+      "前测 1 2 3 4 5　后测 3 5 2 1 4　下次复测 4 2 5 3 1",
+      "每项记 1、0、辅助或缺测。按原词义还原，未到期留空。"
+    ]
+  },
+  {
+    "id": "W03-H",
+    "title": "想家的时候",
+    "titleEn": "A Taste of Home",
+    "topic": "家乡的味道",
+    "topicEn": "My Favorite Food",
+    "question": "什么食物让我想起家乡？",
+    "plan": [
+      "3 分钟 · 如有到期复测，先收齐独立纸卡，再复习",
+      "6 分钟 · 什么食物让我想起家乡？用动作演示一道点心的做法",
+      "6 分钟 · 先用五张个人词题卡收齐独立前测，再揭示双语释义",
+      "6 分钟 · 分句听读。按先后顺序复述，再解释原因",
+      "6 分钟 · 轮换完成三题，再换序独立后测",
+      "3 分钟 · 画一页故事并盖章，询问是否愿意再来"
+    ],
+    "minutes": 30,
+    "grade": "5–6",
+    "lines": [
+      {
+        "en": "I miss the little cakes from my hometown.",
+        "zh": "我想念家乡的小饼。",
+        "audio": "/offline/W03-H-1.mp3"
+      },
+      {
+        "en": "First we follow a recipe to make soft rice dough.",
+        "zh": "我们先照着食谱做柔软的米团。",
+        "audio": "/offline/W03-H-2.mp3"
+      },
+      {
+        "en": "Then a wooden mold gives each cake the shape of a peach.",
+        "zh": "木头模具把每个饼压成桃子的形状。",
+        "audio": "/offline/W03-H-3.mp3"
+      },
+      {
+        "en": "We steam the cakes and let them cool before we share them.",
+        "zh": "我们把饼蒸熟，晾凉后一起分享。",
+        "audio": "/offline/W03-H-4.mp3"
+      },
+      {
+        "en": "The familiar taste makes me feel at home.",
+        "zh": "熟悉的味道让我觉得回到了家。",
+        "audio": "/offline/W03-H-5.mp3"
+      }
+    ],
+    "words": [
+      {
+        "en": "recipe",
+        "zh": "食谱",
+        "example": "First we follow a recipe to make soft rice dough."
+      },
+      {
+        "en": "shape",
+        "zh": "形状",
+        "example": "Then a wooden mold gives each cake the shape of a peach."
+      },
+      {
+        "en": "steam",
+        "zh": "蒸制",
+        "example": "We steam the cakes and let them cool before we share them."
+      },
+      {
+        "en": "share",
+        "zh": "分享",
+        "example": "We steam the cakes and let them cool before we share them."
+      },
+      {
+        "en": "familiar",
+        "zh": "熟悉的",
+        "example": "The familiar taste makes me feel at home."
+      }
+    ],
+    "image": "/offline/W03.svg",
+    "rights": "原创示范文本及矢量图。朗读由 CMU Flite 2.2（cmu_us_slt）合成。教学候选，待教师核听。",
+    "paper": [
+      "仅使用获授权的学习编号，身份对照由机构保管。",
+      "前测 1 2 3 4 5　后测 3 5 2 1 4　下次复测 4 2 5 3 1",
+      "每项记 1、0、辅助或缺测。按原词义还原，未到期留空。"
+    ]
+  },
+  {
+    "id": "W04-L",
+    "title": "飞吧风筝",
+    "titleEn": "Fly, Kite!",
+    "topic": "我的朋友",
+    "topicEn": "My Friends",
+    "question": "我们一起做过什么？",
+    "plan": [
+      "2 分钟 · 如有到期复测，先收齐独立纸卡，再复习",
+      "4 分钟 · 我们一起做过什么？两人合作比画风筝升空",
+      "5 分钟 · 先用五张个人词题卡收齐独立前测，再揭示双语释义",
+      "4 分钟 · 分句听读。指图说出一个词，做动作帮助记忆",
+      "4 分钟 · 轮换完成三题，再换序独立后测",
+      "1 分钟 · 画一页故事并盖章，询问是否愿意再来"
+    ],
+    "minutes": 20,
+    "grade": "1–2",
+    "lines": [
+      {
+        "en": "My friend has a kite.",
+        "zh": "朋友有一只风筝。",
+        "audio": "/offline/W04-L-1.mp3"
+      },
+      {
+        "en": "We run together.",
+        "zh": "我们一起跑。",
+        "audio": "/offline/W04-L-2.mp3"
+      },
+      {
+        "en": "Up it goes, high in the sky!",
+        "zh": "它高高地飞上了天！",
+        "audio": "/offline/W04-L-3.mp3"
+      }
+    ],
+    "words": [
+      {
+        "en": "friend",
+        "zh": "朋友",
+        "example": "My friend has a kite."
+      },
+      {
+        "en": "kite",
+        "zh": "风筝",
+        "example": "My friend has a kite."
+      },
+      {
+        "en": "run",
+        "zh": "跑",
+        "example": "We run together."
+      },
+      {
+        "en": "together",
+        "zh": "一起",
+        "example": "We run together."
+      },
+      {
+        "en": "high",
+        "zh": "高高地",
+        "example": "Up it goes, high in the sky!"
+      }
+    ],
+    "image": "/offline/W04.svg",
+    "rights": "原创示范文本及矢量图。朗读由 CMU Flite 2.2（cmu_us_slt）合成。教学候选，待教师核听。",
+    "paper": [
+      "仅使用获授权的学习编号，身份对照由机构保管。",
+      "前测 1 2 3 4 5　后测 3 5 2 1 4　下次复测 4 2 5 3 1",
+      "每项记 1、0、辅助或缺测。按原词义还原，未到期留空。"
+    ]
+  },
+  {
+    "id": "W04-M",
+    "title": "两双手",
+    "titleEn": "Two Pairs of Hands",
+    "topic": "我的朋友",
+    "topicEn": "My Friends",
+    "question": "我们一起做过什么？",
+    "plan": [
+      "3 分钟 · 如有到期复测，先收齐独立纸卡，再复习",
+      "5 分钟 · 我们一起做过什么？两人合作比画风筝升空",
+      "5 分钟 · 先用五张个人词题卡收齐独立前测，再揭示双语释义",
+      "5 分钟 · 分句听读。用两个短句描述图中发生的事",
+      "5 分钟 · 轮换完成三题，再换序独立后测",
+      "2 分钟 · 画一页故事并盖章，询问是否愿意再来"
+    ],
+    "minutes": 25,
+    "grade": "3–4",
+    "lines": [
+      {
+        "en": "The wind is just right today.",
+        "zh": "今天的风刚刚好。",
+        "audio": "/offline/W04-M-1.mp3"
+      },
+      {
+        "en": "I hold the string of our kite.",
+        "zh": "我握着风筝线。",
+        "audio": "/offline/W04-M-2.mp3"
+      },
+      {
+        "en": "My friend helps me lift the kite.",
+        "zh": "朋友帮我把风筝举起来。",
+        "audio": "/offline/W04-M-3.mp3"
+      },
+      {
+        "en": "We laugh as it begins to fly.",
+        "zh": "风筝起飞时，我们都笑了。",
+        "audio": "/offline/W04-M-4.mp3"
+      }
+    ],
+    "words": [
+      {
+        "en": "wind",
+        "zh": "风",
+        "example": "The wind is just right today."
+      },
+      {
+        "en": "hold",
+        "zh": "拿着",
+        "example": "I hold the string of our kite."
+      },
+      {
+        "en": "string",
+        "zh": "线",
+        "example": "I hold the string of our kite."
+      },
+      {
+        "en": "lift",
+        "zh": "举起",
+        "example": "My friend helps me lift the kite."
+      },
+      {
+        "en": "laugh",
+        "zh": "欢笑",
+        "example": "We laugh as it begins to fly."
+      }
+    ],
+    "image": "/offline/W04.svg",
+    "rights": "原创示范文本及矢量图。朗读由 CMU Flite 2.2（cmu_us_slt）合成。教学候选，待教师核听。",
+    "paper": [
+      "仅使用获授权的学习编号，身份对照由机构保管。",
+      "前测 1 2 3 4 5　后测 3 5 2 1 4　下次复测 4 2 5 3 1",
+      "每项记 1、0、辅助或缺测。按原词义还原，未到期留空。"
+    ]
+  },
+  {
+    "id": "W04-H",
+    "title": "补好风筝",
+    "titleEn": "Mending Our Kite",
+    "topic": "我的朋友",
+    "topicEn": "My Friends",
+    "question": "我们一起做过什么？",
+    "plan": [
+      "3 分钟 · 如有到期复测，先收齐独立纸卡，再复习",
+      "6 分钟 · 我们一起做过什么？两人合作比画风筝升空",
+      "6 分钟 · 先用五张个人词题卡收齐独立前测，再揭示双语释义",
+      "6 分钟 · 分句听读。按先后顺序复述，再解释原因",
+      "6 分钟 · 轮换完成三题，再换序独立后测",
+      "3 分钟 · 画一页故事并盖章，询问是否愿意再来"
+    ],
+    "minutes": 30,
+    "grade": "5–6",
+    "lines": [
+      {
+        "en": "We find our kite with a broken tail.",
+        "zh": "我们发现风筝的尾巴破了。",
+        "audio": "/offline/W04-H-1.mp3"
+      },
+      {
+        "en": "My friend has an idea for a quick repair.",
+        "zh": "朋友想到了一个快速修补的办法。",
+        "audio": "/offline/W04-H-2.mp3"
+      },
+      {
+        "en": "First I cut two ribbons and my friend brings tape.",
+        "zh": "我先剪两条丝带，朋友拿来胶带。",
+        "audio": "/offline/W04-H-3.mp3"
+      },
+      {
+        "en": "We add one ribbon to each side for balance.",
+        "zh": "我们在两边各加一条丝带来保持平衡。",
+        "audio": "/offline/W04-H-4.mp3"
+      },
+      {
+        "en": "Our kite flies again because of our teamwork.",
+        "zh": "多亏我们一起合作，风筝又飞起来了。",
+        "audio": "/offline/W04-H-5.mp3"
+      }
+    ],
+    "words": [
+      {
+        "en": "broken",
+        "zh": "破损的",
+        "example": "We find our kite with a broken tail."
+      },
+      {
+        "en": "repair",
+        "zh": "修补",
+        "example": "My friend has an idea for a quick repair."
+      },
+      {
+        "en": "tape",
+        "zh": "胶带",
+        "example": "First I cut two ribbons and my friend brings tape."
+      },
+      {
+        "en": "balance",
+        "zh": "平衡",
+        "example": "We add one ribbon to each side for balance."
+      },
+      {
+        "en": "teamwork",
+        "zh": "团队合作",
+        "example": "Our kite flies again because of our teamwork."
+      }
+    ],
+    "image": "/offline/W04.svg",
+    "rights": "原创示范文本及矢量图。朗读由 CMU Flite 2.2（cmu_us_slt）合成。教学候选，待教师核听。",
+    "paper": [
+      "仅使用获授权的学习编号，身份对照由机构保管。",
+      "前测 1 2 3 4 5　后测 3 5 2 1 4　下次复测 4 2 5 3 1",
+      "每项记 1、0、辅助或缺测。按原词义还原，未到期留空。"
+    ]
+  },
+  {
+    "id": "W05-L",
+    "title": "车窗外",
+    "titleEn": "Out the Window",
+    "topic": "我生活的城市",
+    "topicEn": "My City",
+    "question": "每天路上能看见什么？",
+    "plan": [
+      "2 分钟 · 如有到期复测，先收齐独立纸卡，再复习",
+      "4 分钟 · 每天路上能看见什么？给虚构城市设计一个车站",
+      "5 分钟 · 先用五张个人词题卡收齐独立前测，再揭示双语释义",
+      "4 分钟 · 分句听读。指图说出一个词，做动作帮助记忆",
+      "4 分钟 · 轮换完成三题，再换序独立后测",
+      "1 分钟 · 画一页故事并盖章，询问是否愿意再来"
+    ],
+    "minutes": 20,
+    "grade": "1–2",
+    "lines": [
+      {
+        "en": "I ride a bus in the city.",
+        "zh": "我在城市里坐公交车。",
+        "audio": "/offline/W05-L-1.mp3"
+      },
+      {
+        "en": "I look out the window.",
+        "zh": "我向窗外看。",
+        "audio": "/offline/W05-L-2.mp3"
+      },
+      {
+        "en": "I see green trees.",
+        "zh": "我看见了绿树。",
+        "audio": "/offline/W05-L-3.mp3"
+      }
+    ],
+    "words": [
+      {
+        "en": "bus",
+        "zh": "公交车",
+        "example": "I ride a bus in the city."
+      },
+      {
+        "en": "city",
+        "zh": "城市",
+        "example": "I ride a bus in the city."
+      },
+      {
+        "en": "window",
+        "zh": "窗户",
+        "example": "I look out the window."
+      },
+      {
+        "en": "green",
+        "zh": "绿色的",
+        "example": "I see green trees."
+      },
+      {
+        "en": "trees",
+        "zh": "树",
+        "example": "I see green trees."
+      }
+    ],
+    "image": "/offline/W05.svg",
+    "rights": "原创示范文本及矢量图。朗读由 CMU Flite 2.2（cmu_us_slt）合成。教学候选，待教师核听。",
+    "paper": [
+      "仅使用获授权的学习编号，身份对照由机构保管。",
+      "前测 1 2 3 4 5　后测 3 5 2 1 4　下次复测 4 2 5 3 1",
+      "每项记 1、0、辅助或缺测。按原词义还原，未到期留空。"
+    ]
+  },
+  {
+    "id": "W05-M",
+    "title": "开往公园",
+    "titleEn": "A Ride to the Park",
+    "topic": "我生活的城市",
+    "topicEn": "My City",
+    "question": "每天路上能看见什么？",
+    "plan": [
+      "3 分钟 · 如有到期复测，先收齐独立纸卡，再复习",
+      "5 分钟 · 每天路上能看见什么？给虚构城市设计一个车站",
+      "5 分钟 · 先用五张个人词题卡收齐独立前测，再揭示双语释义",
+      "5 分钟 · 分句听读。用两个短句描述图中发生的事",
+      "5 分钟 · 轮换完成三题，再换序独立后测",
+      "2 分钟 · 画一页故事并盖章，询问是否愿意再来"
+    ],
+    "minutes": 25,
+    "grade": "3–4",
+    "lines": [
+      {
+        "en": "We wait at a bus stop.",
+        "zh": "我们在公交车站等车。",
+        "audio": "/offline/W05-M-1.mp3"
+      },
+      {
+        "en": "A yellow bus comes down the street.",
+        "zh": "一辆黄色公交车沿街驶来。",
+        "audio": "/offline/W05-M-2.mp3"
+      },
+      {
+        "en": "I find a seat by the window.",
+        "zh": "我找到了一个靠窗的座位。",
+        "audio": "/offline/W05-M-3.mp3"
+      },
+      {
+        "en": "We get off near a big park.",
+        "zh": "我们在一座大公园附近下车。",
+        "audio": "/offline/W05-M-4.mp3"
+      }
+    ],
+    "words": [
+      {
+        "en": "stop",
+        "zh": "车站",
+        "example": "We wait at a bus stop."
+      },
+      {
+        "en": "street",
+        "zh": "街道",
+        "example": "A yellow bus comes down the street."
+      },
+      {
+        "en": "yellow",
+        "zh": "黄色的",
+        "example": "A yellow bus comes down the street."
+      },
+      {
+        "en": "seat",
+        "zh": "座位",
+        "example": "I find a seat by the window."
+      },
+      {
+        "en": "park",
+        "zh": "公园",
+        "example": "We get off near a big park."
+      }
+    ],
+    "image": "/offline/W05.svg",
+    "rights": "原创示范文本及矢量图。朗读由 CMU Flite 2.2（cmu_us_slt）合成。教学候选，待教师核听。",
+    "paper": [
+      "仅使用获授权的学习编号，身份对照由机构保管。",
+      "前测 1 2 3 4 5　后测 3 5 2 1 4　下次复测 4 2 5 3 1",
+      "每项记 1、0、辅助或缺测。按原词义还原，未到期留空。"
+    ]
+  },
+  {
+    "id": "W05-H",
+    "title": "每天的新发现",
+    "titleEn": "Something New Every Day",
+    "topic": "我生活的城市",
+    "topicEn": "My City",
+    "question": "每天路上能看见什么？",
+    "plan": [
+      "3 分钟 · 如有到期复测，先收齐独立纸卡，再复习",
+      "6 分钟 · 每天路上能看见什么？给虚构城市设计一个车站",
+      "6 分钟 · 先用五张个人词题卡收齐独立前测，再揭示双语释义",
+      "6 分钟 · 分句听读。按先后顺序复述，再解释原因",
+      "6 分钟 · 轮换完成三题，再换序独立后测",
+      "3 分钟 · 画一页故事并盖章，询问是否愿意再来"
+    ],
+    "minutes": 30,
+    "grade": "5–6",
+    "lines": [
+      {
+        "en": "I take the same bus route every day.",
+        "zh": "我每天坐同一条线路的公交车。",
+        "audio": "/offline/W05-H-1.mp3"
+      },
+      {
+        "en": "At first I only notice the tall buildings.",
+        "zh": "一开始我只注意到高楼。",
+        "audio": "/offline/W05-H-2.mp3"
+      },
+      {
+        "en": "Then I spot a tiny tree on a busy corner.",
+        "zh": "后来我在热闹的街角发现一棵小树。",
+        "audio": "/offline/W05-H-3.mp3"
+      },
+      {
+        "en": "By summer its leaves give people shade while they wait.",
+        "zh": "到了夏天，树叶给等车的人带来阴凉。",
+        "audio": "/offline/W05-H-4.mp3"
+      },
+      {
+        "en": "Now I look for a small change on every ride.",
+        "zh": "现在每次乘车我都会寻找一点小变化。",
+        "audio": "/offline/W05-H-5.mp3"
+      }
+    ],
+    "words": [
+      {
+        "en": "route",
+        "zh": "路线",
+        "example": "I take the same bus route every day."
+      },
+      {
+        "en": "notice",
+        "zh": "注意到",
+        "example": "At first I only notice the tall buildings."
+      },
+      {
+        "en": "corner",
+        "zh": "街角",
+        "example": "Then I spot a tiny tree on a busy corner."
+      },
+      {
+        "en": "shade",
+        "zh": "阴凉处",
+        "example": "By summer its leaves give people shade while they wait."
+      },
+      {
+        "en": "change",
+        "zh": "变化",
+        "example": "Now I look for a small change on every ride."
+      }
+    ],
+    "image": "/offline/W05.svg",
+    "rights": "原创示范文本及矢量图。朗读由 CMU Flite 2.2（cmu_us_slt）合成。教学候选，待教师核听。",
+    "paper": [
+      "仅使用获授权的学习编号，身份对照由机构保管。",
+      "前测 1 2 3 4 5　后测 3 5 2 1 4　下次复测 4 2 5 3 1",
+      "每项记 1、0、辅助或缺测。按原词义还原，未到期留空。"
+    ]
+  },
+  {
+    "id": "W06-L",
+    "title": "树上的歌",
+    "titleEn": "A Song in the Tree",
+    "topic": "自然与动物",
+    "topicEn": "Nature and Animals",
+    "question": "我观察到了什么？",
+    "plan": [
+      "2 分钟 · 如有到期复测，先收齐独立纸卡，再复习",
+      "4 分钟 · 我观察到了什么？模仿一种动物，猜猜它在做什么",
+      "5 分钟 · 先用五张个人词题卡收齐独立前测，再揭示双语释义",
+      "4 分钟 · 分句听读。指图说出一个词，做动作帮助记忆",
+      "4 分钟 · 轮换完成三题，再换序独立后测",
+      "1 分钟 · 画一页故事并盖章，询问是否愿意再来"
+    ],
+    "minutes": 20,
+    "grade": "1–2",
+    "lines": [
+      {
+        "en": "A little bird sits in a tree.",
+        "zh": "一只小鸟停在树上。",
+        "audio": "/offline/W06-L-1.mp3"
+      },
+      {
+        "en": "It opens its wings.",
+        "zh": "它展开翅膀。",
+        "audio": "/offline/W06-L-2.mp3"
+      },
+      {
+        "en": "It sings to me.",
+        "zh": "它对着我唱歌。",
+        "audio": "/offline/W06-L-3.mp3"
+      }
+    ],
+    "words": [
+      {
+        "en": "bird",
+        "zh": "鸟",
+        "example": "A little bird sits in a tree."
+      },
+      {
+        "en": "tree",
+        "zh": "树",
+        "example": "A little bird sits in a tree."
+      },
+      {
+        "en": "little",
+        "zh": "小的",
+        "example": "A little bird sits in a tree."
+      },
+      {
+        "en": "wings",
+        "zh": "翅膀",
+        "example": "It opens its wings."
+      },
+      {
+        "en": "sings",
+        "zh": "唱歌",
+        "example": "It sings to me."
+      }
+    ],
+    "image": "/offline/W06.svg",
+    "rights": "原创示范文本及矢量图。朗读由 CMU Flite 2.2（cmu_us_slt）合成。教学候选，待教师核听。",
+    "paper": [
+      "仅使用获授权的学习编号，身份对照由机构保管。",
+      "前测 1 2 3 4 5　后测 3 5 2 1 4　下次复测 4 2 5 3 1",
+      "每项记 1、0、辅助或缺测。按原词义还原，未到期留空。"
+    ]
+  },
+  {
+    "id": "W06-M",
+    "title": "鸟儿的家",
+    "titleEn": "A Home for Birds",
+    "topic": "自然与动物",
+    "topicEn": "Nature and Animals",
+    "question": "我观察到了什么？",
+    "plan": [
+      "3 分钟 · 如有到期复测，先收齐独立纸卡，再复习",
+      "5 分钟 · 我观察到了什么？模仿一种动物，猜猜它在做什么",
+      "5 分钟 · 先用五张个人词题卡收齐独立前测，再揭示双语释义",
+      "5 分钟 · 分句听读。用两个短句描述图中发生的事",
+      "5 分钟 · 轮换完成三题，再换序独立后测",
+      "2 分钟 · 画一页故事并盖章，询问是否愿意再来"
+    ],
+    "minutes": 25,
+    "grade": "3–4",
+    "lines": [
+      {
+        "en": "A bird lands on a branch.",
+        "zh": "一只鸟落在树枝上。",
+        "audio": "/offline/W06-M-1.mp3"
+      },
+      {
+        "en": "It carries some dry grass.",
+        "zh": "它叼着一些干草。",
+        "audio": "/offline/W06-M-2.mp3"
+      },
+      {
+        "en": "I see a nest between the leaves.",
+        "zh": "我看见树叶间有一个鸟巢。",
+        "audio": "/offline/W06-M-3.mp3"
+      },
+      {
+        "en": "I watch from far away.",
+        "zh": "我在远处静静观察。",
+        "audio": "/offline/W06-M-4.mp3"
+      }
+    ],
+    "words": [
+      {
+        "en": "branch",
+        "zh": "树枝",
+        "example": "A bird lands on a branch."
+      },
+      {
+        "en": "nest",
+        "zh": "鸟巢",
+        "example": "I see a nest between the leaves."
+      },
+      {
+        "en": "grass",
+        "zh": "草",
+        "example": "It carries some dry grass."
+      },
+      {
+        "en": "watch",
+        "zh": "观察",
+        "example": "I watch from far away."
+      },
+      {
+        "en": "far",
+        "zh": "远远地",
+        "example": "I watch from far away."
+      }
+    ],
+    "image": "/offline/W06.svg",
+    "rights": "原创示范文本及矢量图。朗读由 CMU Flite 2.2（cmu_us_slt）合成。教学候选，待教师核听。",
+    "paper": [
+      "仅使用获授权的学习编号，身份对照由机构保管。",
+      "前测 1 2 3 4 5　后测 3 5 2 1 4　下次复测 4 2 5 3 1",
+      "每项记 1、0、辅助或缺测。按原词义还原，未到期留空。"
+    ]
+  },
+  {
+    "id": "W06-H",
+    "title": "雨后的访客",
+    "titleEn": "A Visitor After Rain",
+    "topic": "自然与动物",
+    "topicEn": "Nature and Animals",
+    "question": "我观察到了什么？",
+    "plan": [
+      "3 分钟 · 如有到期复测，先收齐独立纸卡，再复习",
+      "6 分钟 · 我观察到了什么？模仿一种动物，猜猜它在做什么",
+      "6 分钟 · 先用五张个人词题卡收齐独立前测，再揭示双语释义",
+      "6 分钟 · 分句听读。按先后顺序复述，再解释原因",
+      "6 分钟 · 轮换完成三题，再换序独立后测",
+      "3 分钟 · 画一页故事并盖章，询问是否愿意再来"
+    ],
+    "minutes": 30,
+    "grade": "5–6",
+    "lines": [
+      {
+        "en": "After the rain I see a bird beside a puddle.",
+        "zh": "雨后，我看见一只鸟站在水洼边。",
+        "audio": "/offline/W06-H-1.mp3"
+      },
+      {
+        "en": "First it dips its head into the water.",
+        "zh": "它先把头探进水里。",
+        "audio": "/offline/W06-H-2.mp3"
+      },
+      {
+        "en": "Then it spreads its feathers and starts to shake.",
+        "zh": "接着它张开羽毛抖动起来。",
+        "audio": "/offline/W06-H-3.mp3"
+      },
+      {
+        "en": "I keep my distance so it can finish its bath.",
+        "zh": "我保持距离，让它安心洗完澡。",
+        "audio": "/offline/W06-H-4.mp3"
+      },
+      {
+        "en": "Before it flies away I sketch the little visitor.",
+        "zh": "在它飞走之前，我画下这位小访客。",
+        "audio": "/offline/W06-H-5.mp3"
+      }
+    ],
+    "words": [
+      {
+        "en": "rain",
+        "zh": "雨",
+        "example": "After the rain I see a bird beside a puddle."
+      },
+      {
+        "en": "puddle",
+        "zh": "水洼",
+        "example": "After the rain I see a bird beside a puddle."
+      },
+      {
+        "en": "feathers",
+        "zh": "羽毛",
+        "example": "Then it spreads its feathers and starts to shake."
+      },
+      {
+        "en": "shake",
+        "zh": "抖动",
+        "example": "Then it spreads its feathers and starts to shake."
+      },
+      {
+        "en": "distance",
+        "zh": "距离",
+        "example": "I keep my distance so it can finish its bath."
+      }
+    ],
+    "image": "/offline/W06.svg",
+    "rights": "原创示范文本及矢量图。朗读由 CMU Flite 2.2（cmu_us_slt）合成。教学候选，待教师核听。",
+    "paper": [
+      "仅使用获授权的学习编号，身份对照由机构保管。",
+      "前测 1 2 3 4 5　后测 3 5 2 1 4　下次复测 4 2 5 3 1",
+      "每项记 1、0、辅助或缺测。按原词义还原，未到期留空。"
+    ]
+  },
+  {
+    "id": "W07-L",
+    "title": "我想造房子",
+    "titleEn": "I Want to Build",
+    "topic": "我的梦想",
+    "topicEn": "My Dream",
+    "question": "长大后想尝试什么？",
+    "plan": [
+      "2 分钟 · 如有到期复测，先收齐独立纸卡，再复习",
+      "4 分钟 · 长大后想尝试什么？用积木或手势搭一个想象中的家",
+      "5 分钟 · 先用五张个人词题卡收齐独立前测，再揭示双语释义",
+      "4 分钟 · 分句听读。指图说出一个词，做动作帮助记忆",
+      "4 分钟 · 轮换完成三题，再换序独立后测",
+      "1 分钟 · 画一页故事并盖章，询问是否愿意再来"
+    ],
+    "minutes": 20,
+    "grade": "1–2",
+    "lines": [
+      {
+        "en": "I want to build a house.",
+        "zh": "我想造一栋房子。",
+        "audio": "/offline/W07-L-1.mp3"
+      },
+      {
+        "en": "It has a big door.",
+        "zh": "它有一扇大门。",
+        "audio": "/offline/W07-L-2.mp3"
+      },
+      {
+        "en": "A bird sits on the roof.",
+        "zh": "一只鸟停在屋顶上。",
+        "audio": "/offline/W07-L-3.mp3"
+      }
+    ],
+    "words": [
+      {
+        "en": "build",
+        "zh": "建造",
+        "example": "I want to build a house."
+      },
+      {
+        "en": "house",
+        "zh": "房子",
+        "example": "I want to build a house."
+      },
+      {
+        "en": "big",
+        "zh": "大的",
+        "example": "It has a big door."
+      },
+      {
+        "en": "door",
+        "zh": "门",
+        "example": "It has a big door."
+      },
+      {
+        "en": "roof",
+        "zh": "屋顶",
+        "example": "A bird sits on the roof."
+      }
+    ],
+    "image": "/offline/W07.svg",
+    "rights": "原创示范文本及矢量图。朗读由 CMU Flite 2.2（cmu_us_slt）合成。教学候选，待教师核听。",
+    "paper": [
+      "仅使用获授权的学习编号，身份对照由机构保管。",
+      "前测 1 2 3 4 5　后测 3 5 2 1 4　下次复测 4 2 5 3 1",
+      "每项记 1、0、辅助或缺测。按原词义还原，未到期留空。"
+    ]
+  },
+  {
+    "id": "W07-M",
+    "title": "积木小屋",
+    "titleEn": "A House of Blocks",
+    "topic": "我的梦想",
+    "topicEn": "My Dream",
+    "question": "长大后想尝试什么？",
+    "plan": [
+      "3 分钟 · 如有到期复测，先收齐独立纸卡，再复习",
+      "5 分钟 · 长大后想尝试什么？用积木或手势搭一个想象中的家",
+      "5 分钟 · 先用五张个人词题卡收齐独立前测，再揭示双语释义",
+      "5 分钟 · 分句听读。用两个短句描述图中发生的事",
+      "5 分钟 · 轮换完成三题，再换序独立后测",
+      "2 分钟 · 画一页故事并盖章，询问是否愿意再来"
+    ],
+    "minutes": 25,
+    "grade": "3–4",
+    "lines": [
+      {
+        "en": "My dream is to design homes.",
+        "zh": "我的梦想是设计住宅。",
+        "audio": "/offline/W07-M-1.mp3"
+      },
+      {
+        "en": "Today I use blocks to make a house.",
+        "zh": "今天我用积木搭房子。",
+        "audio": "/offline/W07-M-2.mp3"
+      },
+      {
+        "en": "One wall falls over.",
+        "zh": "一面墙倒了。",
+        "audio": "/offline/W07-M-3.mp3"
+      },
+      {
+        "en": "I try again and make it strong.",
+        "zh": "我又试了一次，把它搭得很牢固。",
+        "audio": "/offline/W07-M-4.mp3"
+      }
+    ],
+    "words": [
+      {
+        "en": "dream",
+        "zh": "梦想",
+        "example": "My dream is to design homes."
+      },
+      {
+        "en": "design",
+        "zh": "设计",
+        "example": "My dream is to design homes."
+      },
+      {
+        "en": "blocks",
+        "zh": "积木",
+        "example": "Today I use blocks to make a house."
+      },
+      {
+        "en": "wall",
+        "zh": "墙",
+        "example": "One wall falls over."
+      },
+      {
+        "en": "strong",
+        "zh": "坚固的",
+        "example": "I try again and make it strong."
+      }
+    ],
+    "image": "/offline/W07.svg",
+    "rights": "原创示范文本及矢量图。朗读由 CMU Flite 2.2（cmu_us_slt）合成。教学候选，待教师核听。",
+    "paper": [
+      "仅使用获授权的学习编号，身份对照由机构保管。",
+      "前测 1 2 3 4 5　后测 3 5 2 1 4　下次复测 4 2 5 3 1",
+      "每项记 1、0、辅助或缺测。按原词义还原，未到期留空。"
+    ]
+  },
+  {
+    "id": "W07-H",
+    "title": "为大家设计",
+    "titleEn": "A Library for Everyone",
+    "topic": "我的梦想",
+    "topicEn": "My Dream",
+    "question": "长大后想尝试什么？",
+    "plan": [
+      "3 分钟 · 如有到期复测，先收齐独立纸卡，再复习",
+      "6 分钟 · 长大后想尝试什么？用积木或手势搭一个想象中的家",
+      "6 分钟 · 先用五张个人词题卡收齐独立前测，再揭示双语释义",
+      "6 分钟 · 分句听读。按先后顺序复述，再解释原因",
+      "6 分钟 · 轮换完成三题，再换序独立后测",
+      "3 分钟 · 画一页故事并盖章，询问是否愿意再来"
+    ],
+    "minutes": 30,
+    "grade": "5–6",
+    "lines": [
+      {
+        "en": "I hope to become an architect one day.",
+        "zh": "我希望将来成为建筑师。",
+        "audio": "/offline/W07-H-1.mp3"
+      },
+      {
+        "en": "First I make a paper model of a library.",
+        "zh": "我先用纸制作图书馆模型。",
+        "audio": "/offline/W07-H-2.mp3"
+      },
+      {
+        "en": "My friend asks how a wheelchair can reach the entrance.",
+        "zh": "朋友问，轮椅怎样才能到达入口呢？",
+        "audio": "/offline/W07-H-3.mp3"
+      },
+      {
+        "en": "I add a wide ramp beside the steps.",
+        "zh": "我在台阶旁加了一条宽坡道。",
+        "audio": "/offline/W07-H-4.mp3"
+      },
+      {
+        "en": "A good question can help me improve my design.",
+        "zh": "一个好问题能帮我改进设计。",
+        "audio": "/offline/W07-H-5.mp3"
+      }
+    ],
+    "words": [
+      {
+        "en": "architect",
+        "zh": "建筑师",
+        "example": "I hope to become an architect one day."
+      },
+      {
+        "en": "model",
+        "zh": "模型",
+        "example": "First I make a paper model of a library."
+      },
+      {
+        "en": "entrance",
+        "zh": "入口",
+        "example": "My friend asks how a wheelchair can reach the entrance."
+      },
+      {
+        "en": "ramp",
+        "zh": "坡道",
+        "example": "I add a wide ramp beside the steps."
+      },
+      {
+        "en": "improve",
+        "zh": "改进",
+        "example": "A good question can help me improve my design."
+      }
+    ],
+    "image": "/offline/W07.svg",
+    "rights": "原创示范文本及矢量图。朗读由 CMU Flite 2.2（cmu_us_slt）合成。教学候选，待教师核听。",
+    "paper": [
+      "仅使用获授权的学习编号，身份对照由机构保管。",
+      "前测 1 2 3 4 5　后测 3 5 2 1 4　下次复测 4 2 5 3 1",
+      "每项记 1、0、辅助或缺测。按原词义还原，未到期留空。"
+    ]
+  },
+  {
+    "id": "W08-L",
+    "title": "打开我的书",
+    "titleEn": "Open My Book",
+    "topic": "我的故事书",
+    "topicEn": "My Storybook",
+    "question": "最想分享哪个故事？",
+    "plan": [
+      "2 分钟 · 如有到期复测，先收齐独立纸卡，再复习",
+      "4 分钟 · 最想分享哪个故事？自愿选一页展示，邀请伙伴送一句祝福",
+      "5 分钟 · 先用五张个人词题卡收齐独立前测，再揭示双语释义",
+      "4 分钟 · 分句听读。指图说出一个词，做动作帮助记忆",
+      "4 分钟 · 轮换完成三题，再换序独立后测",
+      "1 分钟 · 展示自选作品，复习五词，末课无复测安排不填零"
+    ],
+    "minutes": 20,
+    "grade": "1–2",
+    "lines": [
+      {
+        "en": "I open my book.",
+        "zh": "我打开我的书。",
+        "audio": "/offline/W08-L-1.mp3"
+      },
+      {
+        "en": "Each page has a picture.",
+        "zh": "每一页都有一幅图。",
+        "audio": "/offline/W08-L-2.mp3"
+      },
+      {
+        "en": "I tell my story.",
+        "zh": "我讲述自己的故事。",
+        "audio": "/offline/W08-L-3.mp3"
+      }
+    ],
+    "words": [
+      {
+        "en": "book",
+        "zh": "书",
+        "example": "I open my book."
+      },
+      {
+        "en": "open",
+        "zh": "打开",
+        "example": "I open my book."
+      },
+      {
+        "en": "page",
+        "zh": "书页",
+        "example": "Each page has a picture."
+      },
+      {
+        "en": "picture",
+        "zh": "图画",
+        "example": "Each page has a picture."
+      },
+      {
+        "en": "story",
+        "zh": "故事",
+        "example": "I tell my story."
+      }
+    ],
+    "image": "/offline/W08.svg",
+    "rights": "原创示范文本及矢量图。朗读由 CMU Flite 2.2（cmu_us_slt）合成。教学候选，待教师核听。",
+    "paper": [
+      "仅使用获授权的学习编号，身份对照由机构保管。",
+      "前测 1 2 3 4 5　后测 3 5 2 1 4　下次复测 4 2 5 3 1",
+      "每项记 1、0、辅助或缺测。按原词义还原，未到期留空。"
+    ]
+  },
+  {
+    "id": "W08-M",
+    "title": "封面上的星星",
+    "titleEn": "A Star on the Cover",
+    "topic": "我的故事书",
+    "topicEn": "My Storybook",
+    "question": "最想分享哪个故事？",
+    "plan": [
+      "3 分钟 · 如有到期复测，先收齐独立纸卡，再复习",
+      "5 分钟 · 最想分享哪个故事？自愿选一页展示，邀请伙伴送一句祝福",
+      "5 分钟 · 先用五张个人词题卡收齐独立前测，再揭示双语释义",
+      "5 分钟 · 分句听读。用两个短句描述图中发生的事",
+      "5 分钟 · 轮换完成三题，再换序独立后测",
+      "2 分钟 · 展示自选作品，复习五词，末课无复测安排不填零"
+    ],
+    "minutes": 25,
+    "grade": "3–4",
+    "lines": [
+      {
+        "en": "I draw a star on the cover.",
+        "zh": "我在封面上画了一颗星星。",
+        "audio": "/offline/W08-M-1.mp3"
+      },
+      {
+        "en": "I choose a story about my favorite food.",
+        "zh": "我选了一个关于最爱食物的故事。",
+        "audio": "/offline/W08-M-2.mp3"
+      },
+      {
+        "en": "I read it aloud to my group.",
+        "zh": "我大声读给组员听。",
+        "audio": "/offline/W08-M-3.mp3"
+      },
+      {
+        "en": "We remember the new words together.",
+        "zh": "我们一起回顾学过的新词。",
+        "audio": "/offline/W08-M-4.mp3"
+      }
+    ],
+    "words": [
+      {
+        "en": "cover",
+        "zh": "封面",
+        "example": "I draw a star on the cover."
+      },
+      {
+        "en": "star",
+        "zh": "星星",
+        "example": "I draw a star on the cover."
+      },
+      {
+        "en": "choose",
+        "zh": "选择",
+        "example": "I choose a story about my favorite food."
+      },
+      {
+        "en": "read",
+        "zh": "朗读",
+        "example": "I read it aloud to my group."
+      },
+      {
+        "en": "aloud",
+        "zh": "出声地",
+        "example": "I read it aloud to my group."
+      }
+    ],
+    "image": "/offline/W08.svg",
+    "rights": "原创示范文本及矢量图。朗读由 CMU Flite 2.2（cmu_us_slt）合成。教学候选，待教师核听。",
+    "paper": [
+      "仅使用获授权的学习编号，身份对照由机构保管。",
+      "前测 1 2 3 4 5　后测 3 5 2 1 4　下次复测 4 2 5 3 1",
+      "每项记 1、0、辅助或缺测。按原词义还原，未到期留空。"
+    ]
+  },
+  {
+    "id": "W08-H",
+    "title": "最后一页",
+    "titleEn": "The Last Page",
+    "topic": "我的故事书",
+    "topicEn": "My Storybook",
+    "question": "最想分享哪个故事？",
+    "plan": [
+      "3 分钟 · 如有到期复测，先收齐独立纸卡，再复习",
+      "6 分钟 · 最想分享哪个故事？自愿选一页展示，邀请伙伴送一句祝福",
+      "6 分钟 · 先用五张个人词题卡收齐独立前测，再揭示双语释义",
+      "6 分钟 · 分句听读。按先后顺序复述，再解释原因",
+      "6 分钟 · 轮换完成三题，再换序独立后测",
+      "3 分钟 · 展示自选作品，复习五词，末课无复测安排不填零"
+    ],
+    "minutes": 30,
+    "grade": "5–6",
+    "lines": [
+      {
+        "en": "I collect my stories and lay them on the table.",
+        "zh": "我收集好自己的故事，把它们铺在桌上。",
+        "audio": "/offline/W08-H-1.mp3"
+      },
+      {
+        "en": "First I choose my favorite pictures.",
+        "zh": "我先挑出最喜欢的图片。",
+        "audio": "/offline/W08-H-2.mp3"
+      },
+      {
+        "en": "Then I arrange the pages so my friends can follow the story.",
+        "zh": "然后我按顺序排好书页，让朋友们能读懂故事。",
+        "audio": "/offline/W08-H-3.mp3"
+      },
+      {
+        "en": "I feel proud when I share the book with my group.",
+        "zh": "我和小组分享这本书时感到很自豪。",
+        "audio": "/offline/W08-H-4.mp3"
+      },
+      {
+        "en": "I leave a blank page because another adventure might begin tomorrow.",
+        "zh": "我留了一页空白，因为明天也许又有新的冒险。",
+        "audio": "/offline/W08-H-5.mp3"
+      }
+    ],
+    "words": [
+      {
+        "en": "collect",
+        "zh": "收集",
+        "example": "I collect my stories and lay them on the table."
+      },
+      {
+        "en": "favorite",
+        "zh": "最喜欢的",
+        "example": "First I choose my favorite pictures."
+      },
+      {
+        "en": "arrange",
+        "zh": "排列",
+        "example": "Then I arrange the pages so my friends can follow the story."
+      },
+      {
+        "en": "proud",
+        "zh": "自豪的",
+        "example": "I feel proud when I share the book with my group."
+      },
+      {
+        "en": "blank",
+        "zh": "空白的",
+        "example": "I leave a blank page because another adventure might begin tomorrow."
+      }
+    ],
+    "image": "/offline/W08.svg",
+    "rights": "原创示范文本及矢量图。朗读由 CMU Flite 2.2（cmu_us_slt）合成。教学候选，待教师核听。",
+    "paper": [
+      "仅使用获授权的学习编号，身份对照由机构保管。",
+      "前测 1 2 3 4 5　后测 3 5 2 1 4　下次复测 4 2 5 3 1",
+      "每项记 1、0、辅助或缺测。按原词义还原，未到期留空。"
+    ]
+  }
+]

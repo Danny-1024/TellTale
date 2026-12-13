@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>离线故事课 · TellTale English</title>
+    <link rel="icon" href="./mark.svg" />
+    <link rel="manifest" href="./app.webmanifest" />
+    <link rel="stylesheet" href="./kit.css" />
+    <script src="./kit.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <a href="/"><img src="./mark.svg" alt="" width="38" height="38" />TellTale English</a
+      ><span id="connection"></span>
+    </header>
+    <main>
+      <section id="home">
+        <div class="intro">
+          <div>
+            <p class="flag">STORY CLUB　 /　8 WEEKS</p>
+            <h1>把故事带进课堂</h1>
+            <p>8 个主题，3 种难度。联网准备一次，到教室后打开这个地址就能上课。</p>
+          </div>
+          <aside>
+            <h2>离线教学包</h2>
+            <p id="status" role="status">正在检查本机教学包…</p>
+            <progress id="progress" hidden></progress>
+            <div class="row">
+              <button id="install" disabled>下载教学包</button
+              ><button id="stop" hidden>取消下载</button
+              ><button id="check" class="light" hidden>核对完整性</button
+              ><button id="clear" class="light" hidden>清除</button>
+            </div>
+            <small>仅下载示范图文和朗读。请用纸表记测评，离开共享设备前清除教学包。</small>
+          </aside>
+        </div>
+        <nav id="levels" aria-label="选择难度"></nav>
+        <div id="catalog"></div>
+      </section>
+      <section id="lesson" hidden>
+        <div class="row">
+          <button id="exit" class="light">← 退出本课</button><strong id="code"></strong>
+        </div>
+        <div id="sheet"></div>
+      </section>
+      <p id="warning" role="alert"></p>
+    </main>
+    <footer>TellTale English　 /　教学预览 · 不记录个人作答 · 请在上课前核对材料与朗读</footer>
+  </body>
+</html>
