@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import AdultProof from '../family/AdultProof.vue';
 import { AdultRecording, browserRecordingEnvironment, type RecordingState } from './recording';
 
-const props = defineProps<{ disabled: boolean; voiceEnabled?: boolean }>();
+const props = defineProps<{ disabled: boolean; voiceEnabled?: boolean; classroom?: boolean }>();
+const proof = ref<InstanceType<typeof AdultProof>>();
 const emit = defineEmits<{ transcribed: [text: string] }>();
 const editingTranscript = ref(false);
 const sending = ref(false),
@@ -19,7 +21,13 @@ async function transcribe() {
   transcriptionError.value = '';
   try {
     const { transcribeVoice } = await import('./voice');
-    const text = await transcribeVoice(blob, request.signal);
+    // 临时课堂没有家庭授权，只在成人明确确认本次发送并再次验证口令后转写。
+    const code = props.classroom
+      ? await proof.value?.ask('仅发送本次成人录音给 OpenAI 转写，不留存原始录音。', true)
+      : undefined;
+    if (props.classroom && !code) return;
+    request.signal.throwIfAborted();
+    const text = await transcribeVoice(blob, request.signal, code);
     if (request.signal.aborted || controller !== request) return;
     recorder.clear('录音已删除，请编辑转写文字后再填入故事。');
     transcript.value = text;
@@ -115,6 +123,7 @@ onUnmounted(() => {
 </script>
 
 <template>
+  <AdultProof v-if="classroom" ref="proof" />
   <section class="recording-panel" aria-labelledby="recording-title">
     <h2 id="recording-title">成人录音与试听</h2>
     <p v-if="voiceEnabled" class="small">

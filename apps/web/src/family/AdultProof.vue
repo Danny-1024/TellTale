@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { nextTick, onUnmounted, ref } from 'vue';
+import { nextTick, onUnmounted, ref, useId } from 'vue';
+// 课堂操作和语音确认可同时挂载，各自关联独立的可访问标题。
+const titleId = useId();
 const modal = ref<HTMLDialogElement>();
 const isClassroom = ref(false);
 const code = ref(''),
@@ -37,9 +39,9 @@ onUnmounted(() => {
 defineExpose({ ask, cancel });
 </script>
 <template>
-  <dialog ref="modal" class="app-dialog" aria-labelledby="proof-title" @cancel.prevent="cancel">
+  <dialog ref="modal" class="app-dialog" :aria-labelledby="titleId" @cancel.prevent="cancel">
     <form @submit.prevent="finish(true)">
-      <h2 id="proof-title">请成人验证</h2>
+      <h2 :id="titleId">请成人验证</h2>
       <p>{{ purpose }}</p>
       <label
         >{{ isClassroom ? '本课六位成人口令' : '个人登录码'

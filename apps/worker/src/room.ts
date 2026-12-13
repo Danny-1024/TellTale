@@ -56,6 +56,7 @@ interface RoomState {
   kind: CourseSnapshot['kind'];
   family?: FamilyCourse;
   classLock?: ClassroomLock;
+  groupSize?: number;
   learningStarted?: number;
   approval?: {
     lessonId: string;
@@ -217,6 +218,23 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
       phase: state.phase,
       kind: state.kind,
       ...(state.classLock ? { requiresAdultCode: true } : {}),
+      ...(state.classLock && state.mode === 'adult' && this.env.OPENAI_SPEECH_API_KEY
+        ? { classVoice: true }
+        : {}),
+      // 参与人数由成人选填，不能从作答次数推测，匿名汇总只投影给已验证成人。
+      ...(state.classLock && state.mode === 'adult' && state.phase === 'finished' && state.summary
+        ? {
+            groupSummary: {
+              participants: state.groupSize ?? null,
+              correct: state.attempts.filter((a) => a.result === 'correct').length,
+              incorrect: state.attempts.filter((a) => a.result === 'incorrect').length,
+              hints: state.events.filter((e) => e.kind === 'hint').length,
+              adultHelp: state.events.filter((e) => e.kind === 'adultHelp').length,
+              rests: state.events.filter((e) => e.kind === 'rest').length,
+              replays: state.events.filter((e) => e.kind === 'replay').length,
+            },
+          }
+        : {}),
       ...(state.family && state.mode === 'adult'
         ? {
             familyPreparation: {
@@ -256,6 +274,7 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
     kind: RoomState['kind'];
     family?: FamilyCourse;
     classLock?: ClassroomLock;
+    groupSize?: number;
     settings: RoomState['settings'];
   }) {
     requireCondition(!this.read(), 409, 'SESSION_EXISTS', '课程已存在。');
@@ -419,6 +438,21 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
       );
     if (action === 'session')
       return Response.json({ session: this.snapshot(state, identity.runtime), csrf: state.csrf });
+    if (action === 'verify-asr') {
+      adult();
+      requireCondition(
+        state.classLock &&
+          !state.family &&
+          state.phase === 'prepare' &&
+          !['running', 'queued'].includes(state.job?.status ?? ''),
+        403,
+        'CLASS_REQUIRED',
+        '请在临时课堂准备文字时提交。',
+      );
+      validateClassLock(state.classLock, identity.adultProof ?? '', () => this.save(state));
+      this.save(state);
+      return Response.json({ valid: true });
+    }
     if (action === 'review') {
       adult();
       requireCondition(

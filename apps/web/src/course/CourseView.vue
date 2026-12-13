@@ -17,6 +17,8 @@ import {
 const {
   proof,
   classCode,
+  groupSize,
+  downloadPreview,
   stage,
   session,
   review,
@@ -371,12 +373,29 @@ function matchAnswer(item: StoryExercise, id: string) {
                 aria-describedby="class-code-tip"
               />
             </label>
+            <label
+              >本课参与人数（选填）<input
+                v-model.number="groupSize"
+                type="number"
+                min="1"
+                max="1000"
+                step="1"
+                inputmode="numeric"
+            /></label>
+            <p class="small">仅供本课匿名小组摘要使用，请勿输入个人信息。</p>
             <p id="class-code-tip" class="small">
               请成人设置并记好口令。返回成人设置和清理课堂时需要验证，连续输错五次会锁定十分钟。请勿使用生日或其他账户密码。
             </p>
           </fieldset>
           <fieldset class="settings">
             <legend>学习支持</legend>
+            <label
+              >年级段<select v-model="settings.gradeBand">
+                <option value="1-2">一至二年级</option>
+                <option value="3-4">三至四年级</option>
+                <option value="5-6">五至六年级</option>
+              </select></label
+            >
             <label class="check"
               ><input v-model="settings.showChinese" type="checkbox" />显示中文解释</label
             ><label class="check"
@@ -471,7 +490,8 @@ function matchAnswer(item: StoryExercise, id: string) {
         <p>今天发生了什么？也可以编一个小故事。建议20–150字。</p>
         <AdultRecordingPanel
           :disabled="busy || Boolean(dialog)"
-          :voice-enabled="!!session?.familyPreparation?.voiceInput"
+          :voice-enabled="!!(session?.familyPreparation?.voiceInput || session?.classVoice)"
+          :classroom="!!session?.requiresAdultCode"
           @transcribed="
             (text) => {
               story = [story.trim(), text].filter(Boolean).join('\n');
@@ -1220,6 +1240,32 @@ function matchAnswer(item: StoryExercise, id: string) {
             ><span>项练习先放一放</span>
           </article>
         </div>
+        <section v-if="session.requiresAdultCode" class="paper-card" aria-label="小组课堂回顾">
+          <template v-if="session.groupSummary">
+            <h2>本课匿名小组摘要</h2>
+            <p>
+              {{
+                session.groupSummary.participants
+                  ? '成人登记 ' + session.groupSummary.participants + ' 人参与'
+                  : '未登记参与人数'
+              }}
+              · {{ session.summary.reason === 'early' ? '提前结束' : '完成本课' }}。已阅读
+              {{ session.summary.sentences }} 句，查看 {{ session.summary.words }} 张词卡，完成
+              {{ session.summary.completed }} 项练习，跳过 {{ session.summary.skipped }} 项。
+            </p>
+            <p>
+              全组作答正确 {{ session.groupSummary.correct }} 次，未答对
+              {{ session.groupSummary.incorrect }} 次。使用提示
+              {{ session.groupSummary.hints }} 次，成人陪伴
+              {{ session.groupSummary.adultHelp }} 次，重听
+              {{ session.groupSummary.replays }} 次，休息 {{ session.groupSummary.rests }} 次。
+            </p>
+            <p class="small">本课不记录个人表现。关闭后请清理共享设备的下载目录。</p>
+          </template>
+          <button v-else class="button outline" :disabled="busy" @click="unlockAdult">
+            成人查看匿名小组摘要
+          </button>
+        </section>
         <section class="word-report" aria-label="逐词练习报告">
           <article
             v-for="result in session.summary.wordResults"
@@ -1356,9 +1402,9 @@ function matchAnswer(item: StoryExercise, id: string) {
         />
         <div class="action-row">
           <button class="button outline" @click="move('summary')">回到本课结果</button
-          ><a class="button primary" :href="reportUrl" download="TellTale-practice-report.png"
-            >下载练习报告 PNG</a
-          >
+          ><button class="button primary" :disabled="busy" @click="downloadPreview('report')">
+            成人下载练习报告 PNG
+          </button>
         </div>
         <p class="soft small">
           报告宽1080像素，仅在当前页面生成；下载文件由成人保管。全部尝试记录可在本课结果页查看。
@@ -1370,9 +1416,9 @@ function matchAnswer(item: StoryExercise, id: string) {
         <img :src="bookUrl" class="book-preview" :alt="`${lesson?.title}的完整故事书预览`" />
         <div class="action-row">
           <button class="button outline" @click="move('summary')">回到本课结果</button
-          ><a class="button primary" :href="bookUrl" download="TellTale-story.png"
-            >下载故事书 PNG</a
-          >
+          ><button class="button primary" :disabled="busy" @click="downloadPreview('book')">
+            成人下载故事书 PNG
+          </button>
         </div>
         <p class="soft small">作品宽1080像素。下载的文件由你保管，课堂结束不会删除设备上的文件。</p>
       </section>

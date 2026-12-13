@@ -117,6 +117,59 @@ function failure(error: unknown): Response {
   throw error;
 }
 
+// 两种课堂共用 WAV 清理、时长核验和取消信号，但只使用各自的成人授权。
+async function readAndTranscribe(
+  request: Request,
+  env: SpeechEnvironment,
+  options: SpeechRequestOptions & { verifyCourse?: () => Promise<void> },
+) {
+  const mimeType = request.headers.get('content-type') ?? '';
+  const durationMs = Number(request.headers.get('x-audio-duration-ms') ?? '0');
+  requireCondition(
+    Number.isFinite(durationMs) && durationMs >= 0,
+    400,
+    'INPUT_INVALID',
+    '录音时长无效。',
+  );
+  requireCondition(
+    /^audio\/wav(?:;|$)/i.test(mimeType),
+    415,
+    'ASR_FORMAT_UNSUPPORTED',
+    '请提交 WAV 音频。',
+  );
+  requireCondition(durationMs <= 60000, 400, 'ASR_INPUT_TOO_LONG', '录音不能超过60秒。');
+  const pcm = voicePcm(await readAudio(request));
+  await options.verifyCourse?.();
+  const result = await transcribeAudio(env, pcm.audio, 'audio/wav', pcm.durationMs, {
+    ...options,
+    signal: AbortSignal.any([
+      request.signal,
+      AbortSignal.timeout(30000),
+      ...(options.signal ? [options.signal] : []),
+    ]),
+  });
+  return result;
+}
+export async function classSpeechHttp(
+  request: Request,
+  env: SpeechEnvironment,
+  verifyCourse: () => Promise<void>,
+) {
+  try {
+    requireCondition(
+      request.headers.get('x-voice-confirmed') === '1',
+      403,
+      'VOICE_CONSENT_REQUIRED',
+      '请成人单独确认发送这段录音。',
+    );
+    const result = await readAndTranscribe(request, env, { verifyCourse });
+    await verifyCourse();
+    requireCondition(!request.signal.aborted, 409, 'CANCELLED', '转写已取消。');
+    return Response.json({ text: result.text }, { headers });
+  } catch (error) {
+    return failure(error);
+  }
+}
 export async function familySpeechHttp(
   request: Request,
   env: SpeechEnvironment,
@@ -140,31 +193,7 @@ export async function familySpeechHttp(
     requireCondition(childId, 400, 'INPUT_INVALID', '需要指定儿童档案。');
     const revision = await access(service, session, childId);
     if (url.pathname === '/api/v1/family/speech/asr') {
-      const mimeType = request.headers.get('content-type') ?? '';
-      const durationMs = Number(request.headers.get('x-audio-duration-ms') ?? '0');
-      requireCondition(
-        Number.isFinite(durationMs) && durationMs >= 0,
-        400,
-        'INPUT_INVALID',
-        '录音时长无效。',
-      );
-      requireCondition(
-        /^audio\/wav(?:;|$)/i.test(mimeType),
-        415,
-        'ASR_FORMAT_UNSUPPORTED',
-        '请提交 WAV 音频。',
-      );
-      requireCondition(durationMs <= 60000, 400, 'ASR_INPUT_TOO_LONG', '录音不能超过60秒。');
-      const pcm = voicePcm(await readAudio(request));
-      await options.verifyCourse?.();
-      const result = await transcribeAudio(env, pcm.audio, 'audio/wav', pcm.durationMs, {
-        ...options,
-        signal: AbortSignal.any([
-          request.signal,
-          AbortSignal.timeout(30000),
-          ...(options.signal ? [options.signal] : []),
-        ]),
-      });
+      const result = await readAndTranscribe(request, env, options);
       // 到达供应商的请求不能撤回，但归属或授权变化后禁止回填识别文字。
       await options.verifyCourse?.();
       requireCondition(

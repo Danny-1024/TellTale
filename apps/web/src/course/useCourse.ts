@@ -16,11 +16,12 @@ import { type SampleId } from './sampleCatalog';
 export function useCourse() {
   const proof = ref<InstanceType<typeof AdultProof>>();
   // 本课口令只在成人设置阶段输入，提交或离开页面立即清除。
-  const classCode = ref('');
+  const classCode = ref(''),
+    groupSize = ref<number | ''>('');
   async function openClass(settings: CourseSnapshot['settings']) {
     const pin = classCode.value;
     classCode.value = '';
-    return api.createSession(settings, pin);
+    return api.createSession(settings, pin, groupSize.value === '' ? undefined : groupSize.value);
   }
   const stage = ref('home');
   const session = ref<CourseSnapshot | null>(null);
@@ -84,7 +85,12 @@ export function useCourse() {
   const editIssues = computed(() =>
     review.value?.raw ? reviewIssues(review.value.raw, review.value.lesson.difficulty) : [],
   );
-  const settings = ref({ showChinese: true, volume: 0.8, reduceMotion: true });
+  const settings = ref<CourseSnapshot['settings']>({
+    gradeBand: '1-2',
+    showChinese: true,
+    volume: 0.8,
+    reduceMotion: true,
+  });
   const sentenceIndex = ref(0),
     exerciseIndex = ref(0),
     wordIndex = ref<number | null>(null);
@@ -211,7 +217,7 @@ export function useCourse() {
     if (result.session.summary && !result.session.summary.wordResults)
       result = await api.loadSession();
     session.value = result.session;
-    settings.value = { ...result.session.settings };
+    settings.value = { gradeBand: '1-2', ...result.session.settings };
     if (
       result.session.kind === 'family' &&
       result.session.mode === 'adult' &&
@@ -515,6 +521,26 @@ export function useCourse() {
       await apply(result);
     });
   }
+  // 预览不提供保存入口。下载时先取回经服务端验证的成人态，再交给浏览器保存。
+  async function downloadPreview(kind: 'book' | 'report') {
+    await act(async () => {
+      const current = session.value;
+      const url = kind === 'book' ? bookUrl.value : reportUrl.value;
+      if (!current || !url) return;
+      const result = current.mode === 'child' ? await returnToAdult() : await api.loadSession();
+      if (
+        result.session.mode !== 'adult' ||
+        result.session.id !== current.id ||
+        result.session.phase !== 'finished'
+      )
+        throw new Error('请重新进入本课后下载。');
+      session.value = result.session;
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = kind === 'book' ? 'TellTale-story.png' : 'TellTale-practice-report.png';
+      a.click();
+    });
+  }
   async function makeBook() {
     await act(async () => {
       if (bookUrl.value) URL.revokeObjectURL(bookUrl.value);
@@ -677,6 +703,8 @@ export function useCourse() {
   return {
     proof,
     classCode,
+    groupSize,
+    downloadPreview,
     stage,
     session,
     review,

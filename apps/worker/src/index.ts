@@ -16,7 +16,7 @@ import type { IllustrationEnvironment } from './openai-images';
 import { createClassLock } from './class-code';
 import { recipientHttp } from './shared';
 import { familyHttp } from './family-http';
-import { familySpeechHttp } from './speech-http';
+import { classSpeechHttp, familySpeechHttp } from './speech-http';
 import { accountHttp, readAccount, requireWrite, unwrap, verifyAdult } from './account-http';
 export { CourseRoom, TrafficQuota } from './room';
 export { FamilyStore } from './family';
@@ -213,6 +213,7 @@ export default {
       const routes = [
         'session',
         'capabilities',
+        'course/speech/asr',
         ...[
           'review',
           'report',
@@ -253,7 +254,8 @@ export default {
           'ORIGIN_INVALID',
           '请求来源验证失败。',
         );
-      const input = write ? await readJson(request) : null;
+      const classVoice = pathname === '/api/v1/course/speech/asr';
+      const input = write && !classVoice ? await readJson(request) : null;
       const cookieName = secureCookies(request, env)
         ? '__Host-telltale_session'
         : 'telltale_session';
@@ -313,7 +315,10 @@ export default {
         const response = await env.COURSES.getByName(id).initialize({
           ...(family ? { family } : {}),
           ...(data.kind !== 'family'
-            ? { classLock: createClassLock(await digest(data.adultCode), slot) }
+            ? {
+                classLock: createClassLock(await digest(data.adultCode), slot),
+                ...(data.groupSize ? { groupSize: data.groupSize } : {}),
+              }
             : {}),
           id,
           cookieHash: await digest(secret),
@@ -344,6 +349,39 @@ export default {
         '请成人准备一节新课。',
       );
       const [id, secret] = cookie.split('.');
+      if (classVoice) {
+        requireCondition(write && !account, 403, 'CLASS_REQUIRED', '请使用免注册临时课堂。');
+        let charged = false;
+        const identity = {
+          cookieHash: await digest(secret!),
+          csrf: request.headers.get('x-csrf-token') ?? '',
+          runtime: '',
+          adultProof: await digest(request.headers.get('x-adult-code') ?? ''),
+        };
+        return await classSpeechHttp(request, env, async () => {
+          const checked = await env.COURSES.getByName(id!).handle('verify-asr', {}, identity, '');
+          if (!checked.ok) {
+            const { error } = await checked.json<{ error: { code: string; message: string } }>();
+            throw new HttpError(checked.status, error.code, error.message);
+          }
+          // 口令、来源和本课状态均通过后才消耗额度，转写后的二次检查不重复计数。
+          if (!charged) {
+            const allowed = await env.QUOTAS.getByName('class-voice:' + id).reserve(
+              'asr',
+              10,
+              3600000,
+              crypto.randomUUID(),
+            );
+            requireCondition(
+              allowed,
+              429,
+              'RATE_LIMITED',
+              '本课转写次数达到上限，请继续使用文字输入。',
+            );
+            charged = true;
+          }
+        });
+      }
       const action = audioId
         ? 'play'
         : assetId

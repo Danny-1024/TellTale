@@ -11,7 +11,8 @@ import {
   Response as WorkerResponse,
   WebSocketPair,
 } from 'miniflare';
-import { verifyLearning, verifyAccounts } from './family-browser-client.mjs';
+import { createRequire } from 'node:module';
+import { verifyLearning, verifyAccounts, verifyClass } from './family-browser-client.mjs';
 
 // 打包正式入口，避免使用本地固定身份的演示适配器。
 export function createFamilyWorker(t, extras = {}) {
@@ -168,5 +169,64 @@ test(
         await req('course/audio/' + lesson.words[0].id, undefined, 403);
       },
     });
+  },
+);
+
+test(
+  '机构课堂转写需要本课成人确认，集体作答摘要在验证后可见，结束清理',
+  { timeout: 90000 },
+  async (t) => {
+    const { WaveFile } = createRequire(path.resolve('apps/worker/package.json'))('wavefile');
+    const file = new WaveFile();
+    file.fromScratch(1, 16000, '16', new Int16Array(16000).fill(123));
+    let asr = 0;
+    const mf = createFamilyWorker(t, {
+      bindings: { OPENAI_SPEECH_API_KEY: 'isolated' },
+      outboundService: async (req) => {
+        const url = new URL(req.url);
+        assert.equal(url.hostname, 'api.openai.com');
+        if (url.pathname === '/v1/audio/transcriptions') {
+          asr++;
+          return WorkerResponse.json({ text: '仅用于隔离测试的虚构故事。' });
+        }
+        // 合成固定 PCM，只验证媒体状态机，真实语音由线上流程另测。
+        const pair = new WebSocketPair(),
+          socket = pair[1];
+        socket.accept();
+        socket.addEventListener('message', ({ data }) => {
+          const transcript = JSON.parse(data).response.input[0].content[0].text;
+          const emit = (e) => socket.send(JSON.stringify(e));
+          emit({
+            type: 'response.output_audio.delta',
+            delta: Buffer.from(new Int16Array(12000).fill(1024).buffer).toString('base64'),
+          });
+          emit({ type: 'response.output_audio.done' });
+          emit({ type: 'response.output_audio_transcript.done', transcript });
+          emit({ type: 'response.done', response: { status: 'completed' } });
+        });
+        return new WorkerResponse(null, { status: 101, webSocket: pair[0] });
+      },
+    });
+    await verifyClass(
+      'https://telltale.test',
+      (url, options) => mf.dispatchFetch(url, options),
+      file.toBuffer(),
+      async ({ req, command, lesson }) => {
+        await command('audio', {
+          lessonId: lesson.id,
+          revision: lesson.revision,
+          checks: Array(5).fill(true),
+          confirmed: true,
+        });
+        for (let i = 0; i < 160; i++) {
+          const { session } = await req('session');
+          if (session.job.status === 'ready') return;
+          assert.notEqual(session.job.status, 'failed');
+          await delay(100);
+        }
+        assert.fail('audio job timeout');
+      },
+    );
+    assert.equal(asr, 1);
   },
 );
