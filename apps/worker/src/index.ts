@@ -14,6 +14,7 @@ import {
 } from './security';
 import type { IllustrationEnvironment } from './openai-images';
 import { createClassLock } from './class-code';
+import { recipientHttp } from './shared';
 import { familyHttp } from './family-http';
 import { familySpeechHttp } from './speech-http';
 import { accountHttp, readAccount, requireWrite, unwrap, verifyAdult } from './account-http';
@@ -67,6 +68,15 @@ export default {
           { headers },
         );
       const account = await readAccount(request, env);
+      if (pathname.startsWith('/api/v1/shared/')) {
+        requireCondition(
+          account?.principal.mode !== 'child',
+          403,
+          'ADULT_REQUIRED',
+          '请由成人退出儿童课堂后查看。',
+        );
+        return await recipientHttp(request, env);
+      }
       if (
         [
           '/api/v1/family/session',

@@ -281,6 +281,61 @@ export async function verifyLearning(origin, transport, hooks = {}) {
     assert(
       Buffer.from(archive).equals(Buffer.from(await req(archivePath, undefined, 200, options))),
     );
+    // 用完全独立的 Cookie 容器验证链接不能单独读取、接收码只能消费一次、撤销立即拦截。
+    const receiver = client(origin, transport),
+      otherReceiver = client(origin, transport);
+    for (const scope of ['artwork', 'course', 'words']) {
+      const input = {
+        scope,
+        operationId: randomUUID(),
+        childId: first,
+        objectIds: [records[0].id],
+        recipientHint: '测试接收人',
+        expiresInDays: 1,
+      };
+      const share = await req('family/shares', input, 200, { verify: true });
+      assert(share.code?.length === 32 && share.token?.length === 64);
+      const retry = await req('family/shares', input, 200, { verify: true });
+      assert(retry.share.id === share.share.id && !retry.code && !retry.token);
+      const access = { headers: { 'X-Share-Link': share.token } };
+      const verify = { token: share.token, code: share.code };
+      await receiver.request('shared/content', undefined, 403, access);
+      await otherReceiver.request('shared/verify', { ...verify, code: 'a'.repeat(32) }, 403);
+      await receiver.request('shared/verify', verify, 403, {
+        headers: { Origin: 'https://example.invalid' },
+      });
+      await receiver.request('shared/verify', verify);
+      await otherReceiver.request('shared/verify', verify, 403);
+      await otherReceiver.request('shared/content', undefined, 403, access);
+      const result = await receiver.request('shared/content', undefined, 200, access);
+      assert.equal(result.scope, scope);
+      assert.equal(result.items.length, 1);
+      const text = JSON.stringify(result);
+      assert(
+        !/adultId|familyId|childId|objectIds|exerciseId|nickname|answers|operationId|sessionHash|wordKey|recipientHint|raw|hints|attempts/.test(
+          text,
+        ),
+      );
+      assert(!text.includes(first) && !text.includes(second) && !text.includes(parent.code()));
+      if (scope === 'artwork') {
+        const sharedPng = await receiver.request('shared/artwork', undefined, 200, access);
+        assert(Buffer.from(sharedPng).equals(Buffer.from(png)));
+      } else {
+        await receiver.request('shared/artwork', undefined, 404, access);
+        if (scope === 'course')
+          assert.equal(result.items[0].sentences.length, lesson.sentences.length);
+        if (scope === 'words')
+          assert.equal(result.items[0].words.length, records[0].wordEvidence.length);
+      }
+      if (scope === 'words') await parent.consent('artworkSharing', false);
+      else
+        await req('family/shares/' + share.share.id, undefined, 200, {
+          method: 'DELETE',
+          verify: true,
+        });
+      await receiver.request('shared/content', undefined, 410, access);
+      await receiver.request('shared/artwork', undefined, 410, access);
+    }
     if (hooks.records) await hooks.records({ ...work, records, png });
     await parent.authorize(second);
     await req(artwork(first), undefined, 403);
@@ -303,6 +358,7 @@ export async function verifyLearning(origin, transport, hooks = {}) {
       isolated: true,
       book: [decoded.width, decoded.height],
       zipFiles: manifest.fileCount,
+      shareScopes: 3,
     };
   } finally {
     if (inChild) await req('course/unlock', {}, 200, { verify: true });

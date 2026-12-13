@@ -32,6 +32,7 @@ test('十本课程故事按主题提供且标识不重复', () => {
 test('未知路径回到首页', () => {
   assert.equal(resolveAppPath('/course'), '/course');
   assert.equal(resolveAppPath('/guide/'), '/guide');
+  assert.equal(resolveAppPath('/shared#private'), '/shared');
   assert.equal(resolveAppPath('/missing'), '/');
 });
 

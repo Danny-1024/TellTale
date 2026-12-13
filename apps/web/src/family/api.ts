@@ -32,7 +32,9 @@ export interface FamilyClient {
   completeReview?(input: ReviewCompletionInput): Promise<ReviewItem>;
   actSuggestion?(input: SuggestionActionInput): Promise<FamilySuggestion>;
   shares?(childId: string): Promise<FamilyShare[]>;
-  createShare?(input: ShareCreateInput): Promise<{ share: FamilyShare; token: string }>;
+  createShare?(
+    input: ShareCreateInput,
+  ): Promise<{ share: FamilyShare; token: string; code: string }>;
   revokeShare?(shareId: string): Promise<FamilyShare>;
   createDataTask?(
     input: DataTaskCreateInput,
@@ -166,7 +168,18 @@ export class FamilyApi implements FamilyClient {
     return this.#request(input);
   }
   async records(childId: string): Promise<LearningRecord[]> {
-    return this.#requestPath(`/api/v1/family/records?childId=${encodeURIComponent(childId)}`);
+    const records: LearningRecord[] = [];
+    const params = new URLSearchParams({ childId });
+    const view = this.#view;
+    for (;;) {
+      const page = await this.#requestPath<LearningRecord[]>('/api/v1/family/records?' + params);
+      if (view !== this.#view) throw new FamilyApiError(0, 'STALE_RESPONSE', '记录视图已关闭。');
+      records.push(...page);
+      if (page.length < 100) return records;
+      const next = page.at(-1)!.id;
+      if (next === params.get('before')) throw new Error('记录没有翻页，请重新打开。');
+      params.set('before', next);
+    }
   }
   async reviews(childId: string): Promise<ReviewItem[]> {
     return this.#requestPath(`/api/v1/family/reviews?childId=${encodeURIComponent(childId)}`);
@@ -183,7 +196,9 @@ export class FamilyApi implements FamilyClient {
   async shares(childId: string): Promise<FamilyShare[]> {
     return this.#requestPath(`/api/v1/family/shares?childId=${encodeURIComponent(childId)}`);
   }
-  async createShare(input: ShareCreateInput): Promise<{ share: FamilyShare; token: string }> {
+  async createShare(
+    input: ShareCreateInput,
+  ): Promise<{ share: FamilyShare; token: string; code: string }> {
     return this.#requestPath(
       '/api/v1/family/shares',
       input,

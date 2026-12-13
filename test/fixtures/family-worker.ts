@@ -10,6 +10,14 @@ export class FamilyTestStore extends FamilyStore {
     if (!result.ok) return result;
     return { ok: true, value: await new Response(result.value.archive).arrayBuffer() };
   }
+  expireShareForTest(shareId: string) {
+    // 仅改变测试家庭中的截止时间，不改动系统时钟。
+    this.ctx.storage.sql.exec(
+      "UPDATE family_shares SET value=json_set(value,'$.expiresAt',?) WHERE id=?",
+      new Date(Date.now() - 1000).toISOString(),
+      shareId,
+    );
+  }
   async advanceArchiveForTest(id: string, kind: 'corruption' | 'expired' | 'denied' | 'count') {
     const sql = this.ctx.storage.sql;
     if (kind === 'corruption')

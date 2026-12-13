@@ -27,7 +27,8 @@ export const FAMILY_CONSENTS = [
     kind: 'artworkSharing',
     title: '作品分享',
     purpose: '由成人选择作品及接收人，再确认分享范围和有效期。',
-    service: '仅向已获授权的接收人提供所选内容。开启授权不会自动分享。',
+    service:
+      '请分开转交链接和一次性接收码。系统验证持有码的浏览器，无法核实接收人的真实身份。开启授权不会自动分享。',
     withdrawal: '撤回后禁止家庭作品分享；仍可学习和下载自己的课堂作品。',
   },
 ] as const;
