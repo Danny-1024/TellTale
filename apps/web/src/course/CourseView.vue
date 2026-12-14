@@ -1544,7 +1544,12 @@ function matchAnswer(item: StoryExercise, id: string) {
         </button></template
       >
       <template v-else-if="dialog === 'next'">
-        <p>请成人确认。当前课堂的故事、配图、收藏和练习记录将清理，已下载的作品由设备保管。</p>
+        <p v-if="session?.kind === 'family'">
+          请成人确认采用本课建议。已保存的学习记录和审核版本会保留，返回原档案后可以调整下一课设置。
+        </p>
+        <p v-else>
+          请成人确认。当前课堂的故事、配图、收藏和练习记录将清理，已下载的作品由设备保管。
+        </p>
         <p>下一课将继承本课难度和显示设置，并显示已采用的陪伴建议。</p>
         <button class="button outline" :disabled="busy" @click="dialog = null">留在本课</button>
         <button class="button primary" :disabled="busy" @click="prepareNextLesson">
@@ -1556,7 +1561,7 @@ function matchAnswer(item: StoryExercise, id: string) {
           {{
             session?.kind === 'family'
               ? '将关闭本课，已保存的家庭学习记录仍可由成人验证查看。'
-              : '本课故事、练习和记录将关闭访问并从在线课堂清理。请先下载需要保留的作品。'
+              : '本课故事、练习和记录将关闭访问并从在线课堂清理。请先下载需要保留的作品。共享设备上的下载文件请自行移走或删除。'
           }}
         </p>
         <button class="button outline" @click="dialog = null">留在本课</button

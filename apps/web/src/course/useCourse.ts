@@ -9,6 +9,7 @@ import {
   reviewIssues,
 } from '@telltale/contracts';
 import * as api from './api';
+import { rememberChild } from '../entry/session-events';
 import { appendStoryPrompt, courseEntry, nextLessonPreparation, STORY_PROMPTS } from './experience';
 import { LessonAudio, renderBook, renderPracticeReport, speechRate } from './media';
 import { type SampleId } from './sampleCatalog';
@@ -216,8 +217,10 @@ export function useCourse() {
     // 旧版本完成回执升级时，重新读取服务端逐词投影，保留真实原始记录。
     if (result.session.summary && !result.session.summary.wordResults)
       result = await api.loadSession();
+    // 同一课的准备、审核与生成轮询不应覆盖成人刚修改的课程设置。
+    if (fromRefresh || session.value?.id !== result.session.id || result.session.mode === 'child')
+      settings.value = { gradeBand: '1-2', ...result.session.settings };
     session.value = result.session;
-    settings.value = { gradeBand: '1-2', ...result.session.settings };
     if (
       result.session.kind === 'family' &&
       result.session.mode === 'adult' &&
@@ -225,6 +228,7 @@ export function useCourse() {
       !result.session.job &&
       fromRefresh
     ) {
+      difficulty.value = result.session.familyPreparation?.difficulty ?? 'L';
       nextLessonSuggestion.value = result.session.familyPreparation?.suggestion ?? '';
       chosen.value = result.session.familyPreparation?.reviewWords.length ? 'custom' : 'sample';
       move('setup');
@@ -584,8 +588,10 @@ export function useCourse() {
     await act(async () => {
       if (!adoptNextSuggestion.value) return;
       if (session.value?.kind === 'family') {
-        if (session.value.mode === 'child') await returnToAdult();
+        if (session.value.mode === 'child') session.value = (await returnToAdult()).session;
+        const adopted = await api.adoptCourse();
         await api.closeSession();
+        rememberChild(adopted.childId);
         await router.replace('/family');
         return;
       }

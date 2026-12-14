@@ -129,7 +129,12 @@ export interface CourseSnapshot {
   phase: 'prepare' | 'review' | 'learning' | 'finished';
   kind: 'sample' | 'class' | 'family';
   // 儿童页面只收到课堂类型，成人设置才包含复习词和授权状态。
-  familyPreparation?: { voiceInput: boolean; reviewWords: string[]; suggestion?: string };
+  familyPreparation?: {
+    voiceInput: boolean;
+    reviewWords: string[];
+    suggestion?: string;
+    difficulty?: StoryLesson['difficulty'];
+  };
   requiresAdultCode?: boolean;
   classVoice?: boolean;
   groupSummary?: {

@@ -17,3 +17,14 @@ export function listenForChanges(listener: (event: Change) => void) {
 export function invalidateTabs(event: Change) {
   bus?.postMessage(event);
 }
+
+// 采用后仅在当前页内存保留一次档案选择。新页面仍须用当前会话核对列表，不写入地址或浏览器存储。
+let returningChild = '';
+export function rememberChild(childId: string) {
+  returningChild = childId;
+}
+export function takeReturningChild() {
+  const id = returningChild;
+  returningChild = '';
+  return id;
+}

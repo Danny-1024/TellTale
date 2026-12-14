@@ -221,7 +221,18 @@ export async function verifyLearning(origin, transport, hooks = {}) {
     const { lesson, answers } = review;
     const revision = lesson.revision;
     if (hooks.audio) await hooks.audio({ ...work, lesson, review });
-    const approval = await command('approve', { revision, checks: Array(5).fill(true), settings });
+    const approvedSettings = {
+      ...settings,
+      showChinese: false,
+      volume: 0.35,
+      reduceMotion: false,
+      gradeBand: '1-2',
+    };
+    const approval = await command('approve', {
+      revision,
+      checks: Array(5).fill(true),
+      settings: approvedSettings,
+    });
     inChild = true;
     assert.equal(approval.session.mode, 'child');
     assert(
@@ -259,9 +270,12 @@ export async function verifyLearning(origin, transport, hooks = {}) {
     const finish = { operationId: randomUUID(), reason: 'completed' };
     await req('course/finish', finish);
     await req('course/finish', finish);
+    await req('course/adopt', {}, 403);
     await req('course/unlock', {}, 200, { verify: true });
     inChild = false;
     if (hooks.unlocked) await hooks.unlocked({ ...work, lesson: approval.session.lesson });
+    assert.equal((await req('course/adopt', {})).childId, first);
+    assert.equal((await req('course/adopt', {})).childId, first);
     await req('course/close', {});
     await parent.authorize(first);
     const records = await req('family/records?childId=' + first);
@@ -269,15 +283,29 @@ export async function verifyLearning(origin, transport, hooks = {}) {
     assert.equal(records[0].attempts.length, attempts);
     assert.equal(records[0].contentVersionId, lesson.id);
     assert(records[0].wordEvidence.some((w) => w.independentCount > 0));
+    const questions = records[0].wordEvidence.flatMap((e) => e.questions);
+    assert.equal(questions.length, attempts);
+    assert.equal(new Set(questions.map((q) => q.attemptIndex)).size, attempts);
+    assert.equal(new Set(questions.map((q) => q.type)).size, 3);
+    assert(questions.every((q) => q.prompt && !('answers' in q)));
     assert.equal((await req('family/reviews?childId=' + first)).length, 0);
     await req('family/records', {}, 403);
     await req('family/reviews/complete', {}, 403);
     const tip = await req('family/suggestion?childId=' + first);
-    await req('family/suggestions', {
-      operationId: randomUUID(),
-      suggestionId: tip.id,
-      action: 'adopt',
-    });
+    assert(tip.adoptedAt);
+    const feedback = (action, status = 200, options = {}) =>
+      req(
+        'family/suggestions',
+        { operationId: randomUUID(), suggestionId: tip.id, action },
+        status,
+        options,
+      );
+    await feedback('clear', 403, { headers: { 'X-Record-View': '' } });
+    assert.equal((await feedback('adopt')).adoptedAt, tip.adoptedAt);
+    assert.equal((await feedback('clear')).adoptedAt, null);
+    assert.equal((await feedback('not_helpful')).adoptedAt, null);
+    assert.equal((await feedback('adopt')).feedback, null);
+    assert.equal((await feedback('helpful')).feedback, 'helpful');
     // 清除原课堂后才尝试从家庭读取。编码、文件摘要和儿童隔离都走实际 HTTP 入口。
     const artwork = (child) => 'family/artwork?childId=' + child + '&recordId=' + records[0].id;
     await req(artwork(first), undefined, 403, { headers: { 'X-Record-View': '' } });
@@ -423,11 +451,18 @@ export async function verifyLearning(origin, transport, hooks = {}) {
     await req(artwork(second), undefined, 404);
     assert.equal((await req('family/records?childId=' + second)).length, 0);
     assert.equal(await req('family/suggestion?childId=' + second), null);
+    await feedback('clear', 403);
+    const unrelated = await open(second);
+    assert.equal(unrelated.session.familyPreparation.suggestion, undefined);
+    assert.equal(unrelated.session.settings.volume, settings.volume);
+    await req('course/close', {});
     const word = records[0].wordEvidence[0].wordKey;
     await open(second, [word], 404);
     const next = await open(first, [word]);
     assert.equal(next.session.familyPreparation.reviewWords.length, 1);
     assert(next.session.familyPreparation.suggestion.includes(tip.title));
+    assert.deepEqual(next.session.settings, approvedSettings);
+    assert.equal(next.session.familyPreparation.difficulty, lesson.difficulty);
     await req('course/close', {});
     await parent.consent('learningRecords', false);
     assert.equal((await parent.family()).children.length, 0);

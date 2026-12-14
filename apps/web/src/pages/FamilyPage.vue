@@ -18,6 +18,8 @@ import { FamilyApi, FamilyApiError } from '../family/api';
 import AdultProof from '../family/AdultProof.vue';
 import { familyModel } from '../family/model';
 import SitePage from './SitePage.vue';
+import WordHistory from '../family/WordHistory.vue';
+import { takeReturningChild } from '../entry/session-events';
 
 const proof = ref<InstanceType<typeof AdultProof>>();
 const api = new FamilyApi();
@@ -27,9 +29,9 @@ const router = useRouter();
 const reviewKeys = ref<string[]>([]);
 const availableWords = computed(() => [
   ...new Map(
-    records.value.flatMap((record) =>
-      record.wordEvidence.map((item) => [item.wordKey, item] as const),
-    ),
+    [...records.value]
+      .reverse()
+      .flatMap((record) => record.wordEvidence.map((item) => [item.wordKey, item] as const)),
   ).values(),
 ]);
 async function startCourse() {
@@ -464,16 +466,31 @@ function deleteFamily() {
 async function updateSuggestion(action: 'adopt' | 'clear' | 'helpful' | 'not_helpful') {
   if (!suggestion.value) return;
   const generation = recordsGeneration;
-  const result = await model.actSuggestion({
-    operationId: crypto.randomUUID(),
-    suggestionId: suggestion.value.id,
-    action,
-  });
-  if (result && generation === recordsGeneration) suggestion.value = result;
+  if (dataBusy.value) return;
+  dataBusy.value = true;
+  try {
+    const result = await model.actSuggestion({
+      operationId: crypto.randomUUID(),
+      suggestionId: suggestion.value.id,
+      action,
+    });
+    if (result && generation === recordsGeneration) suggestion.value = result;
+  } catch (cause) {
+    if (generation === recordsGeneration)
+      recordsError.value = cause instanceof Error ? cause.message : '建议暂时无法保存。';
+  } finally {
+    dataBusy.value = false;
+  }
 }
 const leave = () => clearAccount();
 onMounted(() => {
-  void model.load();
+  const returned = takeReturningChild();
+  void model.load().then(() => {
+    if (returned && family.value?.children.some((c) => c.id === returned)) {
+      model.resetDraft(returned);
+      dataNotice.value = '已采用这名儿童的陪伴建议。可以从当前档案开始下一课并调整设置。';
+    }
+  });
   document.addEventListener('visibilitychange', hide);
   window.addEventListener('pagehide', leave);
 });
@@ -756,6 +773,11 @@ const startLabels = { new: '刚刚开始', words: '认识一些词语', sentence
               >符合条件的课程 {{ visibleRecords.length }} 节，共 {{ records.length }} 节</span
             >
           </fieldset>
+          <WordHistory
+            v-if="visibleRecords.length"
+            :records="visibleRecords"
+            :filter="wordFilter"
+          />
           <article v-for="record in visibleRecords" :key="record.id" class="family-record">
             <strong>{{ record.status === 'completed' ? '已完成课程' : '提前结束课程' }}</strong>
             <span class="small">{{ new Date(record.finishedAt).toLocaleString('zh-CN') }}</span>
@@ -792,6 +814,14 @@ const startLabels = { new: '刚刚开始', words: '认识一些词语', sentence
           <div v-if="suggestion" class="family-suggestion">
             <h3>{{ suggestion.title }}</h3>
             <p>{{ suggestion.reason }}</p>
+            <p v-if="suggestion.adoptedAt" class="small">
+              已采用。下次准备此儿童的课程时，沿用上一课的难度和显示设置，成人可再调整。
+            </p>
+            <p v-if="suggestion.feedback" role="status" class="small">
+              你的反馈为{{
+                suggestion.feedback === 'helpful' ? '有帮助' : '没有帮助，已取消采用'
+              }}。
+            </p>
             <div class="action-row">
               <button
                 v-if="suggestion.adoptedAt"

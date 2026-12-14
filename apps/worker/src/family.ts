@@ -2,7 +2,13 @@ import { buildFamilyExportZip } from './family-export';
 import { FamilyFiles, checksum, textChecksum } from './family-files';
 import { bookVersion, imageVersion, renderBook, type ArchiveImage } from './book';
 import { COURSE_MEDIA_PATH } from '@telltale/contracts';
-import { delayedEvidence, type ApprovedEvidence, type FamilyCourse } from './learning';
+import {
+  attachQuestions,
+  guidance,
+  delayedEvidence,
+  type ApprovedEvidence,
+  type FamilyCourse,
+} from './learning';
 import { FamilyAccounts, type AccountSession, type LoginRequest } from './family-accounts';
 import { DurableObject } from 'cloudflare:workers';
 import { hasContactInformation } from '@telltale/contracts';
@@ -510,6 +516,56 @@ export class FamilyStore extends DurableObject<Env> {
     sql.exec('DELETE FROM family_suggestions WHERE child_id=?', record.childId);
   }
 
+  // 成人从结果页直接采用本课建议时不需要向浏览器透露其他课程或儿童的资料。
+  adoptCourse(
+    familyId: string,
+    sessionHash: string,
+    courseId: string,
+  ): FamilyResult<{ childId: string }> {
+    return this.#result(() =>
+      this.ctx.storage.transactionSync(() => {
+        const session = this.#accounts.session(familyId, sessionHash);
+        const principal = this.#principal(session.principal);
+        const childId = session.childId;
+        requireCondition(
+          session.courseId === courseId && childId,
+          409,
+          'COURSE_CHANGED',
+          '课堂已变化，请重新打开家庭记录。',
+        );
+        this.#child(principal, childId, 'learningRecords');
+        const last = this.ctx.storage.sql
+          .exec<{ course: string }>(
+            "SELECT json_extract(value,'$.courseId') AS course FROM family_learning_records WHERE child_id=? ORDER BY finished_at DESC,id DESC LIMIT 1",
+            childId,
+          )
+          .toArray()[0];
+        requireCondition(
+          last?.course === courseId,
+          409,
+          'COURSE_CHANGED',
+          '已有更新课程，请从家庭档案查看建议。',
+        );
+        const found = this.suggestion(principal, childId);
+        requireCondition(
+          found.ok && found.value,
+          409,
+          'SUGGESTION_UNAVAILABLE',
+          '本课还未生成建议。',
+        );
+        const suggestion = found.value;
+        suggestion.adoptedAt ??= new Date().toISOString();
+        if (suggestion.feedback === 'not_helpful') suggestion.feedback = null;
+        assertFamilyContract('FamilySuggestion', suggestion);
+        this.ctx.storage.sql.exec(
+          'UPDATE family_suggestions SET value=? WHERE child_id=?',
+          JSON.stringify(suggestion),
+          childId,
+        );
+        return { childId };
+      }),
+    );
+  }
   releaseCourse(sessionHash: string, courseId: string) {
     this.ctx.storage.transactionSync(() => this.#accounts.releaseCourse(sessionHash, courseId));
   }
@@ -544,8 +600,26 @@ export class FamilyStore extends DurableObject<Env> {
         const tip = this.#jsonRows<FamilySuggestion>('family_suggestions', ' WHERE child_id=?', [
           childId,
         ])[0];
+        // 只采用同一儿童最近一节有审核快照的设置。旧记录缺少设置时不猜测。
+        const adopted = !!tip?.adoptedAt && tip.feedback !== 'not_helpful';
+        const recent = adopted
+          ? this.#jsonRows<ApprovedEvidence>(
+              'family_approved',
+              ' WHERE child_id=? AND record_id=(SELECT id FROM family_learning_records WHERE child_id=? ORDER BY finished_at DESC,id DESC LIMIT 1)',
+              [childId, childId],
+            )[0]
+          : undefined;
         this.#accounts.bindCourse(sessionHash, courseId, childId);
         return {
+          gradeBand: state.children.find((child) => child.id === childId)!.gradeBand,
+          ...(recent
+            ? {
+                adopted: {
+                  difficulty: recent.lesson.difficulty,
+                  ...(recent.settings ? { settings: recent.settings } : {}),
+                },
+              }
+            : {}),
           familyId,
           sessionHash,
           adultId: principal.adultId,
@@ -760,7 +834,22 @@ export class FamilyStore extends DurableObject<Env> {
           ' ORDER BY finished_at DESC,id DESC LIMIT 100',
         cursor ? [childId, cursor.finished_at, before] : [childId],
       );
-      records.forEach((record) => assertFamilyContract('LearningRecord', record));
+      // 查询只投影题目和对应作答，不把完整审核快照或未来课程内容送到记录页。
+      const approved = new Map(
+        this.ctx.storage.sql
+          .exec<{ record_id: string; value: string }>(
+            'SELECT record_id,value FROM family_approved WHERE child_id=? AND record_id IN (SELECT value FROM json_each(?))',
+            childId,
+            JSON.stringify(records.map((r) => r.id)),
+          )
+          .toArray()
+          .map((row) => [row.record_id, JSON.parse(row.value) as ApprovedEvidence]),
+      );
+      for (const record of records) {
+        const snapshot = approved.get(record.id);
+        if (snapshot) attachQuestions(record, snapshot.lesson);
+        assertFamilyContract('LearningRecord', record);
+      }
       return records;
     });
   }
@@ -894,33 +983,30 @@ export class FamilyStore extends DurableObject<Env> {
       }
       const records = this.#jsonRows<LearningRecord>(
         'family_learning_records',
-        ' WHERE child_id=? ORDER BY finished_at DESC LIMIT 50',
+        ' WHERE child_id=? ORDER BY finished_at DESC,id DESC LIMIT 1',
         [childId],
       );
       if (!records.length) return null;
-      const word = records
-        .flatMap((record) => record.wordEvidence)
-        .find((item) => ['supported', 'retry', 'needs_retry', 'skipped'].includes(item.status));
-      const supported = records.some((record) =>
-        record.attempts.some((attempt) => attempt.support.length > 0),
-      );
+      const latest = records[0]!;
+      const approval = this.#jsonRows<ApprovedEvidence>(
+        'family_approved',
+        ' WHERE child_id=? AND record_id=?',
+        [childId, latest.id],
+      )[0];
+      const events = [
+        ...(approval?.events ?? []),
+        ...latest.attempts.flatMap((a) => a.support.map((kind) => ({ kind }))),
+      ];
       const value: FamilySuggestion = {
         id: crypto.randomUUID(),
-        familyId: records[0]!.familyId,
+        familyId: latest.familyId,
         childId,
         schemaVersion: 1,
-        kind: word ? 'word-practice' : supported ? 'replay' : 'independent',
-        title: word ? `再练习 ${word.word}` : supported ? '先听一遍再独立完成' : '继续保持独立完成',
-        reasonCodes: word
-          ? ['word_needs_practice']
-          : supported
-            ? ['support_used']
-            : ['independent_progress'],
-        reason: word
-          ? '最近的学习记录显示这个词还需要一次新的练习。'
-          : supported
-            ? '最近的学习记录使用过支持，可以先听一遍再尝试。'
-            : '最近的记录以独立完成为主，可以继续使用当前难度。',
+        ...guidance(
+          latest.wordEvidence,
+          events,
+          latest.attempts.some((a) => a.result === 'correct' && a.evidence === 'independent'),
+        ),
         adoptedAt: null,
         feedback: null,
       };
@@ -934,7 +1020,12 @@ export class FamilyStore extends DurableObject<Env> {
     });
   }
 
-  async actSuggestion(identity: unknown, input: unknown): Promise<FamilyResult<FamilySuggestion>> {
+  async actSuggestion(
+    identity: unknown,
+    input: unknown,
+    sessionHash = '',
+    viewHash = '',
+  ): Promise<FamilyResult<FamilySuggestion>> {
     const validated = this.#result(() => {
       const principal = this.#principal(identity);
       assertFamilyContract('SuggestionActionInput', input);
@@ -954,6 +1045,8 @@ export class FamilyStore extends DurableObject<Env> {
         requireCondition(row, 404, 'RESOURCE_NOT_FOUND', '找不到建议。');
         const suggestion = JSON.parse(row.value) as FamilySuggestion;
         this.#child(principal, suggestion.childId, 'learningRecords');
+        // 记录页切换儿童、超时或关闭后，旧建议不能继续写入。
+        if (sessionHash) this.#accounts.requireView(sessionHash, suggestion.childId, viewHash);
         // 同一次提交重放不会重复采用，也不能用其他动作覆盖回执。
         const prior = this.ctx.storage.sql
           .exec<{ request_hash: string; value: string }>(
@@ -972,7 +1065,7 @@ export class FamilyStore extends DurableObject<Env> {
           return JSON.parse(prior.value) as FamilySuggestion;
         }
         if (action.action === 'adopt') {
-          suggestion.adoptedAt = new Date().toISOString();
+          suggestion.adoptedAt ??= new Date().toISOString();
           if (suggestion.feedback === 'not_helpful') suggestion.feedback = null;
         }
         if (action.action === 'clear') suggestion.adoptedAt = null;
@@ -1405,7 +1498,8 @@ export class FamilyStore extends DurableObject<Env> {
           const records = this.#exportRows<LearningRecord>('family_learning_records', childId);
           // 只输出所选儿童及其审核内容，剔除成人成员、比较用摘要、短期媒体链接和访问凭据。
           const approved = this.#exportRows<ApprovedEvidence>('family_approved', childId).map(
-            ({ lesson, events }) => ({
+            ({ lesson, events, settings }) => ({
+              ...(settings ? { settings } : {}),
               lesson: {
                 ...lesson,
                 sentences: lesson.sentences.map((s) => ({ ...s, imageUrl: null, audioUrl: null })),

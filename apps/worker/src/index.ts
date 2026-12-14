@@ -230,6 +230,7 @@ export default {
           'finish',
           'unlock',
           'heartbeat',
+          'adopt',
           'close',
         ].map((name) => `course/${name}`),
       ];
