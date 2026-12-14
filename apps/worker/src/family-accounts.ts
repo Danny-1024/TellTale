@@ -42,6 +42,7 @@ export class FamilyAccounts {
         view_hash TEXT, view_child TEXT, view_expires INTEGER
       );
       CREATE INDEX IF NOT EXISTS adult_sessions_by_member ON adult_sessions(adult_id);
+      CREATE TABLE IF NOT EXISTS family_pending_courses(course_id TEXT PRIMARY KEY, family_id TEXT NOT NULL,queued_at INTEGER NOT NULL);
     `);
   }
   cleanup(now = Date.now()) {
@@ -136,6 +137,30 @@ export class FamilyAccounts {
         Date.now() + INVITE_SECONDS * 1000,
       );
   }
+  // 撤销操作先在同一事务登记待清理的课堂。正常结课由课堂对象自身处理，无需再次排队。
+  queueCourses(
+    familyId: string,
+    selection: { adult?: string; child?: string; session?: string } = {},
+  ) {
+    this.sql.exec(
+      `INSERT OR IGNORE INTO family_pending_courses
+      SELECT course_id,?,? FROM adult_sessions WHERE course_id IS NOT NULL
+      AND (? IS NULL OR adult_id=?) AND (? IS NULL OR child_id=?) AND (? IS NULL OR digest=?)`,
+      familyId,
+      Date.now(),
+      selection.adult ?? null,
+      selection.adult ?? null,
+      selection.child ?? null,
+      selection.child ?? null,
+      selection.session ?? null,
+      selection.session ?? null,
+    );
+  }
+  removeAdult(adultId: string) {
+    this.sql.exec('DELETE FROM adult_sessions WHERE adult_id=?', adultId);
+    this.sql.exec('DELETE FROM adult_credentials WHERE adult_id=?', adultId);
+    this.sql.exec('DELETE FROM adult_invitations WHERE issuer=?', adultId);
+  }
   logout(sessionHash: string) {
     this.sql.exec('DELETE FROM adult_sessions WHERE digest=?', sessionHash);
   }
@@ -166,11 +191,31 @@ export class FamilyAccounts {
     );
   }
   bindCourse(sessionHash: string, courseId: string, childId: string) {
-    this.sql.exec(
-      "UPDATE adult_sessions SET course_id=?,child_id=?,view_hash=NULL,view_child=NULL,view_expires=NULL WHERE digest=? AND mode='adult'",
+    // 两个标签同时开课时只有第一个绑定成功，不能用新档案覆盖仍在准备的课堂。
+    const result = this.sql.exec(
+      "UPDATE adult_sessions SET course_id=?,child_id=?,view_hash=NULL,view_child=NULL,view_expires=NULL WHERE digest=? AND mode='adult' AND course_id IS NULL",
       courseId,
       childId,
       sessionHash,
+    );
+    requireCondition(
+      result.rowsWritten === 1,
+      409,
+      'COURSE_ACTIVE',
+      '请先回到当前课堂并结束本课，然后再切换档案。',
+    );
+  }
+  releaseCourse(sessionHash: string, courseId: string) {
+    // 必须匹配旧课堂编号。迟到的闹钟不能清除新课堂，过期的儿童页也不能自动升级为成人页。
+    this.sql.exec(
+      "DELETE FROM adult_sessions WHERE digest=? AND course_id=? AND mode='child'",
+      sessionHash,
+      courseId,
+    );
+    this.sql.exec(
+      "UPDATE adult_sessions SET course_id=NULL,child_id=NULL WHERE digest=? AND course_id=? AND mode='adult'",
+      sessionHash,
+      courseId,
     );
   }
   setMode(sessionHash: string, courseId: string, mode: 'adult' | 'child') {
@@ -185,9 +230,14 @@ export class FamilyAccounts {
     requireCondition(result.rowsWritten === 1, 401, 'SESSION_EXPIRED', '家庭课堂已过期。');
   }
   removeChild(childId?: string) {
+    // 记录视图和正在准备的课程可能对应不同儿童，分别清除匹配的权限。
     this.sql.exec(
-      "UPDATE adult_sessions SET mode='adult',child_id=NULL,course_id=NULL,view_hash=NULL,view_child=NULL,view_expires=NULL WHERE mode='adult' AND (? IS NULL OR child_id=? OR view_child=?)",
+      "UPDATE adult_sessions SET child_id=NULL,course_id=NULL WHERE mode='adult' AND (? IS NULL OR child_id=?)",
       childId ?? null,
+      childId ?? null,
+    );
+    this.sql.exec(
+      "UPDATE adult_sessions SET view_hash=NULL,view_child=NULL,view_expires=NULL WHERE mode='adult' AND (? IS NULL OR view_child=?)",
       childId ?? null,
       childId ?? null,
     );

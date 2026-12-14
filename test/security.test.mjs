@@ -1,3 +1,4 @@
+import { client as familyClient } from './family-browser-client.mjs';
 import { workerModules } from './worker-modules.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -103,6 +104,7 @@ test('real workerd enforces security, lifecycle and isolated provider failure bo
       bindings: { DEEPSEEK_API_KEY: isolatedKey },
       durableObjects: {
         COURSES: { className: 'SecurityTestRoom', useSQLite: true },
+        FAMILIES: { className: 'FamilyStore', useSQLite: true },
         QUOTAS: { className: 'TrafficQuota', useSQLite: true },
       },
       durableObjectsPersist: path.join(directory, 'sqlite'),
@@ -387,6 +389,72 @@ test('real workerd enforces security, lifecycle and isolated provider failure bo
       await person.close();
     },
   );
+  await t.test('家庭课堂过期只归档已提交的事件，注销儿童会话，撤回后不会恢复记录', async () => {
+    const create = () => familyClient(origin, (url, options) => worker.dispatchFetch(url, options));
+    const adult = create(),
+      learner = create();
+    await adult.request('family/session', { action: 'register' }, 201);
+    const invitation = await adult.request('family/invitations', {}, 200, { verify: true });
+    await learner.request('family/session', { action: 'join', code: invitation.code }, 201);
+    const code = learner.code();
+    await adult.consent('learningRecords');
+    const first = await adult.child('小树'),
+      second = await adult.child('小河');
+    const req = learner.request;
+    const open = (childId, status = 201) =>
+      req('session', { kind: 'family', childId, settings }, status);
+    const command = (action, fields = {}) =>
+      req('course/' + action, { operationId: crypto.randomUUID(), ...fields });
+    for (const revoke of [false, true]) {
+      const { session } = await open(first);
+      await open(second, 409);
+      await command('sample');
+      const { lesson } = await req('course/review');
+      await command('approve', {
+        revision: lesson.revision,
+        checks: Array(5).fill(true),
+        settings,
+      });
+      await command('event', { kind: 'word', targetId: lesson.words[0].id });
+      await command('event', { kind: 'rest', targetId: '' });
+      const deadline = Date.now() - 1;
+      if (revoke) {
+        await adult.consent('learningRecords', false);
+        assert.equal(await state(session), null);
+      } else await patch(session, { leaseUntil: deadline });
+      await req('session', undefined, 401);
+      // 真实持久闹钟入口，测试只把本次租约推进到截止边界。
+      await rooms.getByName(session.id).runAlarmForTest();
+      await rooms.getByName(session.id).runAlarmForTest();
+      assert.equal(await state(session), null);
+      await req('family/session', undefined, 401);
+      if (!revoke) {
+        await adult.authorize(first);
+        const records = await adult.request('family/records?childId=' + first);
+        assert.equal(records.length, 1);
+        assert.equal(records[0].finishedAt, new Date(deadline).toISOString());
+        assert.equal(records[0].status, 'ended_early');
+        assert.equal(records[0].wordEvidence.length, 1);
+        assert.equal(records[0].attempts.length, 0);
+        await adult.authorize(second);
+        assert.deepEqual(await adult.request('family/records?childId=' + second), []);
+        await req('family/session', { action: 'login', code }, 201);
+        const another = await open(second);
+        await req('course/close', {});
+        assert.equal(await state(another.session), null);
+      } else {
+        assert.deepEqual((await adult.family()).children, []);
+        await adult.consent('learningRecords');
+        const next = await adult.child('小树');
+        await adult.authorize(next);
+        assert.deepEqual(await adult.request('family/records?childId=' + next), []);
+        assert.notEqual(next, first);
+      }
+    }
+    await req('family/session', { action: 'login', code }, 201);
+    await learner.leave();
+    await adult.remove();
+  });
   await t.test('机构课堂要求六位成人口令，五次失败后锁定十分钟，关闭后释放容量', async () => {
     const a = client(),
       b = client(a.ip),

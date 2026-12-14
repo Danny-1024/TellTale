@@ -97,12 +97,20 @@ export function client(origin, transport = fetch) {
       200,
       { verify: true },
     );
-  return { request, family, command, consent, child, authorize, remove, code: () => key };
+  const leave = async (status = 200, options = { verify: true }) =>
+    request(
+      'family/data-tasks',
+      { operationId: randomUUID(), kind: 'adultDeletion', childId: null, confirmation: true },
+      status,
+      options,
+    );
+  return { request, family, command, consent, child, authorize, remove, leave, code: () => key };
 }
 export async function verifyAccounts(origin, transport) {
   const first = client(origin, transport),
     second = client(origin, transport);
-  const households = [];
+  const households = [],
+    partners = new Map();
   try {
     for (const owner of [first, second]) {
       const partner = client(origin, transport);
@@ -113,6 +121,7 @@ export async function verifyAccounts(origin, transport) {
       assert(Object.values(initial.consents).every((x) => !x.granted));
       const invite = await owner.request('family/invitations', {}, 200, { verify: true });
       await partner.request('family/session', { action: 'join', code: invite.code }, 201);
+      partners.set(owner, partner);
       assert(partner.code() !== owner.code());
       assert.equal((await partner.family()).adults.length, 2);
       await client(origin, transport).request(
@@ -152,6 +161,31 @@ export async function verifyAccounts(origin, transport) {
     }
   } finally {
     for (const owner of households) {
+      const partner = partners.get(owner);
+      if (partner && (await owner.family()).adults.length > 1) {
+        const companion = client(origin, transport);
+        const partnerCode = partner.code();
+        await companion.request('family/session', { action: 'login', code: partnerCode }, 201);
+        const pending = await partner.request('family/invitations', {}, 200, { verify: true });
+        const profiles = (await owner.family()).children;
+        // 多成人家庭不允许单人清空其余成员。个人注销撤销其他浏览器的会话和未使用的邀请。
+        await owner.request(
+          'family/data-tasks',
+          { operationId: randomUUID(), kind: 'familyDeletion', childId: null, confirmation: true },
+          409,
+          { verify: true },
+        );
+        await partner.leave(403, { headers: { 'X-Adult-Code': owner.code() } });
+        await partner.leave(403, {});
+        assert.equal((await partner.leave()).task.status, 'completed');
+        await partner.request('family', undefined, 401);
+        await companion.request('family/session', undefined, 401);
+        await companion.request('family/session', { action: 'login', code: partnerCode }, 401);
+        await companion.request('family/session', { action: 'join', code: pending.code }, 401);
+        assert.deepEqual((await owner.family()).children, profiles);
+        assert.equal((await owner.family()).adults.length, 1);
+        await owner.leave(409);
+      }
       const code = owner.code();
       await owner.remove();
       await owner.request('family', undefined, 401);
@@ -178,6 +212,7 @@ export async function verifyLearning(origin, transport, hooks = {}) {
     const open = (id, reviewKeys = [], status = 201) =>
       req('session', { kind: 'family', childId: id, settings, reviewKeys }, status);
     assert.equal((await open(first)).session.kind, 'family');
+    assert.equal((await open(second, [], 409)).error.code, 'COURSE_ACTIVE');
     const work = { parent, first, second, settings, command, req };
     if (hooks.before) await hooks.before(work);
     if (hooks.prepare) await hooks.prepare(work);
@@ -195,6 +230,8 @@ export async function verifyLearning(origin, transport, hooks = {}) {
       ),
     );
     await req('family', undefined, 403);
+    await req('family/session', { action: 'register' }, 403);
+    await req('family/session', undefined, 403, { method: 'DELETE' });
     await req('course/review', undefined, 403);
     await req('course/unlock', {}, 403);
     await open(second, [], 403);
@@ -278,6 +315,50 @@ export async function verifyLearning(origin, transport, hooks = {}) {
         !payload.includes(parent.code()) &&
         !payload.includes('"answers"'),
     );
+    assert(
+      Buffer.from(archive).equals(Buffer.from(await req(archivePath, undefined, 200, options))),
+    );
+    // 同一儿童由不同成人分别分享和导出，注销其中一个账号时必须保留另一位成人的文件。
+    const contributor = client(origin, transport);
+    const invited = await req('family/invitations', {}, 200, { verify: true });
+    await contributor.request('family/session', { action: 'join', code: invited.code }, 201);
+    const guest = client(origin, transport);
+    let contributed, temporaryExport;
+    try {
+      contributed = await contributor.request(
+        'family/shares',
+        {
+          scope: 'course',
+          operationId: randomUUID(),
+          childId: first,
+          objectIds: [records[0].id],
+          recipientHint: '虚构接收人',
+          expiresInDays: 1,
+        },
+        200,
+        { verify: true },
+      );
+      await guest.request('shared/verify', { token: contributed.token, code: contributed.code });
+      await guest.request('shared/content', undefined, 200, {
+        headers: { 'X-Share-Link': contributed.token },
+      });
+      temporaryExport = await contributor.request(
+        'family/data-tasks',
+        { kind: 'export', childId: first, operationId: randomUUID(), confirmation: true },
+        200,
+        { verify: true },
+      );
+      await contributor.request('session', { kind: 'family', childId: first, settings }, 201);
+    } finally {
+      await contributor.leave();
+    }
+    await contributor.request('session', undefined, 401);
+    await guest.request('shared/content', undefined, 410, {
+      headers: { 'X-Share-Link': contributed.token },
+    });
+    await req('family/exports/' + temporaryExport.export.id + '/download', undefined, 404, {
+      headers: { 'X-Download-Token': temporaryExport.downloadToken },
+    });
     assert(
       Buffer.from(archive).equals(Buffer.from(await req(archivePath, undefined, 200, options))),
     );

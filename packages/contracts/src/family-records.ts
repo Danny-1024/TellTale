@@ -179,6 +179,7 @@ export const DataTaskSchema = Type.Object(
     schemaVersion: Type.Literal(1),
     kind: Type.Union([
       Type.Literal('childDeletion'),
+      Type.Literal('adultDeletion'),
       Type.Literal('familyDeletion'),
       Type.Literal('consentWithdrawal'),
       Type.Literal('export'),
@@ -205,6 +206,7 @@ export const DataTaskCreateInputSchema = Type.Object(
     operationId: IdentifierSchema,
     kind: Type.Union([
       Type.Literal('childDeletion'),
+      Type.Literal('adultDeletion'),
       Type.Literal('familyDeletion'),
       Type.Literal('export'),
     ]),

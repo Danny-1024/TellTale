@@ -1,3 +1,4 @@
+import { invalidateTabs } from '../entry/session-events';
 import type {
   CourseSnapshot,
   CourseReview,
@@ -47,6 +48,11 @@ async function request<T>(path: string, body?: unknown, adultCode = ''): Promise
       data.error?.code ?? 'REQUEST_FAILED',
       data.error?.message ?? `请求失败（${response.status}）。`,
     );
+  if (
+    body !== undefined &&
+    ['session', 'course/approve', 'course/unlock', 'course/close'].includes(path)
+  )
+    invalidateTabs('mode');
   if (data.csrf) csrf = data.csrf;
   if (data.runtime) runtime = data.runtime;
   return data as T;

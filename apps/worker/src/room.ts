@@ -58,6 +58,7 @@ interface RoomState {
   classLock?: ClassroomLock;
   groupSize?: number;
   learningStarted?: number;
+  archived?: boolean;
   approval?: {
     lessonId: string;
     revision: number;
@@ -203,6 +204,59 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
       this.audio.clear();
       this.ctx.storage.sql.exec('DELETE FROM room');
     });
+  }
+  // 仅供家庭对象经内部 RPC 撤销。账号、儿童或授权已删除时不能再归档本课。
+  async revokeFamilyCourse(familyId: string) {
+    return this.ctx.blockConcurrencyWhile(async () => {
+      const current = this.read();
+      if (!current) return;
+      requireCondition(
+        current.family?.familyId === familyId,
+        403,
+        'COURSE_REQUIRED',
+        '课堂归属不匹配。',
+      );
+      this.deleteCourse();
+      await this.ctx.storage.deleteAlarm();
+    });
+  }
+  private async retire(state: RoomState) {
+    if (state.family) {
+      const { familyId, sessionHash } = state.family;
+      // 已经交给儿童的课堂按最后有效时间结束。临时课堂和未批准的材料不进入家庭记录。
+      if (state.phase === 'learning') {
+        state.summary = this.summarize(
+          state,
+          'early',
+          new Date(Math.min(state.leaseUntil, state.expiresAt, Date.now())).toISOString(),
+        );
+        state.phase = 'finished';
+        this.save(state);
+      }
+      if (state.summary && !state.archived) {
+        try {
+          await this.storeLearning(state);
+        } catch (error) {
+          // 归属或授权已撤销时必须丢弃旧课。其余故障保留原因，交给持久闹钟重试。
+          if (!(
+            error instanceof HttpError &&
+            [
+              'CONSENT_REQUIRED',
+              'SESSION_EXPIRED',
+              'COURSE_REQUIRED',
+              'RESOURCE_NOT_FOUND',
+              'FAMILY_DELETED',
+            ].includes(error.code)
+          ))
+            throw error;
+        }
+      }
+      await this.env.FAMILIES.getByName(familyId).releaseCourse(sessionHash, state.id);
+    }
+    if (state.classLock)
+      await this.env.QUOTAS.getByName(state.classLock.quota).releaseClass(state.id);
+    this.deleteCourse();
+    await this.ctx.storage.deleteAlarm();
   }
   private snapshot(state: RoomState, runtime: string): CourseSnapshot {
     const canRead =
@@ -355,7 +409,7 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
     );
   }
   private async storeLearning(state: RoomState) {
-    if (!state.family || !state.summary || !state.content) return;
+    if (!state.family || !state.summary || !state.content || state.archived) return;
     const { familyId, adultId, childId } = state.family;
     const { record, approved } = await learningEvidence(
       state.id,
@@ -381,6 +435,8 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
         state.family.sessionHash,
       ),
     );
+    state.archived = true;
+    this.save(state);
   }
   async handle(
     action: string,
@@ -389,7 +445,10 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
     requestHash: string,
   ): Promise<Response> {
     // 只有短事务需要串行切换模式，媒体和供应商等待不得占用整个课堂的请求队列。
-    if (identity.account && ['approve', 'unlock', 'finish'].includes(action))
+    if (
+      (identity.account && ['approve', 'unlock', 'finish'].includes(action)) ||
+      action === 'close'
+    )
       return this.ctx.blockConcurrencyWhile(() =>
         this.respond(action, input, identity, requestHash),
       );
@@ -571,10 +630,7 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
     if (action === 'close') {
       if (state.family || state.classLock) adult();
       if (state.mode === 'child') child();
-      this.deleteCourse();
-      await this.ctx.storage.deleteAlarm();
-      if (state.classLock)
-        await this.env.QUOTAS.getByName(state.classLock.quota).releaseClass(state.id);
+      await this.retire(state);
       return Response.json({ closed: true });
     }
     const { operationId } = bodyWithOperation.parse(input);
@@ -1383,7 +1439,7 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
       const latest = current();
       if (!latest) return;
       if (Date.now() >= Math.min(latest.leaseUntil, latest.expiresAt)) {
-        this.deleteCourse();
+        await this.retire(latest);
         return;
       }
       if (Date.now() >= job.deadline) throw new ProviderError('IMAGE_DEADLINE', false);
@@ -1513,7 +1569,7 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
     let state = this.read();
     if (!state) return;
     if (Date.now() >= Math.min(state.leaseUntil, state.expiresAt)) {
-      this.deleteCourse();
+      await this.retire(state);
       return;
     }
     if (state.job?.kind === 'audio' && ['queued', 'running'].includes(state.job.status)) {
@@ -1549,7 +1605,7 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
           const latest = this.read();
           if (!latest || latest.job?.id !== id || latest.job.status !== 'running') break;
           if (Date.now() >= Math.min(latest.leaseUntil, latest.expiresAt)) {
-            this.deleteCourse();
+            await this.retire(latest);
             return;
           }
           // 网络完成与解析结束都必须处于原任务期限内，迟到内容不能进入审核。
