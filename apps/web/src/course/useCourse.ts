@@ -10,7 +10,14 @@ import {
 } from '@telltale/contracts';
 import * as api from './api';
 import { rememberChild } from '../entry/session-events';
-import { appendStoryPrompt, courseEntry, nextLessonPreparation, STORY_PROMPTS } from './experience';
+import {
+  appendStoryPrompt,
+  courseEntry,
+  learningInstruction,
+  nextLessonPreparation,
+  recordsLearningRest,
+  STORY_PROMPTS,
+} from './experience';
 import { LessonAudio, renderBook, renderPracticeReport, speechRate } from './media';
 import { type SampleId } from './sampleCatalog';
 
@@ -67,7 +74,8 @@ export function useCourse() {
   const router = useRouter();
   const adoptNextSuggestion = ref(false);
   const nextLessonSuggestion = ref('');
-  const chosen = ref<'sample' | 'custom'>('custom');
+  const chosen = ref<'sample' | 'custom' | null>(null);
+  const helpNotice = ref('');
   const sampleId = ref<SampleId>('park-morning');
   const speechNotice = ref('');
   const reviewTab = ref<'story' | 'words' | 'exercises' | 'focus'>('story');
@@ -160,7 +168,18 @@ export function useCourse() {
             : '跟着自己的节奏',
   );
   const isChild = computed(() =>
-    ['cover', 'listen', 'practice', 'rest', 'summary', 'book'].includes(stage.value),
+    ['choose', 'cover', 'listen', 'practice', 'rest', 'summary', 'book', 'report'].includes(
+      stage.value,
+    ),
+  );
+  const instruction = computed(() =>
+    learningInstruction(stage.value, exercise.value?.type, exerciseDone.value),
+  );
+  const resumeInstruction = computed(() =>
+    learningInstruction(returnStage.value, exercise.value?.type, exerciseDone.value),
+  );
+  const endDialog = computed(() =>
+    session.value?.phase === 'learning' ? ('end' as const) : ('close' as const),
   );
   async function act(operation: () => Promise<void>) {
     if (busy.value) return;
@@ -189,6 +208,10 @@ export function useCourse() {
   }
   function move(next: string) {
     audio.stop();
+    helpNotice.value = '';
+    speechNotice.value = '';
+    // 恢复休息前的选择；从成人准备或失败页重新进入选课时不预选。
+    if (next === 'choose' && stage.value !== 'rest') chosen.value = null;
     stage.value = next;
   }
   async function openReview() {
@@ -203,7 +226,7 @@ export function useCourse() {
   }
   function applyEntryQuery() {
     const entry = courseEntry(route.query);
-    chosen.value = entry.chosen;
+    chosen.value = route.query.mode === 'custom' ? entry.chosen : null;
     if (entry.sampleId) sampleId.value = entry.sampleId;
   }
   function selectSample(id: SampleId) {
@@ -245,7 +268,7 @@ export function useCourse() {
     else if (result.session.phase === 'finished') {
       move('summary');
       if (result.session.lesson) await loadPictures(result.session.lesson);
-    } else move(chosen.value === 'sample' ? 'choose' : 'input');
+    } else move(chosen.value === 'custom' ? 'input' : 'choose');
   }
   async function create() {
     await act(async () => {
@@ -260,13 +283,14 @@ export function useCourse() {
       }
       // 本课已经建立时复用当前课堂，显示设置随成人批准保存。
       if (session.value?.phase === 'prepare') {
-        move(chosen.value === 'sample' ? 'choose' : 'input');
+        move(chosen.value === 'custom' ? 'input' : 'choose');
         return;
       }
       await apply(await openClass(settings.value));
     });
   }
   async function chooseStory() {
+    if (!chosen.value) return;
     await act(async () => {
       if (chosen.value === 'sample')
         await apply(await api.command('sample', { sampleId: sampleId.value }));
@@ -383,11 +407,29 @@ export function useCourse() {
       wordIndex.value = index;
     });
   }
+  async function readInstruction() {
+    if (playback.value === 'speech') return audio.stop();
+    helpNotice.value = '';
+    if (settings.value.volume === 0) {
+      helpNotice.value = '本课已静音，请阅读上方的步骤。';
+      return;
+    }
+    try {
+      await audio.speak(instruction.value, 0.9, 'zh-CN', settings.value.volume);
+    } catch (cause) {
+      helpNotice.value = cause instanceof Error ? cause.message : '无法朗读，请阅读上方的步骤。';
+    }
+  }
   async function speakText(text: string | null | undefined) {
     if (!text) return;
     speechNotice.value = '';
     try {
-      await audio.speak(text, speechRate(lesson.value?.difficulty ?? difficulty.value));
+      await audio.speak(
+        text,
+        speechRate(lesson.value?.difficulty ?? difficulty.value),
+        'en-US',
+        settings.value.volume,
+      );
     } catch (cause) {
       speechNotice.value =
         cause instanceof Error ? cause.message : '朗读没有完成，仍可以阅读文字。';
@@ -476,14 +518,17 @@ export function useCourse() {
     await act(async () => {
       if (stage.value === 'practice' && exercise.value)
         await api.recordEvent('adultHelp', exercise.value.id);
-      feedback.value = '可以请身边的成人陪你看一看。';
+      // 提示不覆盖原先的作答反馈，切换任务时才清除。
+      helpNotice.value = '可以请身边的成人陪你看一看。';
       dialog.value = null;
     });
   }
   async function rest() {
+    if (stage.value === 'rest' || !isChild.value) return;
     audio.stop();
     await act(async () => {
-      await api.recordEvent('rest', '');
+      if (recordsLearningRest(stage.value, session.value?.phase)) await api.recordEvent('rest', '');
+      dialog.value = null;
       returnStage.value = stage.value;
       move('rest');
     });
@@ -520,6 +565,13 @@ export function useCourse() {
   }
   async function unlockAdult() {
     await act(async () => {
+      // 选故事仍由成人陪同；已交给儿童的课堂始终由服务端校验口令后才能返回。
+      if (session.value?.mode === 'adult' && session.value.phase === 'prepare') {
+        chosen.value = 'sample';
+        dialog.value = null;
+        move('setup');
+        return;
+      }
       const result = await returnToAdult();
       dialog.value = null;
       await apply(result);
@@ -704,9 +756,15 @@ export function useCourse() {
     { flush: 'sync' },
   );
   watch(dialog, (value) => {
-    if (value) audio.stop();
+    audio.stop();
+    if (value) helpNotice.value = '';
   });
   return {
+    instruction,
+    resumeInstruction,
+    endDialog,
+    readInstruction,
+    helpNotice,
     proof,
     classCode,
     groupSize,

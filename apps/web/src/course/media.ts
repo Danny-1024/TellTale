@@ -66,16 +66,22 @@ export class LessonAudio {
       throw cause;
     }
   }
-  // 只使用浏览器本地语音。离开页面、切换句子或进入后台时由 stop 取消。
+  // 由浏览器朗读固定指令或缺少示例读音的文字，切换任务和进入后台时由 stop 取消。
   // 没有语音时返回拒绝的 Promise，调用方可以继续保留文字学习。
-  speak(text: string, rate: number): Promise<void> {
+  speak(
+    text: string,
+    rate: number,
+    language: 'zh-CN' | 'en-US' = 'en-US',
+    volume = 1,
+  ): Promise<void> {
     this.stop();
     const synthesis = 'speechSynthesis' in globalThis ? globalThis.speechSynthesis : null;
     if (!synthesis || typeof synthesis.speak !== 'function') {
       return Promise.reject(new Error('当前浏览器没有可用的朗读语音，仍可以阅读文字。'));
     }
     const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = 'en-US';
+    utterance.lang = language;
+    utterance.volume = volume;
     utterance.rate = rate;
     this.utterance = utterance;
     return new Promise((resolve, reject) => {
