@@ -50,7 +50,9 @@ export async function transcribeVoice(blob: Blob, signal: AbortSignal, classCode
         'X-Audio-Duration-Ms': String(durationMs),
         'X-Telltale-Request': '1',
         'X-CSRF-Token': auth.csrf,
-        ...(classroom ? { 'X-Adult-Code': classCode, 'X-Voice-Confirmed': '1' } : {}),
+        // 仅在录音面板明确确认后调用，家庭与机构都要声明本次发送。
+        'X-Voice-Confirmed': '1',
+        ...(classroom ? { 'X-Adult-Code': classCode } : {}),
       },
       body: bytes,
     },

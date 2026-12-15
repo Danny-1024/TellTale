@@ -779,7 +779,7 @@ export class FamilyStore extends DurableObject<Env> {
     if (stored) return this.#result(() => this.#files.read(stored).buffer);
     const quota = this.env.QUOTAS.getByName('artwork-concurrency');
     const ticket = crypto.randomUUID();
-    if (!(await quota.acquireImageSlot(ticket, Date.now() + 30000, 1)))
+    if (!(await quota.acquireSlot(ticket, Date.now() + 30000, 1)))
       return {
         ok: false,
         error: { status: 429, code: 'ARTWORK_BUSY', message: '正在处理另一本绘本，请稍后重试。' },
@@ -805,7 +805,7 @@ export class FamilyStore extends DurableObject<Env> {
         throw error;
       });
     } finally {
-      await quota.releaseImageSlot(ticket);
+      await quota.releaseSlot(ticket);
     }
   }
 

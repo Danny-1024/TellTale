@@ -1,5 +1,6 @@
 import { COURSE_MEDIA_PATH, type StoryLesson } from '@telltale/contracts';
 import { generateIllustration, IMAGE_MIME } from './openai-images';
+import { waitForRetry } from './retry';
 import { ProviderError } from './provider';
 
 interface IllustrationTarget {
@@ -53,8 +54,13 @@ export async function makeCourseImage(
         throw error;
       // 审核拦截只修复这一张。网络失败与内容修复分别最多重试两次。
       if (error.code === 'IMAGE_FLAGGED' && repairs < 2) repairs++;
-      else if (error.retryable && networkRetries < 2) networkRetries++;
-      else throw error;
+      else if (error.retryable && networkRetries < 2) {
+        networkRetries++;
+        if (
+          !(await waitForRetry(Math.max(error.retryAfter, 1000 * networkRetries), deadline, signal))
+        )
+          throw error;
+      } else throw error;
     }
   }
 }

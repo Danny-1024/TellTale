@@ -1,3 +1,4 @@
+import { waitForRetry } from './retry';
 import { voicePcm } from './pcm';
 import type { FamilyPrincipal } from '@telltale/contracts/family';
 import type { FamilyResult } from './family';
@@ -123,6 +124,26 @@ async function readAndTranscribe(
   env: SpeechEnvironment,
   options: SpeechRequestOptions & { verifyCourse?: () => Promise<void> },
 ) {
+  const deadline = Date.now() + 60_000;
+  const signal = AbortSignal.any([
+    request.signal,
+    AbortSignal.timeout(60_000),
+    ...(options.signal ? [options.signal] : []),
+  ]);
+  const stillActive = () => {
+    requireCondition(
+      !request.signal.aborted && !options.signal?.aborted,
+      409,
+      'CANCELLED',
+      '转写已取消。',
+    );
+    requireCondition(
+      !signal.aborted && Date.now() < deadline,
+      504,
+      'ASR_TIMEOUT',
+      '转写超时，请重试或改用文字。',
+    );
+  };
   const mimeType = request.headers.get('content-type') ?? '';
   const durationMs = Number(request.headers.get('x-audio-duration-ms') ?? '0');
   requireCondition(
@@ -139,16 +160,29 @@ async function readAndTranscribe(
   );
   requireCondition(durationMs <= 60000, 400, 'ASR_INPUT_TOO_LONG', '录音不能超过60秒。');
   const pcm = voicePcm(await readAudio(request));
-  await options.verifyCourse?.();
-  const result = await transcribeAudio(env, pcm.audio, 'audio/wav', pcm.durationMs, {
-    ...options,
-    signal: AbortSignal.any([
-      request.signal,
-      AbortSignal.timeout(30000),
-      ...(options.signal ? [options.signal] : []),
-    ]),
-  });
-  return result;
+  // 同一份 WAV 最多调用两次。一次性授权、账号会话与当前课堂在每次发送前都重新确认。
+  for (let attempt = 1; ; attempt++) {
+    stillActive();
+    await options.verifyCourse?.();
+    stillActive();
+    const single = AbortSignal.timeout(30_000);
+    try {
+      const result = await transcribeAudio(env, pcm.audio, 'audio/wav', pcm.durationMs, {
+        ...options,
+        signal: AbortSignal.any([signal, single]),
+      });
+      stillActive();
+      if (single.aborted)
+        throw new SpeechProviderError('OPENAI_ASR_TIMEOUT', true, '转写响应超时。');
+      return result;
+    } catch (error) {
+      stillActive();
+      if (!(error instanceof SpeechProviderError) || !error.retryable || attempt === 2) throw error;
+      const retry = await waitForRetry(Math.max(1000, error.retryAfter), deadline, signal);
+      stillActive();
+      if (!retry) throw error;
+    }
+  }
 }
 export async function classSpeechHttp(
   request: Request,
@@ -193,7 +227,25 @@ export async function familySpeechHttp(
     requireCondition(childId, 400, 'INPUT_INVALID', '需要指定儿童档案。');
     const revision = await access(service, session, childId);
     if (url.pathname === '/api/v1/family/speech/asr') {
-      const result = await readAndTranscribe(request, env, options);
+      // 长期语音授权不代表成人已试听并同意发送本次录音。
+      requireCondition(
+        request.headers.get('x-voice-confirmed') === '1',
+        403,
+        'VOICE_CONSENT_REQUIRED',
+        '请确认发送本次成人录音。',
+      );
+      const result = await readAndTranscribe(request, env, {
+        ...options,
+        async verifyCourse() {
+          await options.verifyCourse?.();
+          requireCondition(
+            (await access(service, session, childId)) === revision,
+            409,
+            'CONSENT_CHANGED',
+            '家庭资料已变化，请重新确认授权。',
+          );
+        },
+      });
       // 到达供应商的请求不能撤回，但归属或授权变化后禁止回填识别文字。
       await options.verifyCourse?.();
       requireCondition(

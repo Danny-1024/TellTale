@@ -187,6 +187,7 @@ test('real workerd enforces security, lifecycle and isolated provider failure bo
       () => state(person),
       (s) => s?.job?.status === status,
       `job did not reach ${status}`,
+      11000,
     );
   async function learning(person) {
     await person.command('sample');
@@ -483,6 +484,83 @@ test('real workerd enforces security, lifecycle and isolated provider failure bo
     await c.close();
     await b.close();
   });
+  await t.test('成人在多课堂共用单任务和每日二十次额度，其他成人独立', async () => {
+    const adult = quotas.getByName('test-adult-' + crypto.randomUUID());
+    const other = quotas.getByName('test-adult-' + crypto.randomUUID());
+    const expiry = Date.now() + 60_000;
+    const started = await Promise.all(
+      ['a', 'b'].map((ticket) => adult.claimAdultJob(ticket, expiry, true)),
+    );
+    assert.deepEqual(started.slice().sort(), ['active', 'ready']);
+    assert.equal(await other.claimAdultJob('other', expiry, true), 'ready');
+    const current = ['a', 'b'][started.indexOf('ready')];
+    await adult.releaseSlot('not-current');
+    assert.equal(await adult.claimAdultJob('audio', expiry, false), 'active');
+    await adult.releaseSlot(current);
+    for (let n = 1; n < 20; n++) {
+      const ticket = 'lesson-' + n;
+      assert.equal(await adult.claimAdultJob(ticket, expiry, true), 'ready');
+      await adult.releaseSlot(ticket);
+    }
+    assert.equal(await adult.claimAdultJob('limit', expiry, true), 'limit');
+    assert.equal(await adult.claimAdultJob('audio', expiry, false), 'ready');
+    await adult.releaseSlot('audio');
+    await other.releaseSlot('other');
+  });
+  await t.test('文字、配图、朗读和绘本的并发租约分别限制 5、2、2、1，过期后可用', async () => {
+    for (const [scope, limit] of [
+      ['text', 5],
+      ['image', 2],
+      ['audio', 2],
+      ['book', 1],
+    ]) {
+      const quota = quotas.getByName('test-' + scope);
+      const reserve = (id) => quota.acquireSlot(id, Date.now() + 5000, limit);
+      const results = await Promise.all(
+        Array.from({ length: limit + 3 }, (_, i) => reserve(String(i))),
+      );
+      assert.equal(results.filter(Boolean).length, limit);
+      await quota.releaseSlot(String(results.indexOf(true)));
+      assert.equal(await quota.acquireSlot('expiring', Date.now() + 120, limit), true);
+      assert.equal(await reserve('full'), false);
+      await delay(170);
+      assert.equal(await reserve('expired'), true);
+    }
+  });
+  await t.test('六间课堂并行提交时全站只启动五个文字请求，释放后最后一间继续', async () => {
+    const people = Array.from({ length: 6 }, () => client());
+    await Promise.all(people.map((p) => p.create()));
+    let active = 0,
+      peak = 0,
+      release;
+    const gate = new Promise((r) => {
+      release = r;
+    });
+    handler = async () => {
+      active++;
+      peak = Math.max(active, peak);
+      await gate;
+      active--;
+      return completion();
+    };
+    try {
+      await Promise.all(people.map((p) => generate(p)));
+      await until(
+        async () => active,
+        (n) => n === 5,
+        'five active requests',
+      );
+      await delay(300);
+      assert.equal(peak, 5);
+      release();
+      await Promise.all(people.map((p) => waitJob(p, 'ready')));
+      assert.equal(peak, 5);
+    } finally {
+      release();
+      handler = async () => new Response(null, { status: 400 });
+      await Promise.all(people.map((p) => p.close()));
+    }
+  });
   await t.test(
     'quota reservations are atomic and creation, generation and operation limits reject excess',
     async () => {
@@ -704,7 +782,8 @@ test('real workerd enforces security, lifecycle and isolated provider failure bo
           49000,
         );
         assert.equal(failed.job.error, 'GENERATION_DEADLINE');
-        assert.equal(failed.job.attempts, 1);
+        // 每次调用最多 15 秒，间隔 1 和 2 秒，最后的尝试只使用剩余时间。
+        assert.equal(failed.job.attempts, 3);
         assert(Date.now() - begin >= 44000);
         assert.equal(failed.content, null);
         await person.close();
@@ -725,7 +804,16 @@ test('real workerd enforces security, lifecycle and isolated provider failure bo
         await generate(person);
         const failed = await waitJob(person, 'failed');
         assert.equal(failed.job.error, `DEEPSEEK_HTTP_${status}`);
-        assert.equal(outbound.length - count, status === 429 || status >= 500 ? 3 : 1);
+        const retry = status === 429 || status >= 500;
+        assert.equal(outbound.length - count, retry ? 4 : 1);
+        if (retry) {
+          for (let index = 1; index <= 3; index++) {
+            assert(
+              outbound[count + index].at - outbound[count + index - 1].at >=
+                1000 * 2 ** (index - 1) - 50,
+            );
+          }
+        }
         await person.close();
       }
       const expired = client();

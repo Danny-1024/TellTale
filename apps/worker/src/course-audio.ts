@@ -1,4 +1,5 @@
 import { COURSE_AUDIO_PATH, type StoryLesson } from '@telltale/contracts';
+import { waitForRetry } from './retry';
 import { synthesizeSpeech, SpeechProviderError, type SpeechEnvironment } from './speech';
 
 export const AUDIO_DEADLINE = 120_000;
@@ -107,6 +108,8 @@ export class CourseAudio {
               attempt === 3 ||
               signal.aborted
             )
+              throw cause;
+            if (!(await waitForRetry(Math.max(cause.retryAfter, 1000 * attempt), deadline, signal)))
               throw cause;
           }
         }

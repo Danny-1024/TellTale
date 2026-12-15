@@ -2,6 +2,7 @@
  * OpenAI 语音适配层只负责真实服务调用和输入输出合同。
  * 家庭授权、录音生命周期和媒体归属必须由上层业务在调用前后检查。
  */
+import { retryAfterMs } from './retry';
 import { Mp3Encoder } from '@breezystack/lamejs';
 
 export interface SpeechEnvironment {
@@ -30,6 +31,7 @@ export class SpeechProviderError extends Error {
     readonly code: string,
     readonly retryable: boolean,
     message: string,
+    readonly retryAfter = 0,
   ) {
     super(message);
   }
@@ -57,11 +59,20 @@ function isRetryableStatus(status: number): boolean {
   return status === 408 || status === 425 || status === 429 || status >= 500;
 }
 
-function providerError(status: number, code?: string): SpeechProviderError {
+function providerError(response: Response, code?: string): SpeechProviderError {
+  const { status } = response;
+  // 欠费、配额耗尽与安全拒绝需要人工处理，不消耗第二次调用。
+  const terminal = [
+    'insufficient_quota',
+    'billing_hard_limit_reached',
+    'content_policy_violation',
+    'safety_violations',
+  ].includes(code ?? '');
   return new SpeechProviderError(
     `OPENAI_SPEECH_${status}${code ? `_${code}` : ''}`,
-    isRetryableStatus(status),
+    !terminal && isRetryableStatus(status),
     '语音供应商请求失败。',
+    retryAfterMs(response.headers),
   );
 }
 
@@ -115,10 +126,17 @@ async function requestOpenAI(
       signal: options.signal ?? AbortSignal.timeout(60_000),
     });
   } catch (error) {
-    if (error instanceof SpeechProviderError) throw error;
+    if (options.signal?.aborted)
+      throw new SpeechProviderError('OPENAI_ASR_TIMEOUT', true, '语音转写已停止。');
+    if (!(
+      error instanceof TypeError ||
+      (error instanceof Error &&
+        ['NetworkError', 'TimeoutError', 'AbortError'].includes(error.name))
+    ))
+      throw error;
     throw new SpeechProviderError('OPENAI_SPEECH_CONNECTION_FAILED', true, '语音供应商连接失败。');
   }
-  if (!response.ok) throw providerError(response.status, await readErrorCode(response));
+  if (!response.ok) throw providerError(response, await readErrorCode(response));
   return response;
 }
 
@@ -158,6 +176,10 @@ export async function transcribeAudio(
   try {
     parsed = (await response.json()) as { text?: unknown };
   } catch (error) {
+    if (options.signal?.aborted)
+      throw new SpeechProviderError('OPENAI_ASR_TIMEOUT', true, '转写响应超时。');
+    if (error instanceof TypeError && /network|connection|terminated/i.test(error.message))
+      throw new SpeechProviderError('OPENAI_SPEECH_CONNECTION_FAILED', true, '转写响应中断。');
     if (error instanceof SyntaxError)
       throw new SpeechProviderError(
         'OPENAI_SPEECH_INVALID_RESPONSE',
@@ -254,8 +276,7 @@ export async function synthesizeSpeech(
     throw cause;
   }
   const socket = upgrade.webSocket;
-  if (!socket || upgrade.status !== 101)
-    throw providerError(upgrade.status, await readErrorCode(upgrade));
+  if (!socket || upgrade.status !== 101) throw providerError(upgrade, await readErrorCode(upgrade));
   socket.accept();
   try {
     return await new Promise<SynthesisResult>((resolve, reject) => {

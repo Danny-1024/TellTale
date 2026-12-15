@@ -1,3 +1,4 @@
+import { retryAfterMs } from './retry';
 import { z } from 'zod';
 import { createContent, generatedSchema } from './content';
 
@@ -6,6 +7,7 @@ export class ProviderError extends Error {
     public code: string,
     public retryable: boolean,
     options?: ErrorOptions,
+    public retryAfter = 0,
   ) {
     super(code, options);
   }
@@ -30,13 +32,19 @@ export async function generateStory(
   deadline: number,
   correction = '',
   reviewWords: { word: string; meaning: string }[] = [],
+  cancel?: AbortSignal,
 ) {
   const budget = deadline - Date.now();
   if (budget <= 0) throw new ProviderError('GENERATION_DEADLINE', false);
   const response = await fetch('https://api.deepseek.com/chat/completions', {
     method: 'POST',
     headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-    signal: AbortSignal.timeout(budget),
+    // 单次网络调用上限 15 秒，排队和重试共用同一个受理期限。
+    signal: AbortSignal.any([
+      AbortSignal.timeout(Math.min(15_000, budget)),
+      ...(cancel ? [cancel] : []),
+    ]),
+    redirect: 'manual',
     body: JSON.stringify({
       model: 'deepseek-flash',
       thinking: { type: 'disabled' },
@@ -78,7 +86,9 @@ export async function generateStory(
     await response.body?.cancel();
     throw new ProviderError(
       `DEEPSEEK_HTTP_${response.status}`,
-      response.status === 429 || response.status >= 500,
+      response.status === 408 || response.status === 429 || response.status >= 500,
+      undefined,
+      retryAfterMs(response.headers),
     );
   }
   const reader = response.body?.getReader();

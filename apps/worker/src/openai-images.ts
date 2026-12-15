@@ -1,6 +1,7 @@
 import { decode, encode } from 'fast-png';
 import { imageSize } from 'image-size';
 import { z } from 'zod';
+import { retryAfterMs } from './retry';
 import { ProviderError } from './provider';
 import type { SpeechEnvironment } from './speech';
 
@@ -80,6 +81,8 @@ async function post(
       throw new ProviderError(
         `OPENAI_${response.status}${code ? `_${code}` : ''}`,
         (response.status === 429 && code !== 'insufficient_quota') || response.status >= 500,
+        undefined,
+        retryAfterMs(response.headers),
       );
     }
     return { data: JSON.parse(body) as unknown, requestId: response.headers.get('x-request-id') };
