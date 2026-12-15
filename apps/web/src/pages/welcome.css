@@ -342,3 +342,22 @@ footer span {
     gap: 6px;
   }
 }
+.lens {
+  background: #eef4e6;
+  border-radius: 22px;
+  padding: clamp(18px, 3vw, 40px);
+  margin-top: 20px;
+}
+.lens img {
+  width: 100%;
+  height: auto;
+  max-height: 280px;
+}
+.switch {
+  color: var(--forest);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+#impact {
+  border-top: 1px solid var(--line);
+}

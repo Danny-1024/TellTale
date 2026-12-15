@@ -1,5 +1,7 @@
 export const APP_PATHS = [
   '/',
+  '/en',
+  '/zh',
   '/demo',
   '/teach',
   '/course',

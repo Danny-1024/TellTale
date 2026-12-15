@@ -1,3 +1,4 @@
+import { english } from './public-language';
 import { createRouter, createWebHistory } from 'vue-router';
 import CourseView from '../course/CourseView.vue';
 import HomePage from '../pages/HomePage.vue';
@@ -9,7 +10,12 @@ export const router = createRouter({
   history: createWebHistory(),
   scrollBehavior(to, from, savedPosition) {
     if (savedPosition) return savedPosition;
-    if (to.name === 'home' && ['#impact', '#origin', '#classic-stories'].includes(to.hash)) {
+    if (
+      to.name === 'home' &&
+      ['#impact', '#origin', '#classic-stories', '#growth', '#story-lens', '#page-main'].includes(
+        to.hash,
+      )
+    ) {
       return { el: to.hash };
     }
     if (
@@ -21,7 +27,7 @@ export const router = createRouter({
     return false;
   },
   routes: [
-    { path: '/', name: 'home', component: HomePage },
+    { path: '/', alias: ['/zh', '/en'], name: 'home', component: HomePage },
     { path: '/demo', name: 'demo', component: () => import('../pages/DemoPage.vue') },
     { path: '/teach', name: 'teach', component: () => import('../pages/TeachPage.vue') },
     { path: '/course', name: 'course', component: CourseView },
@@ -32,4 +38,7 @@ export const router = createRouter({
     { path: '/family', name: 'family', component: () => import('../pages/FamilyPage.vue') },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
+});
+router.afterEach((to, _, failure) => {
+  if (!failure) document.documentElement.lang = english(to.path, to.query) ? 'en' : 'zh-CN';
 });
