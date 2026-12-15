@@ -10,6 +10,39 @@
 | 文档用途 | 产品设计、开发实施、测试与交付验收的需求依据 |
 | 状态说明 | 本文规定目标功能与验收条件；功能实现和运行结果须由项目测试记录证明 |
 
+## 2.0 公益课堂评审稿 / Volunteer classroom preview
+
+2026-12-27 更新。上表的 1.2 为原始文档版本。生产基线为 1.8.0。以下 2.0 需求供本地评审，真实机构试点、作品发布和正式上线分别验收。后文的 1.8.0、1.1.0 和完整产品目标保留历史语境。
+
+TellTale helps volunteers turn an everyday story into a short bilingual book. A group of three to five children aged 7–12 shares one device for 20–30 minutes. This section describes the local 2.0 preview and its acceptance criteria. The first formal pilot is pending. No demonstration or previous tutoring session counts toward pilot results.
+
+### 儿童与志愿者 / Learners and volunteers
+
+1. **备课。** 志愿者在 `/teach` 接受邀请，按组选择年级、英语起点和时长。允许生活讲述、授权图片引导和虚构故事。孩子可拒绝讲述、跳过表演或退出。成人去掉身份线索，确认词义、翻译、答案与素材权属后才开课。
+2. **先测再读。** 每课固定五个词义，先收齐独立前测或标记缺测，再展示答案。用 3–5 句双语故事共读。低、中、高段分别对应 1–2、3–4、5–6 年级，英语每句最多 8、12、16 词。主讲、找词、配对和复述可轮换。
+3. **断网续课。** 从 `/offline/` 提前下载 8 个主题 × 3 档的 24 套非敏感示范课。下载中断后允许重试，完整校验后再启用。断网冷启动应可看图、听读、做三题及使用纸表。未下载、缺文件或浏览器清理存储时，明确提示联网补下。纸表由机构保管，恢复连接后再核对补录。
+4. **课后。** 志愿者核对实到与参与观察。已授权者按原课、学习编号和词义版本录入独立前后测。复测在相隔至少 24 小时的下一场活动复习前完成。辅助、缺测、未到期分别记录，不能补成零分。更正需说明理由。相同记录重交不得增加人次或成绩。
+5. **带走作品。** 每个参与者都可获通用纪念页，不排名。无长期授权时只提供合规当课作品和通用纪念页。个人报告目标入口为「公益统计 → 课后与测评」。每次只为一个授权编号准备可打印报告。仅主讲者具备作品保存授权且书稿未清理时，才可附上当课故事。已下载副本由接收人保管。
+
+Volunteers review each story before the group reads it. Collect five independent answers per learner before revealing definitions. Three shared games capture participation. A later assessment must use the same word senses at the next eligible activity, at least 24 hours after the original lesson ended. Leave unsupported scores blank. A personal PDF covers one authorized learner. Including a story also requires the storyteller’s permission to save the work and an available manuscript.
+
+### 公开体验与成果 / Public experience and outcomes
+
+| 页面 | 预期行为 | 验收界限 |
+| --- | --- | --- |
+| `/zh`、`/en`、`/about`、`/guide`、`/privacy` | 中英切换保留页面和锚点，说明缘起、教学方法、成长与联系路径。 | 未启动试点时只说明准备状态。未经许可不展示儿童作品、照片或个人信息。 |
+| `/demo`、`/demo?lang=en` | 无需登录，约三分钟完成六步演示，可跳步、重来及下载。 | 标明预制故事、音画和练习，不产生付费生成、个人测评或试点人次。 |
+| 机构后台 | 志愿者查看本组，管理员跨组复核。按活动、月份和周期筛选，导出时保留口径。 | 仅已核实的真实试点课进入对应汇总。公开预览只显示满足样本门槛的整机构总数。 |
+| 培训与改版 | 记录 45 分钟培训、模拟实操、实际独立带课和新版本复验。 | 培训签到和独立带课分别统计。反馈与分析、版本、后续活动及结果齐备后才计入已复验改版。 |
+
+Visitors can explore the six-step demonstration in Chinese or English without signing in. The demo uses prepared content. Public reporting excludes historical tutoring, demonstrations and test fixtures. Only verified pilot sessions qualify. Reports must disclose the period and denominators, distinguish visits from unique learners and avoid causal claims.
+
+### 签收条件 / Release conditions
+
+示范课的程序检查、教师逐课审读、第二位志愿者断网试带、纸质样张试印和真实试点分别留证。示范朗读使用 CMU Flite 2.2 内置 cmu_us_slt 离线合成，须保留来源并在发布前完成教师逐句核听与许可复核。实体设备、真实供应商和部署恢复须另行验收。
+
+Publication requires clearance or replacement of the offline narration. Classroom review, print testing, physical-device testing, live providers and deployment recovery each require separate evidence.
+
 ## 完整版候选范围 1.8.0
 
 以本文第 1 节起的完整需求为交付基线。家庭为多成人、多儿童结构。成员以独立个人登录码访问同一家庭，儿童的课程、作品、学习记录和分享范围分别隔离。接收人持有链接及独立接收码后才能查看指定对象。接收码不证明真实姓名或手机归属。

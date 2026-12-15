@@ -9,6 +9,52 @@
 | 文档用途 | 约定模块、数据、接口、状态、算法、部署和测试要求 |
 | 状态说明 | 本文是目标设计；现有示例代码提供目录和技术参考，完整实现及真实服务集成以测试记录为准 |
 
+## 2.0 本地预览架构 / Local preview architecture
+
+2026-12-27 更新。上表是原始 1.2 规格的元数据。当前生产基线为 OpenGust 上的 1.8.0。下列 2.0 设计与验证入口供本地联调。后文的 Workers 发布命令、候选组件与旧环境约定保留为历史记录，不能直接用于本次发布。
+
+The production baseline runs one workerd container with persistent SQLite storage. The local 2.0 preview adds a separate organization store and a static offline teaching kit. The application version stays at 1.8.0 until a release is approved. Keep development, pilot and production data on separate volumes.
+
+### 入口与数据边界 / Entry points and data boundaries
+
+| 入口 | 组件与路径 | 边界 |
+| --- | --- | --- |
+| 官网与演示 | `apps/web/src/entry/router.ts`、`public-language.ts`、`pages/DemoPage.vue` | 首页别名 `/zh`、`/en`。在 `/demo`、`/guide`、`/about`、`/privacy` 使用 `?lang=en`。预制演示复用朗读、出题和绘本绘制模块。 |
+| 机构 | `/teach` → `POST /api/v1/org/{action}` → `OrgStore` | 机构、组别与角色由服务端会话决定。管理员凭据与动态码并用，志愿者兑换邀请后使用个人登录码。儿童课堂期间锁定后台。 |
+| 家庭与临时课堂 | `/family`、`/shared`、`/course` | `FamilyStore` 与 `CourseRoom` 分开保存。家庭会话不能直接进入机构接口。学习编号不与家庭儿童档案拼接。 |
+| 离线 | `apps/web/public/offline/` → `apps/web/dist/offline/` | 独立静态入口 `/offline/`，同源服务工作线程不接管家庭、机构后台或个人记录。 |
+| 运行状态 | `/health/live`、`/health/ready` | 前者检查服务响应，后者检查部分供应商配置与存储探测。就绪不证明生成成功、机构凭据可用或恢复演练通过。 |
+
+The Vue client sends same-origin requests to the Worker. The `ORGANIZATIONS` binding uses a shared `OrgStore` with server-side access checks. Course, family and quota objects have independent bindings. A public visitor can run the demo without creating an organization session.
+
+### 机构写入与统计 / Organization actions and analysis
+
+- `apps/web/src/pages/teach/workspace.ts` 将令牌保存在当前工作台内存。机构请求使用 `operationId`、`expectedVersion` 和 `data`。服务端校验来源、权限、当前版本和允许的动作。可重试写入复用相同操作标识，冲突后先重新读取。敏感响应禁止存入共享缓存。
+- `org-identity.ts` 校验管理员、邀请与撤职。管理员凭据及动态码种子仅由服务端注入。每个时间窗的已用动态码不得跨机构重复消费。志愿者离组后拒绝原会话和登录码。严禁在日志中写入原始授权材料、录音、儿童故事或令牌。
+- `org-classroom.ts` 的开课、轮换、暂停、继续、结课及清理与 `org-books.ts` 的绘本确认分开管理。开课固定当课五词和词义版本。清理书稿后可保留已获准的独立测评。撤回学习授权会移除对应出席与测评，重新授权不恢复旧记录。
+- `org-impact.ts` 处理 `impact-card`、`impact-note`、`impact-scores`、`impact-review` 和 `impact-report`。按原课词义对齐换序作答，仅五项均独立作答才有阶段总分。复测按原课结束到后续活动开始的服务端时间计算，须相隔至少 24 小时。以 Asia/Shanghai 解释统计日期，结束日包含在内。
+- `packages/contracts/src/impact.ts` 按活动去重有效编号，未编号只计实到人次。分别给出课次配对与按人平均变化。保持率只以原来答错、后测答对且有有效复测的词项为分母。无有效分母显示不适用。当前管理员公开预览要求整机构真实试点、记录已复核且至少 5 个有效编号，不开放任意切片查询。
+- `org-service.ts` 区分培训、实际独立授课、反馈、改版和后续复验。原课和复验课都在统计范围内且符合来源要求时，按版本去重。个人报告必须绑定一个有效编号，校验授课者与授权。故事另需主讲身份、作品保存授权和未清理书稿。打印及 PDF 由浏览器交给本地设备，下载副本无法远程收回。
+
+Keep individual answers separate from game events. Each report must name the time window, sample size and valid denominator. Exclude unverified pilot lessons, demonstrations and historical tutoring from pilot totals. A withdrawal must invalidate future access to the affected records.
+
+### 静态离线包 / Static offline kit
+
+1. `pnpm build:worker` 调用 Web 构建。Vite 输出静态资源后，`apps/web/scripts/offline-pack.mjs` 写入 `dist/offline/pack.json`。课程编号 W01-L 至 W08-H，含 24 份教案、120 张词卡、96 段逐句朗读和 8 张主题插画。离线包版本由清单内容派生，与产品版本分开。
+2. 在 HTTPS 或回环地址打开 `/offline/`。客户端按静态白名单下载，省略凭据，拒绝重定向，核对字节长度与 SHA-256。先写入新缓存，所有文件通过后再更新活动索引。取消、失败或网络中断时保留上一个可用版本。校验发现损坏后提示联网修复。清除只针对教学包的索引及数据缓存。
+3. 服务工作线程只处理同源教学包的允许路径。非 GET、带查询串、带授权头、下载请求和清单请求绕开缓存读取。账户、测评、私人作品与儿童材料禁止纳入包内。离线个人作答先用纸表，恢复后由志愿者核对补录。
+4. 清单摘要用于核对传输与存储一致性。仍须控制构建来源和部署权限。浏览器可能回收本地存储，开课前应在原浏览器、原端口执行完整性检查。内测语音在对外发布前必须替换或核准再分发权。
+
+The offline page downloads only allowlisted static files and verifies each resource before switching to the new cache. Reopen the same origin and path while disconnected. Test interrupted transfers, updates, missing files, playback, exercises and removal. Paper assessment sheets stay with the institution.
+
+### 开发与发布界限 / Development and release checks
+
+在独立工作目录使用 Node.js 24、pnpm 10.33.4。先执行 `pnpm install --frozen-lockfile`、`pnpm build:worker`，再使用 `pnpm exec wrangler dev --local --var TELLTALE_LOCAL_ILLUSTRATIONS:1`。分开运行 `pnpm --filter @telltale/web test`、`pnpm test:org` 和 `pnpm check`，防止测试占用相同端口。
+
+密钥仅在本地忽略配置或运行时注入。机构管理需 `ORG_ADMIN_SECRET`、`ORG_TOTP_SECRET`。试点标识 `ORG_BUDGET_STAGE=pilot` 只适用于经批准的独立试点环境。预览默认保留付费调用关闭。部署继续使用单实例和持久卷 `/app/.wrangler/state`。正式变更前在隔离副本验证机构迁移、备份、删除清单、恢复及回退，再验证真实域名和业务流程。
+
+Build and test from a clean directory with the locked dependencies. Keep credentials outside the source tree. Before switching traffic, validate the storage migration, restore a separate copy, check revoked data and confirm rollback. A successful build does not establish production readiness.
+
 ## 完整版候选实现 1.8.0
 
 - OpenGust 单实例容器运行 workerd，SQLite Durable Objects 由挂载卷持久保存。临时课程、家庭和平台限额各用独立对象。家庭成人使用独立登录码，记录视图授权绑定会话和所选儿童，时限 10 分钟。
