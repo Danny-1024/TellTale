@@ -39,5 +39,6 @@ test-results/
 /planning/
 .wrangler/
 .generated/
+apps/web/public/samples/illustrations/
 .dev.vars
 .dev.vars.*

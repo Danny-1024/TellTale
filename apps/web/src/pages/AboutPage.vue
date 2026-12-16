@@ -7,11 +7,12 @@ import { TELLTALE_VERSION } from '@telltale/contracts';
   <SitePage title="关于 TellTale English">
     <section class="paper-card">
       <p>TellTale English 把一段中文经历变成可以阅读、练习和带回的英语小故事。</p>
+      <p>示例课附带的英语句子和单词朗读由 OpenAI 合成，播放时无需现场生成。</p>
       <p>
         版本 {{ TELLTALE_VERSION }}。支持创建分级英语课堂、成人审核、听读练习、下载绘本与练习报告。
       </p>
       <p>
-        自编故事的本地配图由选定的 Google Noto Emoji
+        自编故事的本地配图和部分示例课插图由选定的 Google Noto Emoji
         插画组合而成，经过缩放、排版和背景合成，由成人核对后使用。
       </p>
       <p>

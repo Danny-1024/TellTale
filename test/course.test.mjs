@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
@@ -136,6 +137,26 @@ test('real Workers course flow protects answers, persists state, grades attempts
     const item = await catalog.request('course/review');
     assert.equal(item.lesson.source, 'sample');
     assert.equal(item.lesson.words.length, 5);
+    assert.equal(item.narration, undefined);
+    for (const target of [...item.lesson.sentences, ...item.lesson.words]) {
+      const digest = createHash('sha256')
+        .update(target.en ?? target.word)
+        .digest('hex');
+      assert.equal(target.audioUrl, '/samples/narration/' + digest + '.mp3');
+      const voice = await fetch(origin + target.audioUrl);
+      assert.equal(voice.status, 200);
+      assert.match(voice.headers.get('content-type'), /^audio\/mpeg/);
+      assert((await voice.arrayBuffer()).byteLength > 1000);
+      assert(target.imageUrl);
+      const picture = await fetch(origin + target.imageUrl);
+      assert.equal(picture.status, 200);
+      assert.match(picture.headers.get('content-type'), /^image\//);
+      if (target.imageUrl.endsWith('.svg')) {
+        const vector = await picture.text();
+        assert.match(vector, /<svg\b/);
+        assert(!/answers|correctIndex|<script|<foreignObject|<image[ >]/i.test(vector));
+      }
+    }
     assert.equal(item.lesson.exercises.length, 3);
     assert(item.lesson.sentences.length >= 3 && item.lesson.sentences.length <= 5);
     if (classics.includes(sampleId)) {

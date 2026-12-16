@@ -31,8 +31,8 @@ import SitePage from './SitePage.vue';
         不把音频写入长期存储。
       </p>
       <p>
-        课堂朗读由 AI 生成。经成人审核的英语句子和单词会发送给
-        OpenAI。示例还可以使用预录音频。帮助中的固定中文步骤可由浏览器语音引擎朗读。供应商可能保留部分处理记录，详见<a
+        课堂朗读由 AI 生成。自编故事中经成人审核的英语句子和单词会发送给
+        OpenAI。示例课使用随应用提供的朗读，学习时不会触发实时合成。帮助中的固定中文步骤可由浏览器语音引擎朗读。供应商可能保留部分处理记录，详见<a
           href="https://developers.openai.com/api/docs/guides/your-data/"
           rel="noreferrer"
           target="_blank"
