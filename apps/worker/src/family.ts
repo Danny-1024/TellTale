@@ -123,6 +123,10 @@ export class FamilyStore extends DurableObject<Env> {
         BEGIN DELETE FROM family_owners WHERE object_id=OLD.id; END;
       CREATE TRIGGER IF NOT EXISTS remove_export_owner AFTER DELETE ON family_exports
         BEGIN DELETE FROM family_owners WHERE object_id=OLD.id; END;
+      CREATE TABLE IF NOT EXISTS family_deletions (
+        scope TEXT NOT NULL, subject_hash TEXT NOT NULL, removed_at INTEGER NOT NULL,
+        PRIMARY KEY(scope,subject_hash)
+      );
       CREATE TABLE IF NOT EXISTS family_lifecycle (
         id INTEGER PRIMARY KEY CHECK(id=1), status TEXT NOT NULL
       );
@@ -318,7 +322,17 @@ export class FamilyStore extends DurableObject<Env> {
     return rows.map((row) => JSON.parse(row.value) as T);
   }
 
+  // 删除清单与删除同事务落库。主体均为系统生成的随机编号，只持久化带类型的摘要。
+  #rememberDeletion(scope: 'family' | 'adult' | 'child' | ConsentEvent['kind'], id: string) {
+    this.ctx.storage.sql.exec(
+      'INSERT OR REPLACE INTO family_deletions(scope,subject_hash,removed_at) VALUES(?,?,?)',
+      scope,
+      textChecksum('telltale-retired-v1:' + scope + ':' + id),
+      Date.now(),
+    );
+  }
   #clearChildData(familyId: string, childId: string) {
+    this.#rememberDeletion('child', childId);
     this.#accounts.queueCourses(familyId, { child: childId });
     this.#accounts.removeChild(childId);
     this.ctx.storage.sql.exec('DELETE FROM family_approved WHERE child_id=?', childId);
@@ -417,7 +431,11 @@ export class FamilyStore extends DurableObject<Env> {
         "SELECT MIN(json_extract(value,'$.expiresAt')) AS at FROM family_data_tasks",
       )
       .one().at;
+    const removed = this.ctx.storage.sql
+      .exec<{ at: number | null }>('SELECT MIN(removed_at) AS at FROM family_deletions')
+      .one().at;
     const due = Math.min(
+      removed === null ? Infinity : removed + 30 * 86_400_000,
       expiry ? Date.parse(expiry) : Infinity,
       pending ? Date.now() + 60_000 : Infinity,
       row.expires ? Date.parse(row.expires) : Infinity,
@@ -426,6 +444,11 @@ export class FamilyStore extends DurableObject<Env> {
     if (Number.isFinite(due)) await this.ctx.storage.setAlarm(due);
   }
   async alarm() {
+    // 只有全部可能含有该主体的备份都已过期后，才可移除恢复时需要的清单项。
+    this.ctx.storage.sql.exec(
+      'DELETE FROM family_deletions WHERE removed_at<=?',
+      Date.now() - 30 * 86_400_000,
+    );
     await this.#drainCourses();
     this.#purgeExpiredExports();
     this.ctx.storage.sql.exec('DELETE FROM family_recipients WHERE expires<=?', Date.now());
@@ -1563,6 +1586,7 @@ export class FamilyStore extends DurableObject<Env> {
           // 个人注销只移除该成人创建的授权和凭证，共用课程与其他成人创建的导出保留。
           const sql = this.ctx.storage.sql;
           const owner = principal.adultId;
+          this.#rememberDeletion('adult', owner);
           this.#accounts.queueCourses(state.id, { adult: owner });
           this.#accounts.removeAdult(owner);
           sql.exec(
@@ -1604,6 +1628,12 @@ export class FamilyStore extends DurableObject<Env> {
           this.ctx.storage.sql.exec('DELETE FROM family_suggestions');
           this.ctx.storage.sql.exec('DELETE FROM family_shares');
           this.ctx.storage.sql.exec('DELETE FROM family_exports');
+          if (task.kind === 'familyDeletion') this.#rememberDeletion('family', state.id);
+          else {
+            for (const child of state.children) this.#rememberDeletion('child', child.id);
+            for (const kind of ['learningRecords', 'adultVoice', 'artworkSharing'] as const)
+              this.#rememberDeletion(kind, state.id);
+          }
           state.children = [];
           state.consents.learningRecords.granted = false;
           state.consents.adultVoice.granted = false;
@@ -1849,8 +1879,10 @@ export class FamilyStore extends DurableObject<Env> {
     if (
       result.ok &&
       (command.action === 'deleteChild' || (command.action === 'setConsent' && !command.granted))
-    )
+    ) {
       await this.#drainCourses();
+      await this.#scheduleCleanup();
+    }
     return result;
   }
 
@@ -1925,7 +1957,9 @@ export class FamilyStore extends DurableObject<Env> {
           policyVersion: command.policyVersion,
           changedAt: timestamp,
         };
+        if (!command.granted) this.#rememberDeletion(command.kind, state.id);
         if (command.kind === 'learningRecords' && !command.granted) {
+          for (const child of state.children) this.#rememberDeletion('child', child.id);
           this.#accounts.queueCourses(state.id);
           this.#accounts.removeChild();
           // 撤回记录授权会同步关闭长期记录、复习、建议、分享和导出，防止旧回执重新返回资料。

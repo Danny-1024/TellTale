@@ -64,13 +64,30 @@ test('Worker serves the Web application and health endpoint through workerd', as
   assert.equal(await head.text(), '');
   const capabilities = await fetch(`${origin}/api/v1/capabilities`);
   assert.equal(capabilities.status, 200);
-  assert.equal((await capabilities.json()).version, workspace.version);
+  const features = await capabilities.json();
+  assert.equal(features.version, workspace.version);
   assert.equal(webPackage.version, workspace.version);
   assert.equal(workerPackage.version, workspace.version);
   const post = await fetch(`${origin}/health/live`, { method: 'POST' });
   assert.equal(post.status, 405);
   assert.equal(post.headers.get('allow'), 'GET, HEAD');
-  for (const route of ['/api', '/api/v1/missing', '/health/ready']) {
+  const ready = await fetch(origin + '/health/ready');
+  assert.equal(
+    ready.status,
+    features.generation && features.speech && features.illustrations ? 200 : 503,
+  );
+  assert.equal(ready.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(Object.keys(await ready.json()).sort(), [
+    'requestId',
+    'service',
+    'status',
+    'version',
+  ]);
+  assert.equal((await fetch(origin + '/health/ready', { method: 'POST' })).status, 405);
+  const readinessHead = await fetch(origin + '/health/ready', { method: 'HEAD' });
+  assert.equal(readinessHead.status, ready.status);
+  assert.equal(await readinessHead.text(), '');
+  for (const route of ['/api', '/api/v1/missing', '/health/other']) {
     const response = await fetch(`${origin}${route}`, {
       headers: { 'Sec-Fetch-Mode': 'navigate' },
     });

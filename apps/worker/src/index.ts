@@ -29,6 +29,40 @@ export default {
       'Referrer-Policy': 'no-referrer',
     };
 
+    if (pathname === '/health/ready') {
+      if (!['GET', 'HEAD'].includes(request.method))
+        return Response.json(
+          { error: 'Method not allowed' },
+          { status: 405, headers: { ...headers, Allow: 'GET, HEAD' } },
+        );
+      const configured = Boolean(
+        env.DEEPSEEK_API_KEY &&
+        env.OPENAI_SPEECH_API_KEY &&
+        (env.OPENAI_API_KEY || env.TELLTALE_LOCAL_ILLUSTRATIONS === '1'),
+      );
+      let ready = false;
+      try {
+        // 读写独立的探测对象，绝不读用户档案、触发付费模型调用或在响应中暴露缺少哪项凭据。
+        ready =
+          configured &&
+          Boolean(env.FAMILIES && env.COURSES) &&
+          (await env.QUOTAS.getByName('readiness').ready());
+      } catch {
+        console.error(JSON.stringify({ stage: 'readiness', errorCode: 'STORAGE_UNAVAILABLE' }));
+      }
+      const response = Response.json(
+        {
+          status: ready ? 'ready' : 'unavailable',
+          service: 'telltale-api',
+          version: TELLTALE_VERSION,
+          requestId: crypto.randomUUID(),
+        },
+        { status: ready ? 200 : 503, headers },
+      );
+      return request.method === 'HEAD'
+        ? new Response(null, { status: response.status, headers: response.headers })
+        : response;
+    }
     if (pathname === '/health/live') {
       if (request.method !== 'GET' && request.method !== 'HEAD') {
         return Response.json(

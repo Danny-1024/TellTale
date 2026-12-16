@@ -1858,6 +1858,16 @@ export class TrafficQuota extends DurableObject<Env> {
       'CREATE TABLE IF NOT EXISTS quota (key TEXT PRIMARY KEY, used INTEGER NOT NULL, expires INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS reservations (id TEXT PRIMARY KEY, expires INTEGER NOT NULL)',
     );
   }
+  ready(): boolean {
+    const sql = this.ctx.storage.sql;
+    return this.ctx.storage.transactionSync(() => {
+      sql.exec("INSERT OR REPLACE INTO quota VALUES('probe',1,?)", Date.now() + 60_000);
+      const result =
+        sql.exec<{ used: number }>("SELECT used FROM quota WHERE key='probe'").one().used === 1;
+      sql.exec("DELETE FROM quota WHERE key='probe'");
+      return result;
+    });
+  }
   // 每个随机分享链接只有独立的路由对象；其中不保存家庭资料或凭证原文。
   async bindShare(destination: string, expires: number) {
     await this.ctx.storage.put('share', { destination, expires });
