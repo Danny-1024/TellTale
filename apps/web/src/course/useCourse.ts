@@ -253,7 +253,7 @@ export function useCourse() {
     ) {
       difficulty.value = result.session.familyPreparation?.difficulty ?? 'L';
       nextLessonSuggestion.value = result.session.familyPreparation?.suggestion ?? '';
-      chosen.value = result.session.familyPreparation?.reviewWords.length ? 'custom' : 'sample';
+      chosen.value = result.session.familyPreparation?.reviewWords.length ? 'custom' : null;
       move('setup');
       return;
     }
@@ -268,7 +268,14 @@ export function useCourse() {
     else if (result.session.phase === 'finished') {
       move('summary');
       if (result.session.lesson) await loadPictures(result.session.lesson);
-    } else move(chosen.value === 'custom' ? 'input' : 'choose');
+    } else if (result.session.job?.status === 'failed') {
+      move('generation-error');
+    } else
+      move(
+        chosen.value === 'custom' || result.session.familyPreparation?.reviewWords.length
+          ? 'input'
+          : 'choose',
+      );
   }
   async function create() {
     await act(async () => {

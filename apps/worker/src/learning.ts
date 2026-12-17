@@ -16,6 +16,7 @@ export interface FamilyCourse {
   reviewWords: { word: string; meaning: string }[];
   suggestion?: string;
   voiceInput: boolean;
+  englishStart?: 'new' | 'words' | 'sentences';
   gradeBand: NonNullable<CourseSettings['gradeBand']>;
   adopted?: { difficulty: StoryLesson['difficulty']; settings?: CourseSettings };
 }

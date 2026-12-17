@@ -1,3 +1,4 @@
+import { checkLessonText, SAFETY_POLICY, type SafetyReceipt } from './text-safety';
 import { localImage } from './illustration-local';
 import { guidance, learningEvidence, meaningKey, type FamilyCourse } from './learning';
 import { validateClassLock, type ClassroomLock } from './class-code';
@@ -82,6 +83,7 @@ interface RoomState {
   illustrationsRequired?: boolean;
   imageMode?: 'local' | 'openai' | undefined;
   illustrationCount?: number;
+  textReview?: SafetyReceipt;
   illustrationReview?: { revision: number; safetyModel: string; safetyId: string } | null;
   runtime: string;
   createdAt: number;
@@ -174,6 +176,9 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
     if (
       lesson &&
       state.illustrationReview?.revision === lesson.revision &&
+      (state.imageMode !== 'local' ||
+        (state.textReview?.policy === SAFETY_POLICY &&
+          state.textReview.revision === lesson.revision)) &&
       this.images.count(lesson) === lesson.sentences.length + lesson.words.length
     )
       return 'ready';
@@ -189,6 +194,7 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
     delete state.approval;
     if (state.job?.kind === 'audio') state.job = null;
     state.illustrationReview = null;
+    delete state.textReview;
     if (state.job?.kind === 'images' && !keepCancelledJob) state.job = null;
     if (state.content?.lesson.source === 'custom') {
       for (const sentence of state.content.lesson.sentences) {
@@ -299,6 +305,7 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
         ? {
             familyPreparation: {
               voiceInput: state.family.voiceInput,
+              ...(state.family.englishStart ? { englishStart: state.family.englishStart } : {}),
               ...(state.family.adopted ? { difficulty: state.family.adopted.difficulty } : {}),
               reviewWords: state.family.reviewWords.map((w) => w.word),
               ...(state.family.suggestion ? { suggestion: state.family.suggestion } : {}),
@@ -1504,10 +1511,31 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
     try {
       if (this.imageMode() !== (state.imageMode ?? 'openai'))
         throw new ProviderError('IMAGE_PROVIDER_NOT_CONFIGURED', false);
-      // 成人确认后审核当前教学文字，保留独立的文本安全结果。原始经历不进入 OpenAI 请求。
+      // 调整词卡或编辑教学内容后旧检查失效，成人重新确认后才能检查新文字。原始经历不进入外部图片服务。
+      let receipt = state.textReview;
+      if (
+        !apiKey &&
+        (!receipt || receipt.revision !== lesson.revision || receipt.policy !== SAFETY_POLICY)
+      ) {
+        receipt = await this.withSlot(
+          'text',
+          job.deadline,
+          signal,
+          () =>
+            checkLessonText(
+              this.env.DEEPSEEK_API_KEY,
+              state.source,
+              state.raw!,
+              lesson.revision,
+              job.deadline,
+              signal,
+            ),
+          Math.min(job.deadline, Date.now() + 10000),
+        );
+      }
       const textSafety = apiKey
         ? await moderate(apiKey, JSON.stringify(state.raw), job.deadline, signal)
-        : { flagged: false, model: 'curated-library', id: 'noto-1.2.10' };
+        : { flagged: false, model: receipt!.model, id: receipt!.id };
       if (textSafety.flagged) throw new ProviderError('ILLUSTRATION_TEXT_FLAGGED', false);
       const status = current();
       if (!status) return;
@@ -1555,6 +1583,7 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
       if (Date.now() >= job.deadline) throw new ProviderError('IMAGE_DEADLINE', false);
       if (images.length !== lesson.sentences.length + lesson.words.length)
         throw new Error('Illustration targets were incomplete.');
+      if (!apiKey && receipt) latest.textReview = receipt;
       latest.illustrationReview = {
         revision: lesson.revision,
         safetyModel: textSafety.model,
@@ -1751,6 +1780,10 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
                   correction,
                   request.family?.reviewWords,
                   signal,
+                  {
+                    gradeBand: request.settings.gradeBand,
+                    englishStart: request.family?.englishStart,
+                  },
                 );
               },
               attempt === 1 ? deadline - 35_000 : deadline,
@@ -1785,12 +1818,48 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
               result.content = focused.content;
               result.raw = focused.raw;
             }
-            latest.content = result.content;
-            latest.raw = result.raw;
-            latest.phase = 'review';
-            latest.job.status = 'ready';
-            latest.job.stage = '内容已生成，请成人审核';
-            this.save(latest);
+            // 本地图片白名单只能限定图形。另用现有文字服务检查输入和最终教学文字，与本次修订版绑定。
+            let receipt: SafetyReceipt | undefined;
+            if (latest.imageMode === 'local') {
+              latest.job.stage = '正在检查故事和课程文字';
+              this.save(latest);
+              receipt = await this.withSlot(
+                'text',
+                deadline,
+                signal,
+                () =>
+                  checkLessonText(
+                    this.env.DEEPSEEK_API_KEY,
+                    latest.source,
+                    result.raw,
+                    result.content.lesson.revision,
+                    deadline,
+                    signal,
+                  ),
+                Math.min(Date.now() + 10000, deadline),
+              );
+            }
+            // 检查期间的心跳、取消、授权撤回和课堂结束均以最新状态为准。
+            const checked = this.read();
+            if (
+              !checked ||
+              checked.job?.id !== id ||
+              checked.job.status !== 'running' ||
+              signal.aborted
+            )
+              break;
+            if (Date.now() >= Math.min(checked.leaseUntil, checked.expiresAt)) {
+              await this.retire(checked);
+              return;
+            }
+            if (Date.now() >= deadline) throw new ProviderError('GENERATION_DEADLINE', false);
+            if (receipt) checked.textReview = receipt;
+            checked.content = result.content;
+            checked.raw = result.raw;
+            checked.phase = 'review';
+            checked.job.status = 'ready';
+            checked.job.stage = '内容已生成，请成人审核';
+            this.save(checked);
             break;
           } catch (error) {
             const latest = this.read();

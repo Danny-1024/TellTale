@@ -90,3 +90,30 @@ export function learningInstruction(stage: string, type?: string, done = false) 
 export function recordsLearningRest(stage: string, phase?: CourseSnapshot['phase']) {
   return phase === 'learning' && ['cover', 'listen', 'practice'].includes(stage);
 }
+
+// 只解释预定义的错误类别，避免把供应商原文、内部路径或课堂标识显示给使用者。
+export function preparationMessage(code?: string | null) {
+  if (code === 'SAFETY_PERSONAL_INFORMATION' || code === 'PERSONAL_INFORMATION')
+    return '文字中可能含有联系方式，请删除后重试。';
+  if (code === 'SAFETY_INPUT_REJECTED')
+    return '故事暂未通过儿童内容检查。请修改原文或改用虚构情节。';
+  if (
+    code === 'SAFETY_REJECTED' ||
+    code === 'ILLUSTRATION_TEXT_FLAGGED' ||
+    code === 'DEEPSEEK_CONTENT_FILTER'
+  )
+    return '课程文字暂未通过儿童内容检查，请修改故事或教学内容。';
+  if (code === 'SAFETY_UNAVAILABLE')
+    return '暂时无法完成文字安全检查。请稍后再试，通过检查前不能交给孩子。';
+  if (code === 'GENERATION_QUEUE_TIMEOUT' || code === 'DEEPSEEK_HTTP_429')
+    return '排队时间过长，请稍后重试。';
+  if (code === 'GENERATION_DEADLINE' || code === 'DEEPSEEK_HTTP_408')
+    return '故事生成超过可用时间，请缩短故事并重试。';
+  if (code === 'CONTENT_CONSTRAINT_UNSATISFIED')
+    return '这次没有用到全部复习词，请补充相应的情节后重试。';
+  if (code?.startsWith('CONTENT_INVALID'))
+    return '句子、词卡或题目没有通过检查。请尝试简化情节后重新生成。';
+  if (code === 'PROVIDER_RESULT_UNKNOWN') return '生成中断，已经停止处理。请检查故事并重新发起。';
+  if (code === 'INPUT_NEEDS_DETAIL') return '请补充故事中的人物和发生的事情。';
+  return '暂时无法准备故事，请检查输入或稍后重试。';
+}

@@ -131,6 +131,7 @@ export interface CourseSnapshot {
   // 儿童页面只收到课堂类型，成人设置才包含复习词和授权状态。
   familyPreparation?: {
     voiceInput: boolean;
+    englishStart?: 'new' | 'words' | 'sentences';
     reviewWords: string[];
     suggestion?: string;
     difficulty?: StoryLesson['difficulty'];

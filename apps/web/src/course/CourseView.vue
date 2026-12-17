@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
-import { adjacentSentence, REVIEW_TABS } from './experience';
+import { adjacentSentence, REVIEW_TABS, preparationMessage } from './experience';
 import { useCourse } from './useCourse';
 import MistakeReviewList from './MistakeReviewList.vue';
 import AdultProof from '../family/AdultProof.vue';
@@ -165,9 +165,28 @@ const sourceLabel = computed(() => {
       : '我的故事 · AI 生成文字和配图'
     : '我的故事 · AI 生成文字';
 });
+// 改用虚构内容前需明确确认替换，避免丢失已编辑的录入或转写稿。
+const confirmReplacement = ref(false);
+function useFiction() {
+  if (story.value.trim() && !confirmReplacement.value) {
+    confirmReplacement.value = true;
+    return;
+  }
+  story.value =
+    '清晨，小兔带着蓝色的风筝去公园。风筝挂在了树枝上，小鸟帮它把风筝取了下来。它们一起在草地上玩到傍晚。';
+  confirmed.value = false;
+  confirmReplacement.value = false;
+}
+watch([story, stage], () => {
+  confirmReplacement.value = false;
+});
+function editStory() {
+  document.getElementById('story')?.focus();
+}
 const illustrationFailure = computed(() => {
   const job = session.value?.job;
   if (job?.kind !== 'images' || job.status !== 'failed') return null;
+  if (job.error?.startsWith('SAFETY_')) return preparationMessage(job.error);
   const target = job.failedImage
     ? `第 ${job.failedImage.position} ${job.failedImage.kind === 'sentence' ? '句配图' : '张词卡图'}。`
     : '';
@@ -512,6 +531,20 @@ function matchAnswer(item: StoryExercise, id: string) {
         <p class="soft small">提示只帮助组织中文故事，仍需检查全文、难度和发送确认。</p>
         <h1 data-title tabindex="-1">{{ title }}</h1>
         <p>今天发生了什么？也可以编一个小故事。建议20–150字。</p>
+        <div class="action-row">
+          <button type="button" class="button outline compact" :disabled="busy" @click="useFiction">
+            {{ confirmReplacement ? '确认替换当前文字' : '改用虚构情节' }}
+          </button>
+          <button
+            v-if="confirmReplacement"
+            class="button outline compact"
+            type="button"
+            @click="confirmReplacement = false"
+          >
+            保留原文
+          </button>
+        </div>
+        <p v-if="confirmReplacement" role="status">替换后将清除本页原文。确认后仍可修改新故事。</p>
         <AdultRecordingPanel
           :disabled="busy || Boolean(dialog)"
           :voice-enabled="!!(session?.familyPreparation?.voiceInput || session?.classVoice)"
@@ -554,10 +587,31 @@ function matchAnswer(item: StoryExercise, id: string) {
           </div>
         </fieldset>
         <div class="notice">
-          <strong>发送前请检查</strong>
+          <strong>发送前请检查全文</strong>
+          <p class="story-preview" lang="zh-CN">
+            {{ story.trim().normalize('NFC') || '请先输入故事。' }}
+          </p>
+          <button type="button" class="button outline compact" @click="editStory">返回修改</button>
           <p>
-            只会将上方故事与难度发送给
-            DeepSeek，用于生成本课文字。请删除真实姓名、学校、详细住址和联系方式。
+            本课难度 {{ difficulty
+            }}<template v-if="session?.settings.gradeBand">
+              · {{ session.settings.gradeBand }} 年级</template
+            ><template v-if="session?.familyPreparation?.englishStart">
+              ·
+              {{
+                { new: '英语初学', words: '认识单词', sentences: '会读短句' }[
+                  session.familyPreparation.englishStart
+                ]
+              }}</template
+            >
+          </p>
+          <p v-if="session?.familyPreparation?.reviewWords.length">
+            本课复习词和对应词义也会发送。已选
+            {{ session.familyPreparation.reviewWords.join('、') }}。
+          </p>
+          <p>
+            确认后，DeepSeek
+            会使用以上文字和教学设置生成故事、词卡与练习，并检查输入和课程文字是否适合儿童。请先删除真实姓名、学校、详细住址和联系方式。
           </p>
           <label class="check"
             ><input v-model="confirmed" type="checkbox" />我已检查全文，并同意发送给 DeepSeek</label
@@ -613,9 +667,14 @@ function matchAnswer(item: StoryExercise, id: string) {
       <section v-else-if="stage === 'generation-error'" class="paper-card">
         <h1 data-title tabindex="-1">{{ title }}</h1>
         <p>这次生成未完成，你的输入仍保留在当前页面。</p>
-        <p class="small">原因：{{ session?.job?.error }}</p>
+        <p role="alert">{{ preparationMessage(session?.job?.error) }}</p>
         <div class="action-row">
-          <button class="button outline" @click="move('choose')">选择其他故事</button
+          <button
+            v-if="!session?.familyPreparation?.reviewWords.length"
+            class="button outline"
+            @click="move('choose')"
+          >
+            选择其他故事</button
           ><button class="button primary" @click="move('input')">检查故事并重试</button>
         </div>
       </section>
@@ -877,7 +936,8 @@ function matchAnswer(item: StoryExercise, id: string) {
             <h2>本课配图</h2>
             <template v-if="review.illustrations === 'required'">
               <p v-if="review.illustrationSource === 'local'">
-                根据句子和词语从本地素材库选择插图，不向图片服务发送内容。配图可能与原意不同，请逐张核对。
+                插图仅从本地素材库组合。若修改了内容，DeepSeek
+                会重新检查原故事和新的教学文字。请逐张核对图片是否符合原意。
               </p>
               <p v-else>
                 请先删去真实姓名、学校、住址和联系方式。当前英语句子、词卡及教学文字将发给
@@ -890,7 +950,11 @@ function matchAnswer(item: StoryExercise, id: string) {
                 <input
                   v-model="consentToIllustrate"
                   type="checkbox"
-                />我已确认教学内容不含可识别的个人信息，同意发送给 OpenAI
+                />我已确认不含可识别的个人信息，{{
+                  review.illustrationSource === 'local'
+                    ? '同意必要时由 DeepSeek 重新检查文字，并使用本地插图'
+                    : '同意发送给 OpenAI 配图和审核'
+                }}
               </label>
               <button
                 class="button outline"
@@ -1645,11 +1709,11 @@ function matchAnswer(item: StoryExercise, id: string) {
         <p>临时课堂免注册。家庭课程使用昵称，请勿输入姓名、学校、生日或诊断信息。</p>
         <p>
           自编故事仅在成人确认后发送给
-          DeepSeek，生成英语句子、词卡和练习。请使用虚构情节，并删除可识别个人的信息。模型输出需要成人逐项审核。
+          DeepSeek，生成英语句子、词卡和练习，并检查输入和教学文字。请使用虚构情节，并删除可识别个人的信息。模型输出需要成人逐项审核。
         </p>
         <p>
           经成人确认后，OpenAI
-          处理用于转写的成人录音和需要朗读的英文内容。本地素材配图不发送教学文字。请勿录入儿童声音。
+          处理用于转写的成人录音和需要朗读的英文内容。本地配图不向外部图片服务发送教学文字。请勿录入儿童声音。
         </p>
         <p>
           临时课堂在 OpenGust 最多保留 4 小时，连续 15

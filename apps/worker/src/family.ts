@@ -633,8 +633,11 @@ export class FamilyStore extends DurableObject<Env> {
             )[0]
           : undefined;
         this.#accounts.bindCourse(sessionHash, courseId, childId);
+        // 仅提取当前档案的分级教学参数，昵称和家庭标识不进入供应商调用。
+        const child = state.children.find((item) => item.id === childId)!;
         return {
-          gradeBand: state.children.find((child) => child.id === childId)!.gradeBand,
+          gradeBand: child.gradeBand,
+          englishStart: child.englishStart,
           ...(recent
             ? {
                 adopted: {
