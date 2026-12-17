@@ -193,3 +193,67 @@ test(
     await primary.remove();
   },
 );
+
+test('旧版家庭表按历史顺序兼容，任何不明缺表或旧卷变更均停止恢复', async (t) => {
+  mkdirSync('.work-dev/runtime', { recursive: true });
+  const base = mkdtempSync(resolve('.work-dev/legacy-family-'));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const root = join(base, 'source'),
+    vault = join(base, 'vault');
+  const envPath = join(base, '.dev.vars');
+  writeFileSync(envPath, 'TELLTALE_LOCAL_ILLUSTRATIONS=1\n', { mode: 0o600 });
+  const source = await serve(root, 4669, envPath);
+  const owner = client(source.origin);
+  try {
+    await owner.request('family/session', { action: 'register' }, 201);
+    await owner.consent('learningRecords');
+    await owner.child('迁移试用鹿');
+  } finally {
+    await source.close();
+  }
+  const folder = join(root, 'v3/do/telltale-FamilyStore');
+  const files = vaultFiles(folder);
+  assert.equal(files.length, 1);
+  const path = join(folder, files[0]);
+  const db = new DatabaseSync(path);
+  const local = { root, vault, key: randomBytes(32) };
+  try {
+    const baseline = snapshot(local);
+    // 只在此虚构家庭库逐步构造旧版表集，不写任何项目或部署持久卷。
+    db.exec('DROP TABLE family_deletions;');
+    assert.throws(() => captureLedger({ ...local, id: baseline.id }), /LEDGER_UNAVAILABLE/);
+    db.exec('DROP TABLE private_parts');
+    assert.throws(() => snapshot(local), /BACKUP_SCHEMA_UNSUPPORTED/);
+    db.exec('DROP TABLE private_files;DROP TABLE family_owners');
+    for (const [n, table] of ['private_files', 'family_approved', 'adult_credentials'].entries()) {
+      if (n) db.exec('DROP TABLE ' + table);
+      const { id, families } = snapshot(local);
+      assert.equal(families, 1);
+      const ledger = captureLedger({ ...local, id });
+      const output = join(base, 'restore-' + n);
+      assert.equal(restore({ ...local, id, ledger, output }).families, 1);
+      const checked = new DatabaseSync(join(output, 'v3/do/telltale-FamilyStore', files[0]), {
+        readOnly: true,
+      });
+      try {
+        assert.equal(
+          checked.prepare('SELECT count(*) AS n FROM adult_credentials').get().n,
+          n === 2 ? 0 : 1,
+        );
+        assert.equal(checked.prepare('SELECT count(*) AS n FROM private_files').get().n, 0);
+        assert.equal(checked.prepare('SELECT count(*) AS n FROM family_approved').get().n, 0);
+      } finally {
+        checked.close();
+      }
+      assert(!db.prepare('SELECT 1 FROM sqlite_schema WHERE name=?').get(table));
+      db.exec(
+        "UPDATE family SET value=json_set(value,'$.revision',json_extract(value,'$.revision')+1)",
+      );
+      assert.throws(() => captureLedger({ ...local, id }), /LEDGER_UNAVAILABLE/);
+    }
+    db.exec('DROP TABLE family_learning_records');
+    assert.throws(() => snapshot(local), /BACKUP_SCHEMA_UNSUPPORTED/);
+  } finally {
+    db.close();
+  }
+});
