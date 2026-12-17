@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { Miniflare, convertV4MiniflareOptions, Log, LogLevel } from 'miniflare';
 import { readRelease } from './release.mjs';
 import { configFromEnv } from './maintenance.mjs';
+import { separate } from './recovery.mjs';
 
 const allowedHeaders = new Set([
   'content-type',
@@ -99,6 +100,7 @@ export function serviceConfig(env) {
     throw new Error('RUNTIME_CONFIG_MISSING');
   if (config.root === config.vault || !existsSync(config.root) || !existsSync(config.vault))
     throw new Error('RUNTIME_VOLUME_MISSING');
+  separate(config.root, config.vault);
   const bindings = {
     DEEPSEEK_API_KEY: env.DEEPSEEK_API_KEY,
     OPENAI_SPEECH_API_KEY: env.OPENAI_SPEECH_API_KEY,
@@ -112,6 +114,9 @@ export function serviceConfig(env) {
     'ORG_TOTP_SECRET',
     'ORG_BUDGET_STAGE',
     'ORG_PLAN_PRICE_FEN',
+    'ORG_STORY_PRICE_FEN',
+    'ORG_VOICE_PRICE_FEN',
+    'ORG_IMAGE_PRICE_FEN',
   ]) {
     if (env[field]) bindings[field] = env[field];
   }
@@ -363,6 +368,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     'ORG_ADMIN_SECRET',
     'ORG_TOTP_SECRET',
     'TELLTALE_BACKUP_KEY',
+    'TELLTALE_LEDGER_KEY',
   ])
     delete process.env[name];
   try {

@@ -1,16 +1,9 @@
 import { DatabaseSync } from 'node:sqlite';
-import { existsSync, readdirSync, statfsSync, statSync, rmSync } from 'node:fs';
+import { existsSync, readdirSync, statfsSync, statSync, rmSync, lstatSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import {
-  backupKey,
-  snapshot,
-  restore,
-  listBackups,
-  prune,
-  captureLedger,
-  verifySnapshot,
-} from './family-backups.mjs';
+import { backupKey, listBackups, prune } from './family-backups.mjs';
+import { freeze, restorePair, pairedSnapshot, verifyPair, separate } from './recovery.mjs';
 
 const DAY = 86_400_000;
 const scopes = ['FamilyStore', 'CourseRoom'];
@@ -86,6 +79,9 @@ export function inspectState(root, now = Date.now()) {
 
 export function maintain(config, now = Date.now()) {
   const { root, vault } = config;
+  separate(root, vault);
+  const org = join(vault, 'organizations');
+  if (existsSync(org) && lstatSync(org).isSymbolicLink()) throw new Error('BACKUP_VOLUME_OVERLAP');
   const alerts = new Set();
   for (const dir of [root, vault]) {
     const { bavail, bsize } = statfsSync(dir);
@@ -94,6 +90,7 @@ export function maintain(config, now = Date.now()) {
   // 留出一分钟的巡检余量，提前清理达到保留上限的密文和中断写入残留。
   if (!existsSync(vault)) throw new Error('BACKUP_VOLUME_MISSING');
   prune(vault, now + 60_000);
+  prune(org, now + 60_000);
   for (const entry of readdirSync(vault, { withFileTypes: true })) {
     if (entry.isDirectory() && /^\.writing-[a-zA-Z0-9]{6}$/.test(entry.name)) {
       const dir = join(vault, entry.name);
@@ -101,13 +98,13 @@ export function maintain(config, now = Date.now()) {
     }
   }
   const last = listBackups(vault, now)[0];
-  const needed = !last || now - last.created >= DAY - 120000;
-  if (needed && !alerts.has('DISK_LOW')) snapshot({ ...config, now });
+  const needed = !last || !existsSync(join(org, last.id)) || now - last.created >= DAY - 120000;
+  if (needed && !alerts.has('DISK_LOW')) pairedSnapshot({ ...config, now });
   const current = listBackups(vault, now)[0];
   if (!current || now - current.created >= DAY) alerts.add('BACKUP_OVERDUE');
   // 读回验证写入内容，后续整点再检查一次，避免每分钟解密全部家庭图片。
   if (current && (needed || config.verify || Math.floor(now / 60000) % 60 === 0))
-    verifySnapshot({ ...config, id: current.id, now });
+    verifyPair({ ...config, id: current.id, now });
   const state = inspectState(root, now);
   for (const code of state.alerts) alerts.add(code);
   return { alerts: [...alerts], queued: state.queued, backupAt: current?.created ?? 0 };
@@ -127,15 +124,31 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     if (action === 'run' || action === 'start')
       console.log(JSON.stringify(maintain({ ...config, verify: action === 'start' })));
     else if (action === 'list') console.log(JSON.stringify(listBackups(config.vault)));
-    else if (action === 'snapshot') console.log(JSON.stringify(snapshot(config)));
-    else if (action === 'verify') console.log(JSON.stringify(verifySnapshot({ ...config, id })));
-    else if (action === 'restore' && output && id && process.env.TELLTALE_OFFLINE_RESTORE === '1') {
-      // 只允许停写后恢复到全新目录。旧卷与备份卷始终保持只读。
-      const ledger = captureLedger({ ...config, id });
-      console.log(JSON.stringify(restore({ ...config, id, ledger, output })));
+    else if (action === 'snapshot') console.log(JSON.stringify(pairedSnapshot(config)));
+    else if (action === 'verify') console.log(JSON.stringify(verifyPair({ ...config, id })));
+    else if (
+      ['freeze', 'restore'].includes(action) &&
+      id &&
+      process.env.TELLTALE_OFFLINE_RESTORE === '1' &&
+      process.env.TELLTALE_LEDGER_FILE
+    ) {
+      const args = {
+        ...config,
+        id,
+        ledgerPath: resolve(process.env.TELLTALE_LEDGER_FILE),
+        ledgerKey: backupKey(process.env.TELLTALE_LEDGER_KEY),
+      };
+      if (action === 'freeze' && !output) console.log(JSON.stringify(freeze(args)));
+      else if (action === 'restore' && output)
+        console.log(
+          JSON.stringify(
+            restorePair({ ...args, output, receipt: process.env.TELLTALE_LEDGER_SHA256 }),
+          ),
+        );
+      else throw new Error('MAINTENANCE_ARGUMENT_INVALID');
     } else throw new Error('MAINTENANCE_ARGUMENT_INVALID');
   } catch (cause) {
-    const code = /^(?:RESTORE|LEDGER|BACKUP|MAINTENANCE)_[A-Z_]+$/.test(cause.message)
+    const code = /^(?:ORG|RESTORE|LEDGER|BACKUP|MAINTENANCE)_[A-Z_]+$/.test(cause.message)
       ? cause.message
       : 'MAINTENANCE_FAILED';
     console.error(JSON.stringify({ stage: 'maintenance', errorCode: code }));
