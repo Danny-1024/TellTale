@@ -53,14 +53,14 @@ export function backupKey(value) {
 }
 
 // 每个密文单独使用随机 nonce，认证上下文限定备份批次与对象，独立保存的清单也必须通过认证。
-function seal(data, key, context) {
+export function seal(data, key, context) {
   const iv = randomBytes(12);
   const cipher = createCipheriv('aes-256-gcm', key, iv);
   cipher.setAAD(Buffer.from('telltale-archive-v1:' + context));
   const content = Buffer.concat([cipher.update(data), cipher.final()]);
   return Buffer.concat([iv, cipher.getAuthTag(), content]);
 }
-function open(data, key, context) {
+export function open(data, key, context) {
   check(data.length > 28, 'BACKUP_EMPTY');
   const decipher = createDecipheriv('aes-256-gcm', key, data.subarray(0, 12));
   decipher.setAAD(Buffer.from('telltale-archive-v1:' + context));
