@@ -2,6 +2,7 @@
  * OpenAI 语音适配层只负责真实服务调用和输入输出合同。
  * 家庭授权、录音生命周期和媒体归属必须由上层业务在调用前后检查。
  */
+import { productPolicy } from './release';
 import { retryAfterMs } from './retry';
 import { Mp3Encoder } from '@breezystack/lamejs';
 
@@ -41,9 +42,9 @@ const ASR_LIMIT_BYTES = 3_000_000;
 const ASR_LIMIT_MS = 60_000;
 const TTS_TEXT_LIMIT = 500;
 const OPENAI_API_ORIGIN = 'https://api.openai.com';
-const ASR_MODEL = 'gpt-transcribe';
-export const TTS_MODEL = 'gpt-realtime-2.1-mini';
-const TTS_VOICE = 'coral';
+const ASR_MODEL = productPolicy.asrModel;
+export const TTS_MODEL = productPolicy.ttsModel;
+const TTS_VOICE = productPolicy.defaultVoice;
 
 function requireConfig(value: string | undefined): string {
   if (!value)

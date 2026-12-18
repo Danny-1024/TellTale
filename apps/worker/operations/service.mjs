@@ -9,6 +9,7 @@ import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { Miniflare, convertV4MiniflareOptions, Log, LogLevel } from 'miniflare';
+import { readRelease } from './release.mjs';
 import { configFromEnv } from './maintenance.mjs';
 
 const allowedHeaders = new Set([
@@ -73,11 +74,16 @@ async function receiveRecording(req) {
   return Buffer.concat(chunks, received);
 }
 
-function makeLog(dir) {
+function makeLog(dir, release) {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   return (event) => {
     const now = Date.now();
-    const log = JSON.stringify({ at: new Date(now).toISOString(), ...event });
+    const log = JSON.stringify({
+      at: new Date(now).toISOString(),
+      codeVersion: release.buildId.slice(0, 16),
+      promptVersion: release.promptVersion,
+      ...event,
+    });
     try {
       appendFileSync(join(dir, Math.floor(now / DAY) + '.jsonl'), log + '\n', { mode: 0o600 });
     } catch {
@@ -114,7 +120,8 @@ export function serviceConfig(env) {
 export async function startService(env) {
   const { root, vault, key, bindings, port, bundle } = serviceConfig(env);
   const logPath = join(root, 'operations');
-  const log = makeLog(logPath);
+  const release = readRelease(bundle, env.NODE_ENV === 'production');
+  const log = makeLog(logPath, release);
   // 使用构建时的 Worker 制品。保持原命名空间与 SQLite 路径，运行中不写明文 .dev.vars 和访问日志。
   const mf = new Miniflare(
     convertV4MiniflareOptions({
@@ -271,6 +278,12 @@ export async function startService(env) {
           return fail('SERVICE_UNAVAILABLE');
         }
         res.setHeader('X-TellTale-Recovery', 'current');
+        // 仅提供公开构建标识。保密配置、凭据摘要、容器实例 ID 和存储位置不通过健康接口返回。
+        res.setHeader('X-TellTale-Build', release.buildId);
+        res.setHeader('X-TellTale-Schema', release.schemaVersion);
+        res.setHeader('X-TellTale-Prompt', release.promptVersion);
+        res.setHeader('X-TellTale-Config', release.configDigest);
+        if (release.commitSha) res.setHeader('X-TellTale-Revision', release.commitSha);
       }
       if (
         response.status >= 500 &&
