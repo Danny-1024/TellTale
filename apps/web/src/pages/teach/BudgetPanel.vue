@@ -21,6 +21,22 @@ function toggle() {
       <button :disabled="state.busy" @click="desk.run(desk.loadBudget)">刷新预算</button>
     </div>
     <template v-if="state.budget">
+      <section v-if="state.budget.voice" class="stack">
+        <h3>今日免费语音 · 全站共用</h3>
+        <p>
+          已预扣 {{ state.budget.voice.used }} / {{ state.budget.voice.limit }} Neurons · 剩余
+          {{ state.budget.voice.remaining }}
+        </p>
+        <progress
+          aria-label="今日语音预扣"
+          :value="state.budget.voice.used"
+          :max="state.budget.voice.limit"
+        ></progress>
+        <p>
+          北京时间 08:00
+          重置。这里显示本站保守估算，账号的其他应用也可能消耗免费额度。用尽后请改用文字输入和成人带读。
+        </p>
+      </section>
       <p class="sub">
         {{
           state.budget.period === 'development'
@@ -57,7 +73,9 @@ function toggle() {
         本机构付费开关{{ state.budget.enabled ? '已开启' : '已关闭' }}。{{
           state.budget.configured ? '' : '教案暂未完成模型配置及核价，仅用免费教案。'
         }}
-        故事、语音和插图分别核价。
+        {{
+          state.budget.voice ? '语音只用免费额度，不占用付费预算。' : '故事、语音和插图分别核价。'
+        }}
       </p>
       <button v-if="state.member?.role === 'admin'" :disabled="state.busy" @click="toggle">
         {{ state.budget.enabled ? '停用本机构付费调用' : '开启本机构付费调用' }}

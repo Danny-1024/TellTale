@@ -4,6 +4,7 @@ import type { FamilyPrincipal } from '@telltale/contracts/family';
 import type { FamilyResult } from './family';
 import { equalToken, HttpError, requireCondition } from './security';
 import {
+  speechFallback,
   SpeechProviderError,
   transcribeAudio,
   type SpeechEnvironment,
@@ -104,13 +105,23 @@ function failure(error: unknown): Response {
         error: {
           code: error.code,
           message:
-            error.code === 'SPEECH_PROVIDER_NOT_CONFIGURED'
-              ? '语音服务尚未配置。'
-              : '语音服务暂时无法完成，请稍后重试。',
+            error.code === 'SPEECH_FREE_LIMIT' || error.code === 'SPEECH_UNAVAILABLE'
+              ? speechFallback
+              : error.code === 'SPEECH_PROVIDER_NOT_CONFIGURED'
+                ? '语音服务尚未配置。'
+                : '语音服务暂时无法完成，请稍后重试。',
           retryable: error.retryable,
         },
       },
-      { status: error.code === 'SPEECH_PROVIDER_NOT_CONFIGURED' ? 503 : 502, headers },
+      {
+        status:
+          error.code === 'SPEECH_FREE_LIMIT'
+            ? 429
+            : error.code === 'SPEECH_PROVIDER_NOT_CONFIGURED'
+              ? 503
+              : 502,
+        headers,
+      },
     );
   throw error;
 }

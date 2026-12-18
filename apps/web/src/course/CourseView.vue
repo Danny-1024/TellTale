@@ -1007,7 +1007,7 @@ function matchAnswer(item: StoryExercise, id: string) {
               这是预先审核的示例故事，已配有 AI 朗读。无需发送故事或等待合成。
             </p>
             <p v-else-if="review.narration === 'required'" class="notice">
-              确认后仅将本版本的英文句子和词卡发送给 OpenAI，生成 AI
+              确认后仅将本版本的英文句子和词卡发送给 Cloudflare Workers AI（Aura），生成 AI
               朗读。请先删除姓名、住址等个人信息。
             </p>
             <p
@@ -1016,7 +1016,11 @@ function matchAnswer(item: StoryExercise, id: string) {
             >
               朗读未完成，已保留
               {{ session.job.audioProgress?.checked ?? 0 }}
-              段。可以重试其余部分，或者修改故事后重新审核。
+              段。{{
+                review.narration === 'required'
+                  ? '可以重试其余部分，或者修改故事后重新审核。'
+                  : '本次请由成人带读，重新确认后继续。'
+              }}
             </p>
             <p v-else-if="review.narration === 'ready'" role="status">
               本版英语句子和五张词卡的 AI 朗读已准备好。
@@ -1730,7 +1734,7 @@ function matchAnswer(item: StoryExercise, id: string) {
           DeepSeek，生成英语句子、词卡和练习，并检查输入和教学文字。可由成人整理自愿讲述的生活经历，也可看图或虚构。发送前删除姓名、学校、地址、联系方式及可识别的细节。模型输出需要成人逐项审核。
         </p>
         <p>
-          经成人确认后，OpenAI
+          经成人确认后，Cloudflare Workers AI
           处理用于转写的成人录音和需要朗读的英文内容。本地配图不向外部图片服务发送教学文字。请勿录入儿童声音。
         </p>
         <p>

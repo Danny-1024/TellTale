@@ -1,5 +1,5 @@
 /**
- * OpenAI 语音适配层只负责真实服务调用和输入输出合同。
+ * 语音适配层只负责真实服务调用和输入输出合同。
  * 家庭授权、录音生命周期和媒体归属必须由上层业务在调用前后检查。
  */
 import { productPolicy } from './release';
@@ -9,6 +9,9 @@ import { Mp3Encoder } from '@breezystack/lamejs';
 export interface SpeechEnvironment {
   OPENAI_SPEECH_API_KEY?: string;
   OPENAI_TTS_VOICE?: string;
+  SPEECH_PROVIDER?: string;
+  AI?: Ai;
+  QUOTAS?: Env['QUOTAS'];
 }
 
 export interface SpeechRequestOptions {
@@ -36,6 +39,103 @@ export class SpeechProviderError extends Error {
   ) {
     super(message);
   }
+}
+
+// Workers Free 的 10,000 Neurons 由整个账号共享。仅预留 8,000 给 TellTale。
+// 所有机构和临时课堂都从同一个 SQLite 对象预扣。失败和取消也不退款。
+export const speechLimit = 8000;
+export function speechUsage(sql: SqlStorage, units: number, now = Date.now()) {
+  if (!Number.isSafeInteger(units) || units < 0) throw new Error('invalid reservation');
+  const resetAt = (Math.floor(now / 86400000) + 1) * 86400000;
+  const row = sql
+    .exec<{ used: number }>("SELECT used FROM quota WHERE key='speech' AND expires=?", resetAt)
+    .toArray()[0];
+  let used = row?.used ?? 0;
+  const granted = used + units <= speechLimit && (!units || resetAt - now > 60_000);
+  if (granted && units) {
+    used += units;
+    sql.exec("INSERT OR REPLACE INTO quota(key,used,expires) VALUES('speech',?,?)", used, resetAt);
+  }
+  return { used, limit: speechLimit, remaining: speechLimit - used, resetAt, granted };
+}
+export function cloudSpeech(env: SpeechEnvironment) {
+  return env.SPEECH_PROVIDER !== undefined || !!env.AI;
+}
+export function speechConfigured(env: SpeechEnvironment) {
+  return cloudSpeech(env)
+    ? Boolean(env.SPEECH_PROVIDER === 'workers-ai' && env.AI && env.QUOTAS)
+    : Boolean(env.OPENAI_SPEECH_API_KEY?.trim());
+}
+export function speechMeter(env: SpeechEnvironment) {
+  return env.QUOTAS!.getByName('speech-neurons-v1');
+}
+export const cloudASR = '@cf/openai/whisper-large-v3-turbo';
+export const cloudTTS = '@cf/deepgram/aura-1';
+export const speechFallback = '免费语音暂不可用，请改用文字输入或成人带读。';
+async function infer<T>(
+  env: SpeechEnvironment,
+  units: number,
+  options: SpeechRequestOptions,
+  run: (ai: Ai) => Promise<T>,
+): Promise<T> {
+  if (!speechConfigured(env))
+    throw new SpeechProviderError('SPEECH_PROVIDER_NOT_CONFIGURED', false, speechFallback);
+  const signal = AbortSignal.any([
+    AbortSignal.timeout(25000),
+    ...(options.signal ? [options.signal] : []),
+  ]);
+  const abort = () => new SpeechProviderError('SPEECH_CANCELLED', false, speechFallback);
+  let stop: () => void = () => {};
+  try {
+    const cancelled = new Promise<never>((_, reject) => {
+      stop = () => reject(abort());
+      signal.addEventListener('abort', stop, { once: true });
+    });
+    if (signal.aborted) throw abort();
+    const quota = await Promise.race([speechMeter(env).reserveSpeech(units), cancelled]);
+    if (!quota.granted || Date.now() >= quota.resetAt - 30000)
+      throw new SpeechProviderError('SPEECH_FREE_LIMIT', false, speechFallback);
+    if (signal.aborted) throw abort();
+    const result = await Promise.race([run(env.AI!), cancelled]);
+    if (signal.aborted) throw abort();
+    return result;
+  } catch (e) {
+    if (e instanceof SpeechProviderError) throw e;
+    throw new SpeechProviderError('SPEECH_UNAVAILABLE', false, speechFallback);
+  } finally {
+    signal.removeEventListener('abort', stop);
+  }
+}
+async function cloudAudio(response: Response) {
+  if (!response.ok || !response.body) throw new Error('no audio');
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > 1_000_000) {
+      await reader.cancel();
+      throw new Error('oversize');
+    }
+    chunks.push(value);
+  }
+  const file = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    file.set(chunk, offset);
+    offset += chunk.length;
+  }
+  if (
+    size < 512 ||
+    !(
+      (file[0] === 255 && (file[1]! & 0xe0) === 0xe0) ||
+      (file[0] === 73 && file[1] === 68 && file[2] === 51)
+    )
+  )
+    throw new Error('invalid mp3');
+  return file.buffer;
 }
 
 const ASR_LIMIT_BYTES = 3_000_000;
@@ -169,6 +269,22 @@ export async function transcribeAudio(
   options: SpeechRequestOptions = {},
 ): Promise<TranscriptionResult> {
   validateAsrInput(audio, mimeType, durationMs);
+  if (cloudSpeech(env)) {
+    // 录音上限一分钟，每次按整分钟向上取整，不信任客户端上报时长。
+    const bytes = new Uint8Array(audio);
+    if (!bytes.length || bytes.length > 1920044)
+      throw new SpeechProviderError('ASR_INVALID_WAV', false, speechFallback);
+    const chunks: string[] = [];
+    for (let i = 0; i < bytes.length; i += 8192)
+      chunks.push(String.fromCharCode(...bytes.subarray(i, i + 8192)));
+    const encoded = btoa(chunks.join(''));
+    return infer(env, 47, options, async (ai) => {
+      const result = await ai.run(cloudASR, { audio: encoded, language: 'zh', task: 'transcribe' });
+      if (typeof result.text !== 'string' || !result.text.trim())
+        throw new SpeechProviderError('ASR_EMPTY_RESULT', false, '未识别到文字，请改用手动输入。');
+      return { text: result.text.trim(), requestId: null };
+    });
+  }
   const form = new FormData();
   form.append('file', new Blob([audio], { type: mimeType }), 'recording.wav');
   form.append('model', ASR_MODEL);
@@ -254,6 +370,18 @@ export async function synthesizeSpeech(
     .replace(/…/gu, '...');
   validateTtsText(english);
   if (!words(english)) throw voiceError('TTS_INPUT_INVALID', false);
+  if (cloudSpeech(env)) {
+    const audio = await infer(env, Math.ceil((english.length * 1364) / 1000), options, async (ai) =>
+      cloudAudio(
+        await ai.run(
+          cloudTTS,
+          { text: english, speaker: 'asteria', encoding: 'mp3' },
+          { returnRawResponse: true },
+        ),
+      ),
+    );
+    return { audio, mimeType: 'audio/mpeg', requestId: null };
+  }
   const key = requireConfig(env.OPENAI_SPEECH_API_KEY);
   const signal = AbortSignal.any([
     AbortSignal.timeout(20_000),

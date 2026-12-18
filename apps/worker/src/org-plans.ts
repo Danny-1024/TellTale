@@ -1,3 +1,4 @@
+import { cloudSpeech, speechConfigured, speechMeter, type SpeechEnvironment } from './speech';
 import { z } from 'zod';
 import {
   hasContactInformation,
@@ -10,7 +11,7 @@ import { confirmedPrice, OrgBudget } from './org-budget';
 import { productPolicy } from './release';
 import { digest, HttpError, requireCondition } from './security';
 
-export interface OrgPlanEnv {
+export interface OrgPlanEnv extends SpeechEnvironment {
   DEEPSEEK_API_KEY?: string;
   ORG_BUDGET_STAGE?: string;
   // 已按允许的模型及输入输出上限核价，每次请求最坏费用（人民币分，向上取整）。
@@ -305,7 +306,14 @@ export class OrgPlans {
   ): Promise<unknown> {
     const { orgId, memberId, groupId } = member;
     reauthorize();
-    if (action === 'budget') return this.budget.summary(orgId);
+    if (action === 'budget') {
+      if (cloudSpeech(this.env) && speechConfigured(this.env)) {
+        const voice = await speechMeter(this.env).reserveSpeech(0);
+        reauthorize();
+        return { ...this.budget.summary(orgId), voice };
+      }
+      return this.budget.summary(orgId);
+    }
     if (['ledger', 'switch', 'reconcile'].includes(action)) {
       requireCondition(member.role === 'admin', 403, 'ADMIN_REQUIRED', '请由管理员处理。');
       if (action === 'ledger') {

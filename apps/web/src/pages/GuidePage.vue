@@ -82,8 +82,9 @@ const { en, link } = usePublicLanguage();
         privately using a separate link and code, revoke access or export a child’s ZIP archive.
       </p>
       <p>
-        Only adults may record, up to 60 seconds and 3 MB. Confirm each submission to OpenAI and
-        review the transcript. Leaving or hiding the page clears the recording. See the
+        Only adults may record, up to 60 seconds and 3 MB. Confirm each submission to Cloudflare
+        Workers AI and review the transcript. Leaving or hiding the page clears the recording. See
+        the
         <RouterLink :to="link('/privacy')">privacy notice</RouterLink> or
         <RouterLink :to="link('/about')">contact the maintainer</RouterLink>.
       </p>
@@ -194,7 +195,7 @@ const { en, link } = usePublicLanguage();
       <p>
         成人可在故事输入页授权麦克风，录制最多60秒、3
         MB的音频并试听、重录或删除。家庭需开启成人语音授权。机构需单独同意本次处理并验证课堂口令。确认发送给
-        OpenAI 转写后，请校对再添加到故事。隐藏或离开页面会删除录音。
+        Cloudflare Workers AI 转写后，请校对再添加到故事。隐藏或离开页面会删除录音。
       </p>
       <h3>遇到问题如何联系？</h3>
       <p>

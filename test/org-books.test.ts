@@ -8,6 +8,7 @@ import {
   type OrgSession,
   type OrgPlan,
 } from '../packages/contracts/src/index.ts';
+import { speechUsage } from '../apps/worker/src/speech.ts';
 import { OrgBooks } from '../apps/worker/src/org-books.ts';
 import { OrgBudget } from '../apps/worker/src/org-budget.ts';
 import { HttpError } from '../apps/worker/src/security.ts';
@@ -24,6 +25,59 @@ const narrative = {
   consent: true,
 };
 const approval = { book: sampleBook('cake'), entry: 'life', consent: true, pretest: true };
+
+test('语音额度按 UTC 日预扣并严格封顶，跨日与无效扣减', (t) => {
+  const { sql } = classroom(t);
+  sql.exec('CREATE TABLE quota (key TEXT PRIMARY KEY, used INTEGER, expires INTEGER)');
+  const start = Date.UTC(2026, 11, 27);
+  assert.equal(speechUsage(sql, 7953, start).remaining, 47);
+  assert.equal(speechUsage(sql, 48, start + 1).granted, false);
+  assert.equal(speechUsage(sql, 47, start + 2).remaining, 0);
+  assert.equal(speechUsage(sql, 1, start + 3).granted, false);
+  assert.throws(() => speechUsage(sql, -1, start + 4));
+  assert.equal(speechUsage(sql, 1, start + 86400000).remaining, 7999);
+  assert.equal(speechUsage(sql, 1, start + 2 * 86400000 - 1).granted, false);
+});
+
+test('Workers AI 逐句生成不依赖付费开关，失败后可重试，同版复听不重复扣费', async (t) => {
+  const { env, run, budget, fetch, used } = classroom(t);
+  budget.setEnabled(member.orgId, false, 1);
+  let calls = 0;
+  const charges: number[] = [];
+  Object.assign(env, {
+    SPEECH_PROVIDER: 'workers-ai',
+    AI: {
+      run: async (model: string, input: { text: string; encoding: string }) => {
+        assert.equal(model, '@cf/deepgram/aura-1');
+        assert.equal(input.text, approval.book.lines[0]!.en);
+        assert.equal(input.encoding, 'mp3');
+        calls++;
+        if (calls === 1) return new Response('quota', { status: 429 });
+        return new Response(Uint8Array.from([255, 251, 144, ...Array(600).fill(1)]));
+      },
+    },
+    QUOTAS: {
+      getByName: (name: string) => {
+        assert.equal(name, 'speech-neurons-v1');
+        return {
+          reserveSpeech: async (n: number) => {
+            charges.push(n);
+            return { granted: true, resetAt: Date.now() + 100000 };
+          },
+        };
+      },
+    },
+  });
+  await run('book-approve', approval);
+  const play = () => run('book-voice', { index: 0, consent: true }, 1);
+  await assert.rejects(play(), errorCode('SPEECH_UNAVAILABLE'));
+  assert('audio' in (await play()));
+  await assert.rejects(play(), errorCode('MEDIA_EXISTS'));
+  assert.equal(calls, 2);
+  assert.deepEqual(charges, Array(2).fill(Math.ceil(approval.book.lines[0]!.en.length * 1.364)));
+  assert.equal(used(), 0);
+  assert.equal(fetch.mock.callCount(), 0);
+});
 const errorCode = (code: string) => (error: unknown) =>
   error instanceof HttpError && error.code === code;
 const textReply = (result: unknown) =>
@@ -119,6 +173,7 @@ function classroom(t: test.TestContext) {
     lesson,
     session,
     books,
+    sql,
     budget,
     fetch,
     revoke: () => {

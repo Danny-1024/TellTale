@@ -1,3 +1,4 @@
+import { speechConfigured } from './speech';
 import { productPolicy } from './release';
 import { legacyEnvironment } from './org-budget';
 import { publicCourseRoutes } from './course-requests';
@@ -42,7 +43,7 @@ export default {
         );
       const configured = Boolean(
         env.DEEPSEEK_API_KEY &&
-        env.OPENAI_SPEECH_API_KEY &&
+        speechConfigured(env) &&
         (env.OPENAI_API_KEY || env.TELLTALE_LOCAL_ILLUSTRATIONS === '1'),
       );
       let ready = false;
@@ -103,7 +104,7 @@ export default {
                 : null,
             model: productPolicy.lessonModel,
             family: true,
-            speech: Boolean(env.OPENAI_SPEECH_API_KEY),
+            speech: Boolean(speechConfigured(env)),
             version: TELLTALE_VERSION,
           },
           { headers },

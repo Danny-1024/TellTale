@@ -13,7 +13,15 @@ import { requestText, type OrgPlanEnv } from './org-plans';
 import { productPolicy } from './release';
 import { voicePcm } from './pcm';
 import { requireCondition, HttpError, digest } from './security';
-import { synthesizeSpeech, transcribeAudio, type SpeechEnvironment } from './speech';
+import {
+  cloudSpeech,
+  speechConfigured,
+  speechFallback,
+  SpeechProviderError,
+  synthesizeSpeech,
+  transcribeAudio,
+  type SpeechEnvironment,
+} from './speech';
 import { generateIllustration, encodeBase64, IMAGE_MODEL, MODERATION_MODEL } from './openai-images';
 
 type Settings = OrgPlanEnv &
@@ -194,6 +202,18 @@ export class OrgBooks {
         'BOOK_OFFLINE',
         '当前服务未配置、已停用或额度不足，请用预置课、成人带读或基础图。',
       );
+    const freeVoice = async <T>(send: () => Promise<T>) => {
+      check();
+      try {
+        const value = await send();
+        check();
+        return value;
+      } catch (e) {
+        if (e instanceof SpeechProviderError)
+          throw new HttpError(e.code === 'SPEECH_FREE_LIMIT' ? 429 : 503, e.code, speechFallback);
+        throw e;
+      }
+    };
     const reserve = (
       service: 'story' | 'safety' | 'image' | 'deluxe' | 'voice',
       model: string,
@@ -307,7 +327,7 @@ export class OrgBooks {
           duration: z.int().positive().max(60000),
         })
         .parse(data);
-      if (!env.OPENAI_SPEECH_API_KEY?.trim()) throw unavailable();
+      if (!speechConfigured(env)) throw unavailable();
       const bytes = validate(() => Uint8Array.from(atob(d.audio), (s) => s.charCodeAt(0)));
       requireCondition(
         bytes.length > 44 && bytes.length <= 1920044 && d.audio.startsWith('UklGR'),
@@ -316,6 +336,12 @@ export class OrgBooks {
         '录音格式错误。',
       );
       const pcm = voicePcm(bytes.buffer);
+      if (cloudSpeech(env)) {
+        const r = await freeVoice(() =>
+          transcribeAudio(env, pcm.audio, 'audio/wav', pcm.durationMs),
+        );
+        return { text: r.text };
+      }
       const r = await run(
         reserve('voice', productPolicy.asrModel, env.ORG_VOICE_PRICE_FEN),
         () => transcribeAudio(env, pcm.audio, 'audio/wav', pcm.durationMs),
@@ -337,7 +363,23 @@ export class OrgBooks {
             .max(book.lines.length - 1),
         })
         .parse(data);
-      if (!env.OPENAI_SPEECH_API_KEY?.trim()) throw unavailable();
+      if (!speechConfigured(env)) throw unavailable();
+      if (cloudSpeech(env)) {
+        claim(index);
+        try {
+          const r = await freeVoice(() => synthesizeSpeech(env, book.lines[index]!.en));
+          return { audio: encodeBase64(new Uint8Array(r.audio)) };
+        } catch (error) {
+          this.sql.exec(
+            'DELETE FROM org_book_media WHERE id=? AND version=? AND kind=? AND slot=?',
+            id,
+            expected,
+            action,
+            index,
+          );
+          throw error;
+        }
+      }
       const charge = reserve('voice', productPolicy.ttsModel, env.ORG_VOICE_PRICE_FEN);
       try {
         claim(index);

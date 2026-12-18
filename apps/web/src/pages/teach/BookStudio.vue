@@ -121,6 +121,7 @@ async function transcribe(blob: Blob, signal: AbortSignal) {
     edition.value!.version,
     signal,
   );
+  if (!signal.aborted) await desk.loadBudget().catch(() => undefined);
   return result.text;
 }
 function approve() {

@@ -42,7 +42,7 @@ function accept(i: number) {
 }
 function cancel() {
   request?.abort();
-  status.value = '已停止接收。已发送的请求仍可能计费，未确认的图片不会使用。';
+  status.value = '已停止接收。已发送的语音仍占用免费额度，外部插画可能计费，未确认的图片不会使用。';
 }
 function withdraw() {
   if (consent.value) return;
@@ -84,6 +84,8 @@ async function prepare(kind: 'voice' | 'image') {
     if (!task.signal.aborted)
       status.value = e instanceof Error ? e.message : '服务暂不可用，请继续使用基础素材。';
   } finally {
+    if (kind === 'voice' && !task.signal.aborted)
+      await props.desk.loadBudget().catch(() => undefined);
     busy.value = false;
     emit('pending', false);
   }
@@ -95,10 +97,11 @@ async function prepare(kind: 'voice' | 'image') {
     <p>默认使用免费素材。音频与外部图片只保留在本次工作台，关闭或刷新会清除。</p>
     <template v-if="prepared">
       <label class="option"
-        ><input v-model="voice" type="checkbox" :disabled="busy" />允许将本版英文逐句发给 OpenAI
-        合成朗读</label
+        ><input v-model="voice" type="checkbox" :disabled="busy" />允许将本版英文逐句发给 Cloudflare
+        Workers AI（Aura） 合成朗读</label
       >
       <button :disabled="busy || !voice" @click="prepare('voice')">准备本课朗读</button>
+      <p>已准备的语音可重复播放，不再扣减。免费额度不足时可由成人带读。</p>
     </template>
     <label class="option"
       ><input

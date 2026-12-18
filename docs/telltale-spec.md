@@ -58,7 +58,7 @@ Build and test from a clean directory with the locked dependencies. Keep credent
 ## 完整版候选实现 1.8.0
 
 - OpenGust 单实例容器运行 workerd，SQLite Durable Objects 由挂载卷持久保存。临时课程、家庭和平台限额各用独立对象。家庭成人使用独立登录码，记录视图授权绑定会话和所选儿童，时限 10 分钟。
-- DeepSeek 生成文本，OpenAI 处理成人转写和已审核英语朗读。内置素材库按审核版本合成配图，成人确认后交给儿童。外部图片生成与审核是独立选项，不复用语音密钥。
+- DeepSeek 生成文本。Cloudflare 生产环境使用 AI 绑定调用 Whisper Large V3 Turbo 和 Aura-1。保留 Workers Free 套餐，全站共用一个 SQLite 限额对象，每日北京时间 08:00 重置。每段转写按一分钟预扣 47 Neurons，英语按每千字符 1,364 Neurons 逐句向上取整。每天最多预扣 8,000，失败不退，不转付费服务。复听已有音频不请求模型。内置素材库按审核版本合成配图，成人确认后交给儿童。外部图片生成与审核是独立选项，不复用语音密钥。
 - 家庭获准的句图、绘本和 ZIP 按家庭、儿童、记录和版本分片保存。Resvg Wasm 绘制宽 1080 像素的 PNG。CSV 使用 csv-stringify，ZIP 使用 fflate。下载凭证和会话均需有效。
 - 公开的分享入口使用 URL 片段传递随机链接凭证，首次验证需独立一次性接收码。接收会话只读且限定同一份分享，内容与媒体逐次检查授权。该验证不涉及短信。
 - 以下历史设计与完整目标仍供逐条核验。短信、指定云组件、外部生成配图安全检查与实体设备均需各自的证据。

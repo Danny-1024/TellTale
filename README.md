@@ -2,7 +2,9 @@
 
 TellTale English 是面向 7–12 岁儿童的英语故事学习 Web 应用。成人可以从经典故事库选书，或把虚构的中文故事转化为英语学习材料，审核后交给孩子阅读和练习。
 
-在线体验：[TellTale English 1.8.0](https://telltale-english-web-aazaii-sg.opengust.app/)
+在线体验：[TellTale English](https://telltale.danny-dev.workers.dev/)
+
+Cloudflare 部署通过 `AI` 绑定调用 Whisper 和 Aura。保持 Workers Free 套餐，每天最多预扣 8,000 Neurons，按北京时间 08:00 重置。账号额度共享，其他应用也可能消耗免费用量。语音不可用时可手动输入和带读。请勿升级到按量计费套餐后继续假设免费。
 
 ## 版本与入口 / Versions and entry points
 
@@ -40,7 +42,7 @@ Keep personal records, stories, recordings and credentials out of public issues,
 
 ## 技术与部署
 
-前端使用 Vue 3、TypeScript 和 Vite。OpenGust 容器运行 workerd，通过 SQLite Durable Objects 保存课堂与家庭数据。使用单个实例并持久挂载 `/app/.wrangler/state`。课程配图采用 [Google Noto Emoji](https://github.com/googlefonts/noto-emoji/tree/main/svg) 授权素材，经缩放与合成后由 resvg-js 绘制。
+前端使用 Vue 3、TypeScript 和 Vite。原 OpenGust 容器运行 workerd，通过 SQLite Durable Objects 保存课堂与家庭数据。使用单个实例并持久挂载 `/app/.wrangler/state`。课程配图采用 [Google Noto Emoji](https://github.com/googlefonts/noto-emoji/tree/main/svg) 授权素材，经缩放与合成后由 resvg-js 绘制。
 
 ## 本地运行
 
@@ -52,7 +54,7 @@ pnpm build:worker
 pnpm exec wrangler dev --local --var TELLTALE_LOCAL_ILLUSTRATIONS:1
 ```
 
-在命令输出的本地地址访问应用。通过本地忽略文件 `.dev.vars` 或容器运行环境注入 `DEEPSEEK_API_KEY` 和 `OPENAI_SPEECH_API_KEY`。语音密钥只用于成人转写和教学朗读。未启用外部图片服务时使用内置素材，不需要配置图片密钥。
+在命令输出的本地地址访问应用。仅旧容器兼容模式通过本地忽略文件 `.dev.vars` 或容器运行环境注入 `DEEPSEEK_API_KEY` 和 `OPENAI_SPEECH_API_KEY`。语音密钥只用于成人转写和教学朗读。未启用外部图片服务时使用内置素材，不需要配置图片密钥。
 
 ## 验证与构建
 
@@ -68,7 +70,7 @@ pnpm build:worker
 
 Use Node.js 24 and pnpm 10.33.4. From the repository root, run the install, build and local Wrangler commands above. Use the address printed by Wrangler. The web build generates the offline manifest in `apps/web/dist/offline/pack.json`. A Vite source preview alone lacks this build artifact. Service workers require a secure context such as HTTPS or a loopback address.
 
-Vue 3 and Vite serve the interface. The Worker routes requests to SQLite-backed Durable Objects. Institutional records use a separate store from family and guest data. The production baseline runs one workerd container on OpenGust with a persistent volume mounted at `/app/.wrangler/state`.
+Vue 3 and Vite serve the interface. The Worker routes requests to SQLite-backed Durable Objects. Institutional records use a separate store from family and guest data. The previous deployment ran one workerd container on OpenGust with a persistent volume mounted at `/app/.wrangler/state`.
 
 Run `pnpm check` for the full suite and `pnpm --filter @telltale/web test` for the standalone web tests. For a focused institution check, run `pnpm test:org` after the build. Run these commands sequentially because integration tests share local ports.
 

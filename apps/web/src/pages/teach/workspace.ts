@@ -2,6 +2,7 @@ import type { OrgMember } from '@telltale/contracts';
 import { reactive } from 'vue';
 
 export interface Budget {
+  voice?: { used: number; limit: number; remaining: number; resetAt: number };
   period: string;
   limitFen: number;
   usedFen: number;

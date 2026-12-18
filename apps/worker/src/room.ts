@@ -5,7 +5,13 @@ import { localImage } from './illustration-local';
 import { guidance, learningEvidence, meaningKey, type FamilyCourse } from './learning';
 import { validateClassLock, type ClassroomLock } from './class-code';
 import { CourseAudio, AUDIO_DEADLINE } from './course-audio';
-import { SpeechProviderError, synthesizeSpeech } from './speech';
+import {
+  SpeechProviderError,
+  synthesizeSpeech,
+  speechUsage,
+  speechConfigured,
+  cloudSpeech,
+} from './speech';
 import { waitForRetry } from './retry';
 import { unwrap } from './account-http';
 import { DurableObject } from 'cloudflare:workers';
@@ -267,7 +273,7 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
       ...(state.kind === 'class' &&
       state.classLock &&
       state.mode === 'adult' &&
-      this.env.OPENAI_SPEECH_API_KEY
+      speechConfigured(this.env)
         ? { classVoice: true }
         : {}),
       // 参与人数由成人选填，不能从作答次数推测，匿名汇总只投影给已验证成人。
@@ -560,7 +566,9 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
         ...(state.illustrationsRequired
           ? { illustrationSource: state.imageMode ?? ('openai' as const) }
           : {}),
-        ...(this.env.OPENAI_SPEECH_API_KEY && state.content.lesson.source === 'custom'
+        ...(speechConfigured(this.env) &&
+        state.content.lesson.source === 'custom' &&
+        !(cloudSpeech(this.env) && state.job?.kind === 'audio' && state.job.status === 'failed')
           ? {
               narration:
                 state.job?.kind === 'audio' && state.job.status === 'ready'
@@ -1027,7 +1035,7 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
           '示例已配备朗读，请直接确认内容。',
         );
         requireCondition(
-          this.env.OPENAI_SPEECH_API_KEY,
+          speechConfigured(this.env),
           503,
           'SPEECH_PROVIDER_NOT_CONFIGURED',
           '朗读服务尚未配置。',
@@ -1124,8 +1132,9 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
         '请先生成本课配图并通过文字和图片安全检查。',
       );
       if (
-        (state.content.lesson.source === 'custom' && this.env.OPENAI_SPEECH_API_KEY) ||
-        state.job?.kind === 'audio'
+        ((state.content.lesson.source === 'custom' && speechConfigured(this.env)) ||
+          state.job?.kind === 'audio') &&
+        !(cloudSpeech(this.env) && state.job?.kind === 'audio' && state.job.status === 'failed')
       ) {
         requireCondition(
           state.job?.kind === 'audio' &&
@@ -1878,6 +1887,9 @@ export class TrafficQuota extends DurableObject<Env> {
     ctx.storage.sql.exec(
       'CREATE TABLE IF NOT EXISTS quota (key TEXT PRIMARY KEY, used INTEGER NOT NULL, expires INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS reservations (id TEXT PRIMARY KEY, expires INTEGER NOT NULL)',
     );
+  }
+  reserveSpeech(units: number) {
+    return this.ctx.storage.transactionSync(() => speechUsage(this.ctx.storage.sql, units));
   }
   ready(): boolean {
     const sql = this.ctx.storage.sql;

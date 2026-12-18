@@ -18,6 +18,9 @@ test('Worker serves the Web application and health endpoint through workerd', as
       'node_modules/wrangler/bin/wrangler.js',
       'dev',
       '--local',
+      // AI 绑定在本地也可能远程执行。隔离测试禁止模型请求，保持未配置时的拒绝断言。
+      '--var',
+      'SPEECH_PROVIDER:disabled',
       '--port',
       '4292',
       '--inspector-port',

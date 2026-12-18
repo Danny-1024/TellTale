@@ -36,17 +36,17 @@ const { en } = usePublicLanguage();
       </p>
       <p>
         Only adults may record. The microphone starts on request. Previews stay on the page. Family
-        recording requires voice consent. Temporary lessons require an adult code. OpenAI receives
-        the clip for editable transcription only after each confirmation. Transcription,
-        cancellation, hiding or leaving the page clears the clip. TellTale does not retain
-        recordings in long-term storage.
+        recording requires voice consent. Temporary lessons require an adult code. Cloudflare
+        Workers AI (Whisper) receives the clip for editable transcription only after each
+        confirmation. Transcription, cancellation, hiding or leaving the page clears the clip.
+        TellTale does not retain recordings in long-term storage.
       </p>
       <p>
-        For custom narration OpenAI receives reviewed English sentences and words. Sample narration
-        and fixed help prompts are served locally. Replaying help does not send stories, audio or
-        answers. Providers may retain processing records. See
-        <a href="https://developers.openai.com/api/docs/guides/your-data/" rel="noreferrer"
-          >OpenAI data handling</a
+        For custom narration Cloudflare Workers AI (Aura) receives reviewed English sentences and
+        words. Sample narration and fixed help prompts are served locally. Replaying help does not
+        send stories, audio or answers. Providers may retain processing records. See
+        <a href="https://developers.cloudflare.com/workers-ai/platform/data-usage/" rel="noreferrer"
+          >Workers AI data handling</a
         >.
       </p>
     </section>
@@ -120,17 +120,18 @@ const { en } = usePublicLanguage();
         OpenAI 配图服务，须经成人单独确认才发送教学文字进行配图和审核。
       </p>
       <p>
-        录音仅限成人。麦克风由你点击开启，试听时音频只在本页保存。家庭需要开启语音授权，临时课堂需要成人验证本课口令。每一次都须确认发送，OpenAI
+        录音仅限成人。麦克风由你点击开启，试听时音频只在本页保存。家庭需要开启语音授权，临时课堂需要成人验证本课口令。每一次都须确认发送，Cloudflare
+        Workers AI（Whisper）
         会处理音频并返回可编辑文字。转写成功、取消、页面隐藏或离开后，浏览器清理录音。TellTale
         不把音频写入长期存储。
       </p>
       <p>
-        课堂朗读由 AI 生成。自编故事中经成人审核的英语句子和单词会发送给
-        OpenAI。示例课朗读和帮助中的固定中文步骤已预先合成，播放时从本站读取。重听步骤不会上传录音、故事或作答。供应商可能保留部分处理记录，详见<a
-          href="https://developers.openai.com/api/docs/guides/your-data/"
+        课堂朗读由 AI 生成。自编故事中经成人审核的英语句子和单词会发送给 Cloudflare Workers
+        AI（Aura）。示例课朗读和帮助中的固定中文步骤已预先合成，播放时从本站读取。重听步骤不会上传录音、故事或作答。供应商可能保留部分处理记录，详见<a
+          href="https://developers.cloudflare.com/workers-ai/platform/data-usage/"
           rel="noreferrer"
           target="_blank"
-          >OpenAI 数据处理说明</a
+          >Workers AI 数据处理说明</a
         >。
       </p>
     </section>

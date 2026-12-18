@@ -10,6 +10,55 @@ const environment = {
   OPENAI_SPEECH_API_KEY: 'openai-test',
 };
 
+test('Cloudflare 中文转写预扣整分钟，额度不足、缺绑定和服务故障均不切换付费接口', async () => {
+  const charges: number[] = [];
+  let calls = 0,
+    allow = true,
+    paid = 0;
+  const input = new Uint8Array([82, 73, 70, 70]).buffer;
+  const env = {
+    ...environment,
+    SPEECH_PROVIDER: 'workers-ai',
+    AI: {
+      run: async (name: string, data: { language: string; audio: string }) => {
+        calls++;
+        assert.equal(name, '@cf/openai/whisper-large-v3-turbo');
+        assert.equal(data.language, 'zh');
+        assert.equal(data.audio, 'UklGRg==');
+        if (calls > 1) throw Error('provider failure');
+        return { text: ' 公园 ' };
+      },
+    },
+    QUOTAS: {
+      getByName: () => ({
+        reserveSpeech: async (n: number) => {
+          charges.push(n);
+          return { granted: allow, resetAt: Date.now() + 100000 };
+        },
+      }),
+    },
+  };
+  const options = {
+    fetcher: async () => {
+      paid++;
+      throw Error('unexpected');
+    },
+  };
+  const asr = () => transcribeAudio(env, input, 'audio/wav', 1500, options);
+  assert.equal((await asr()).text, '公园');
+  await assert.rejects(asr(), { code: 'SPEECH_UNAVAILABLE' });
+  allow = false;
+  await assert.rejects(asr(), { code: 'SPEECH_FREE_LIMIT' });
+  await assert.rejects(synthesizeSpeech(env, 'Hello', options), { code: 'SPEECH_FREE_LIMIT' });
+  await assert.rejects(
+    synthesizeSpeech({ ...environment, SPEECH_PROVIDER: 'workers-ai' }, 'Hello', options),
+    { code: 'SPEECH_PROVIDER_NOT_CONFIGURED' },
+  );
+  assert.deepEqual(charges, [47, 47, 47, 7]);
+  assert.equal(calls, 2);
+  assert.equal(paid, 0);
+});
+
 test('ASR 请求使用OpenAI文件转写并限制真实录音输入', async () => {
   let request: Request | undefined;
   const result = await transcribeAudio(

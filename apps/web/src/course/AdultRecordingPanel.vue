@@ -28,7 +28,10 @@ async function transcribe() {
     const { transcribeVoice } = await import('./voice');
     // 临时课堂没有家庭授权，只在成人明确确认本次发送并再次验证口令后转写。
     const code = props.classroom
-      ? await proof.value?.ask('仅发送本次成人录音给 OpenAI 转写，不留存原始录音。', true)
+      ? await proof.value?.ask(
+          '仅发送本次成人录音给 Cloudflare Workers AI（Whisper） 转写，不留存原始录音。',
+          true,
+        )
       : undefined;
     if (props.classroom && !code) return;
     request.signal.throwIfAborted();
@@ -134,7 +137,7 @@ onUnmounted(() => {
   <section class="recording-panel" aria-labelledby="recording-title">
     <h2 id="recording-title">成人录音与试听</h2>
     <p v-if="voiceEnabled" class="small">
-      请只由成人讲述已去除身份线索的故事。确认发送后，录音会交给 OpenAI
+      请只由成人讲述已去除身份线索的故事。确认发送后，录音会交给 Cloudflare Workers AI（Whisper）
       转写，转写后可编辑。隐藏或离开页面会停止并清除录音。
     </p>
     <p v-else class="small">
@@ -184,7 +187,7 @@ onUnmounted(() => {
         :disabled="disabled || !consent"
         @click="transcribe"
       >
-        确认发送给 OpenAI 转写
+        确认发送给 Cloudflare Workers AI（Whisper） 转写
       </button>
       <button
         v-if="state.url"
