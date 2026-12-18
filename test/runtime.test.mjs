@@ -3,6 +3,7 @@ import test from 'node:test';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { setTimeout as delay } from 'node:timers/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -90,7 +91,64 @@ test(
         if (boot === 2) {
           await current.remove();
           // 测试服务具备语音绑定但使用无效测试值。完整示例、绘本和压缩包均不可依赖外部合成。
-          const summary = await verifyLearning(origin, fetch);
+          // 模拟浏览器分多段上传。workerd 会在收到全部录音之前拒绝错误档案，响应必须仍是完整的 JSON。
+          let uploaded = 0;
+          const slowUpload = (url, options) => {
+            if (!(options.body instanceof Uint8Array)) return fetch(url, options);
+            const bytes = options.body;
+            return fetch(url, {
+              ...options,
+              headers: { ...options.headers, 'Content-Length': String(bytes.length) },
+              body: (async function* () {
+                for (let start = 0; start < bytes.length; start += 16384) {
+                  const chunk = bytes.subarray(start, start + 16384);
+                  uploaded += chunk.byteLength;
+                  yield chunk;
+                  await delay(12);
+                }
+              })(),
+              duplex: 'half',
+            });
+          };
+          const oversized = await fetch(origin + '/api/v1/family/speech/asr', {
+            method: 'POST',
+            body: new Uint8Array(3_000_001),
+          });
+          assert.equal(oversized.status, 413);
+          assert.equal((await oversized.json()).error.code, 'VOICE_TOO_LARGE');
+          const summary = await verifyLearning(origin, slowUpload, {
+            async before({ parent, second, req }) {
+              const audio = new Uint8Array(153678);
+              const opts = {
+                binary: true,
+                headers: {
+                  'Content-Type': 'audio/wav',
+                  'X-Voice-Confirmed': '1',
+                  'X-Audio-Duration-Ms': '4800',
+                },
+              };
+              const wrong = await req('family/speech/asr?childId=' + second, audio, 404, opts);
+              assert.equal(wrong.error.code, 'RESOURCE_NOT_FOUND');
+              assert.equal(uploaded, audio.length, '代理收到整段录音之前不能提前断开上传');
+              const chunked = await fetch(origin + '/api/v1/course/speech/asr', {
+                method: 'POST',
+                headers: { Origin: origin, 'X-Telltale-Request': '1', 'Content-Type': 'audio/wav' },
+                body: (async function* () {
+                  yield audio;
+                  yield audio;
+                })(),
+                duplex: 'half',
+              });
+              assert.equal(chunked.status, 401);
+              await parent.consent('adultVoice', false);
+              await req('family/speech/asr', audio, 403, opts);
+              await parent.consent('adultVoice', true);
+              await req('family/speech/asr', audio, 403, {
+                ...opts,
+                headers: { ...opts.headers, 'X-Voice-Confirmed': '' },
+              });
+            },
+          });
           assert.equal(summary.book[0], 1080);
           assert(summary.zipFiles >= 10);
         }
