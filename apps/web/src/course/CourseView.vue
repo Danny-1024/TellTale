@@ -365,6 +365,10 @@ function matchAnswer(item: StoryExercise, id: string) {
       }"
       :aria-busy="busy"
     >
+      <!-- 窄屏时底部隐藏长说明，保留随当前任务更新的文字。选故事和练习页已有专门提示。 -->
+      <p v-if="isChild && stage !== 'choose' && stage !== 'practice'" class="mobile-instruction">
+        {{ instruction }}
+      </p>
       <p v-if="helpNotice && !dialog" class="notice" role="status">{{ helpNotice }}</p>
       <section v-if="stage === 'home'" class="paper-card">
         <h1 data-title tabindex="-1">创建英语故事课</h1>
@@ -1187,11 +1191,7 @@ function matchAnswer(item: StoryExercise, id: string) {
         <h1 data-title tabindex="-1">{{ exercise.prompt }}</h1>
         <p v-if="exercise.sentence" class="cloze-sentence" lang="en">{{ exercise.sentence }}</p>
         <p class="soft">
-          {{
-            exercise.type === 'match'
-              ? '先选一个英文，再选对应的中文，然后确认。'
-              : '选择一个词语，准备好后再确认。'
-          }}
+          {{ instruction }}
         </p>
         <div v-if="exercise.type === 'match'" class="match-board">
           <div>

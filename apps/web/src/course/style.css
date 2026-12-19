@@ -499,27 +499,6 @@ button {
     height: 56px;
   }
 }
-@media (max-height: 540px), (max-width: 300px) {
-  .child-course {
-    height: auto;
-    overflow: visible;
-  }
-  .child-course .content {
-    overflow: visible;
-    flex: none;
-  }
-  .child-course .learning-footer {
-    position: static;
-  }
-  .child-course .story-choice {
-    display: flex;
-    flex-wrap: wrap;
-    min-width: 0;
-  }
-  .child-course .story-symbol {
-    display: none;
-  }
-}
 .hero-art {
   position: relative;
   background: #e5f3e7;
@@ -1775,5 +1754,54 @@ select {
   }
   .content {
     width: calc(100% - 24px);
+  }
+}
+/* 窄屏底栏只保留两行操作，把步骤说明移入任务区，不占用按钮的触控空间。 */
+.mobile-instruction {
+  display: none;
+}
+@media (max-width: 1000px) {
+  .child-course .mobile-instruction {
+    display: block;
+    margin: 0 0 16px;
+    padding: 12px 16px;
+    color: var(--ink);
+    background: var(--mint);
+    border-radius: 14px;
+  }
+}
+/* 低视口规则放在常规布局之后，避免固定高度截断帮助、练习和结束按钮。 */
+@media (max-height: 650px), (max-width: 320px) {
+  .child-course {
+    height: auto;
+    overflow: visible;
+  }
+  .child-course .content {
+    overflow: visible;
+    overflow-y: visible;
+    flex: none;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .child-course .learning-footer {
+    position: static;
+  }
+  .child-course .button {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    min-width: 56px;
+    max-width: 100%;
+  }
+  .child-course .app-dialog {
+    padding: 16px;
+    max-height: calc(100dvh - 24px);
+  }
+  .child-course .story-choice {
+    display: flex;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+  .child-course .story-symbol {
+    display: none;
   }
 }
