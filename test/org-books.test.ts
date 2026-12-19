@@ -193,7 +193,7 @@ test('未同意、身份残留、未知价格、开关关闭或余额不足以�
     run('book-generate', { ...narrative, text: '我在测试小学上学。' }),
     errorCode('BOOK_INVALID'),
   );
-  for (const price of ['', '0', '1.5', '3000']) {
+  for (const price of ['', '0', '1.5', '4', '3000']) {
     env.ORG_STORY_PRICE_FEN = price;
     await assert.rejects(run('book-generate', narrative), errorCode('BOOK_OFFLINE'));
   }
@@ -536,4 +536,71 @@ test('合成纯色图片经真实像素处理，模拟审核拒绝或超时均�
     errorCode('BOOK_PROVIDER'),
   );
   assert.deepEqual(await run('book'), approved);
+});
+
+test('标准主图只生成一次，生成与审核各留回执，逐笔核对后替换预留金额', async (t) => {
+  const { run, fetch, used, entries, budget } = classroom(t);
+  await run('book-approve', approval);
+  fetch.mock.mockImplementation(async (url: string, init: RequestInit) => {
+    const data = JSON.parse(String(init.body));
+    assert.equal(used(), 20);
+    if (url.endsWith('/generations')) {
+      assert.equal(data.n, 1);
+      assert.equal(data.quality, 'low');
+      assert.equal(data.size, '1024x1024');
+      assert.equal(data.output_format, 'png');
+      assert.equal(data.model, 'gpt-image-2.6-flare');
+      const generated = imageReply();
+      generated.headers.set('x-request-id', 'image-sample');
+      return generated;
+    }
+    assert.equal(url, 'https://api.openai.com/v1/moderations');
+    assert.equal(data.model, 'omni-moderation-latest');
+    assert.match(data.input[0].image_url.url, /^data:image\/png;base64,iVBOR/);
+    return Response.json({ id: 'review-sample', model: data.model, results: [{ flagged: false }] });
+  });
+  const cover = () => run('book-image', { index: -1, consent: true }, 1);
+  const result = await cover();
+  assert('image' in result && result.image.startsWith('iVBOR'));
+  const charges = entries();
+  assert.equal(charges.length, 2);
+  for (const row of charges) {
+    assert.equal(row.state, 'estimated');
+    assert.equal(row.units, 1);
+    assert.equal(row.requestId, row.service === 'image' ? 'image-sample' : 'review-sample');
+    budget.reconcile(member.orgId, row.receiptId, row.service === 'image' ? 7 : 0);
+  }
+  assert.equal(used(), 7);
+  await assert.rejects(cover(), errorCode('MEDIA_EXISTS'));
+  assert.equal(fetch.mock.callCount(), 2);
+  assert.equal(used(), 7);
+});
+
+test('主图生成中撤职不再发审核，未发出的费用归零', async (t) => {
+  const { run, fetch, revoke, used, entries } = classroom(t);
+  await run('book-approve', approval);
+  fetch.mock.mockImplementation(async () => {
+    revoke();
+    return imageReply();
+  });
+  await assert.rejects(run('book-image', { index: -1, consent: true }, 1), errorCode('DENIED'));
+  assert.equal(fetch.mock.callCount(), 1);
+  assert.equal(entries().find((e) => e.service === 'safety')?.state, 'cancelled');
+  assert.equal(used(), 10);
+});
+
+test('主图审核中撤销原稿，即使机器审核通过也不返回旧图，已发送两笔仍计入预算', async (t) => {
+  const { run, fetch, entries, used } = classroom(t);
+  await run('book-approve', approval);
+  fetch.mock.mockImplementation(async (url: string) => {
+    if (url.endsWith('/generations')) return imageReply();
+    await run('book-reset', {}, 1);
+    await run('book-approve', { ...approval, book: sampleBook('bird') }, 2);
+    return Response.json({ id: 'review-old', model: 'local', results: [{ flagged: false }] });
+  });
+  await assert.rejects(run('book-image', { index: -1, consent: true }, 1), errorCode('BOOK_STALE'));
+  assert.equal(fetch.mock.callCount(), 2);
+  assert.equal(entries().find((e) => e.requestId === 'review-old')?.state, 'estimated');
+  assert.equal(used(), 20);
+  assert.deepEqual(await run('book'), { version: 3, entry: 'life', book: sampleBook('bird') });
 });

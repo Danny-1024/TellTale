@@ -10,6 +10,13 @@ export function confirmedPrice(raw?: string) {
   return raw && /^[1-9][0-9]{0,4}$/.test(raw) ? Number(raw) : null;
 }
 
+// deepseek-flash：按峰值 2 元/百万输入、8 元/百万输出预留。
+// 连同消息封装预留 15,000 输入，最多 2,400 输出，向上取整为 5 分。
+export function textReservation(raw?: string) {
+  const price = confirmedPrice(raw);
+  return price && price >= 5 ? price : null;
+}
+
 // 机构部署的供应商凭据只交给 OrgStore。缺少或写错阶段也不能从旧入口绕过台账。
 // 仅旧版独立部署保留原能力。复制绑定，不能原地改变同一 worker 上的机构请求。
 export function legacyEnvironment(env: IllustrationEnvironment & { ORG_BUDGET_STAGE?: string }) {

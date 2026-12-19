@@ -7,7 +7,7 @@ import {
   type OrgPlanInput,
   type OrgStep,
 } from '@telltale/contracts';
-import { confirmedPrice, OrgBudget } from './org-budget';
+import { textReservation, OrgBudget } from './org-budget';
 import { productPolicy } from './release';
 import { digest, HttpError, requireCondition } from './security';
 
@@ -117,6 +117,9 @@ function checkSteps(steps: OrgStep[], minutes: OrgPlanInput['minutes']) {
   );
 }
 
+// Distinguish a local refusal from an uncertain network outcome in the ledger.
+export class TextNotSent extends Error {}
+
 export async function requestText(
   key: string,
   model: string,
@@ -124,23 +127,32 @@ export async function requestText(
   payload: unknown,
   maxTokens: number,
 ) {
+  const body = JSON.stringify({
+    model,
+    stream: false,
+    thinking: { type: 'disabled' },
+    temperature: 0.2,
+    response_format: { type: 'json_object' },
+    max_tokens: maxTokens,
+    messages: [
+      { role: 'system', content: instruction },
+      { role: 'user', content: JSON.stringify(payload) },
+    ],
+  });
+  if (
+    model !== 'deepseek-flash' ||
+    !Number.isInteger(maxTokens) ||
+    maxTokens < 1 ||
+    maxTokens > 2400 ||
+    new TextEncoder().encode(body).byteLength > 12000
+  )
+    throw new TextNotSent('TEXT_OUTSIDE_PRICE_ENVELOPE');
   const response = await fetch('https://api.deepseek.com/chat/completions', {
     method: 'POST',
     redirect: 'error',
     signal: AbortSignal.timeout(12000),
     headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      model,
-      stream: false,
-      thinking: { type: 'disabled' },
-      temperature: 0.2,
-      response_format: { type: 'json_object' },
-      max_tokens: maxTokens,
-      messages: [
-        { role: 'system', content: instruction },
-        { role: 'user', content: JSON.stringify(payload) },
-      ],
-    }),
+    body,
   });
   const reader = response.body?.getReader();
   if (!response.ok || !reader) {
@@ -170,7 +182,7 @@ export class OrgPlans {
     private readonly env: OrgPlanEnv,
   ) {
     const stage = z.enum(['development', 'pilot']).safeParse(env.ORG_BUDGET_STAGE);
-    this.price = confirmedPrice(env.ORG_PLAN_PRICE_FEN);
+    this.price = textReservation(env.ORG_PLAN_PRICE_FEN);
     this.budget = new OrgBudget(
       sql,
       stage.success ? stage.data : 'development',
@@ -265,7 +277,7 @@ export class OrgPlans {
         this.budget.finish(receipt, 'estimated', reply.id, reply.usage?.total_tokens ?? null);
         return JSON.parse(reply.choices[0]!.message.content);
       } catch (error) {
-        this.budget.finish(receipt, 'uncertain');
+        this.budget.finish(receipt, error instanceof TextNotSent ? 'cancelled' : 'uncertain');
         throw error;
       }
     };

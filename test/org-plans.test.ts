@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import type { OrgMember, OrgPlan } from '@telltale/contracts';
 import { legacyEnvironment, OrgBudget } from '../apps/worker/src/org-budget.ts';
-import { OrgPlans } from '../apps/worker/src/org-plans.ts';
+import { OrgPlans, requestText, TextNotSent } from '../apps/worker/src/org-plans.ts';
 import { HttpError } from '../apps/worker/src/security.ts';
 
 // 与线上卷隔离，用真实 SQLite 语句核对事务先后、成本及幂等约束。
@@ -42,6 +42,29 @@ const charge = {
   estimateFen: 5,
 };
 const code = (status: number) => (e: unknown) => e instanceof HttpError && e.status === status;
+
+test('核价后按 UTF-8 字节、输出上限及型号检查，越界或低估时不出网', async (t) => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () => {
+    throw new Error('unexpected request');
+  });
+  const ask = (input: string, max = 2400, model = 'deepseek-flash') =>
+    requestText('isolated', model, 'JSON', input, max);
+  await assert.rejects(ask('词'.repeat(4000)), TextNotSent);
+  await assert.rejects(ask('test', 2401), TextNotSent);
+  await assert.rejects(ask('test', 64, 'other'), TextNotSent);
+  const plans = new OrgPlans(database(t), { ...config, ORG_PLAN_PRICE_FEN: '4' });
+  await plans.execute('switch', { enabled: true }, admin, crypto.randomUUID(), 0, guard);
+  const result = (await plans.execute(
+    'generate',
+    { ...params, useAI: true },
+    volunteer,
+    crypto.randomUUID(),
+    0,
+    guard,
+  )) as OrgPlan;
+  assert.equal(result.source, 'fallback');
+  assert.equal(fetch.mock.callCount(), 0);
+});
 
 test('启用机构的环境隔离旧入口，即使阶段未填写或拼错也不下发付费密钥', () => {
   const keys = {
