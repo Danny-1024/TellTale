@@ -66,6 +66,25 @@ test('核价后按 UTF-8 字节、输出上限及型号检查，越界或低估�
   assert.equal(fetch.mock.callCount(), 0);
 });
 
+test('文字生成和审核使用 workerd 支持的手动重定向，遇到 3xx 不转发密钥或正文', async (t) => {
+  let status = 302;
+  const fetch = t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    assert.equal(url, 'https://api.deepseek.com/chat/completions');
+    assert.equal(init.redirect, 'manual');
+    return new Response('redirect', {
+      status,
+      headers: { Location: 'https://redirect.invalid/other' },
+    });
+  });
+  for (status of [302, 307, 308]) {
+    await assert.rejects(
+      requestText('isolated', 'deepseek-flash', 'JSON', 'test', 64),
+      /PLAN_PROVIDER_UNAVAILABLE/,
+    );
+  }
+  assert.equal(fetch.mock.callCount(), 3);
+});
+
 test('启用机构的环境隔离旧入口，即使阶段未填写或拼错也不下发付费密钥', () => {
   const keys = {
     DEEPSEEK_API_KEY: 'isolated',

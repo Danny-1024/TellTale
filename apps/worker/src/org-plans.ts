@@ -149,7 +149,8 @@ export async function requestText(
     throw new TextNotSent('TEXT_OUTSIDE_PRICE_ENVELOPE');
   const response = await fetch('https://api.deepseek.com/chat/completions', {
     method: 'POST',
-    redirect: 'error',
+    // workerd 不支持 error。手动接收 3xx，由下方非 2xx 分支拒绝，避免转发密钥和输入。
+    redirect: 'manual',
     signal: AbortSignal.timeout(12000),
     headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
     body,
