@@ -447,6 +447,85 @@ function imageReply() {
   return Response.json({ data: [{ b64_json: Buffer.from(png).toString('base64') }] });
 }
 
+test('图片服务错误只暴露固定分类，未发送的审核退回，生成待查且不自动重试', async (t) => {
+  for (const [status, reason, expected] of [
+    [400, 'invalid_request_error', 'BOOK_IMAGE_REQUEST'],
+    [400, 'billing_hard_limit_reached', 'BOOK_IMAGE_QUOTA'],
+    [401, 'invalid_api_key', 'BOOK_IMAGE_AUTH'],
+    [403, 'permission_denied', 'BOOK_IMAGE_PERMISSION'],
+    [404, 'model_not_found', 'BOOK_IMAGE_MODEL'],
+    [429, 'insufficient_quota', 'BOOK_IMAGE_QUOTA'],
+    [429, 'rate_limit_exceeded', 'BOOK_IMAGE_RATE_LIMIT'],
+    [400, 'content_policy_violation', 'BOOK_PROVIDER'],
+    [403, 'private_fixture', 'BOOK_IMAGE_PERMISSION'],
+    [408, '', 'BOOK_IMAGE_TIMEOUT'],
+    [503, '', 'BOOK_IMAGE_UNAVAILABLE'],
+    [200, '', 'BOOK_IMAGE_RESPONSE'],
+    [418, 'private_fixture', 'BOOK_PROVIDER'],
+  ] as const) {
+    await t.test(status + ' ' + reason, async (sub) => {
+      const { run, fetch, entries, used } = classroom(sub);
+      const approved = await run('book-approve', approval);
+      fetch.mock.mockImplementation(async (_: string, init: RequestInit) =>
+        Response.json(
+          { error: { code: reason, message: 'private_fixture isolated ' + init.body } },
+          { status, headers: { 'Retry-After': '1' } },
+        ),
+      );
+      await assert.rejects(run('book-image', { index: -1, consent: true }, 1), (error: unknown) => {
+        assert(error instanceof HttpError);
+        assert.equal(error.status, 502);
+        assert.equal(error.code, expected);
+        assert(!error.cause);
+        assert.doesNotMatch(error.message, /private_fixture|isolated|prompt|OPENAI_/);
+        assert.match(error.message, /不展示/);
+        return true;
+      });
+      assert.equal(fetch.mock.callCount(), 1);
+      assert.equal(entries().find((row) => row.service === 'image')?.state, 'uncertain');
+      assert.equal(entries().find((row) => row.service === 'safety')?.state, 'cancelled');
+      assert.equal(used(), 10);
+      assert.deepEqual(await run('book'), approved);
+    });
+  }
+});
+
+test('供应商连接中断的底层异常不传给页面，也不释放不确定费用', async (t) => {
+  const { run, fetch, entries, used } = classroom(t);
+  await run('book-approve', approval);
+  fetch.mock.mockImplementation(async () => {
+    throw new TypeError('network private_fixture');
+  });
+  await assert.rejects(run('book-image', { index: -1, consent: true }, 1), (error: unknown) => {
+    assert(error instanceof HttpError);
+    assert.equal(error.code, 'BOOK_IMAGE_CONNECTION');
+    assert.doesNotMatch(error.message, /private_fixture/);
+    assert(!error.cause);
+    return true;
+  });
+  assert.equal(fetch.mock.callCount(), 1);
+  assert.equal(entries().find((row) => row.service === 'image')?.state, 'uncertain');
+  assert.equal(used(), 10);
+});
+
+test('图片审核请求被限流时生成留回执、审核待查，拒绝返回候选图或重复申请', async (t) => {
+  const { run, fetch, entries, used } = classroom(t);
+  const approved = await run('book-approve', approval);
+  fetch.mock.mockImplementation(async (url: string) =>
+    url.endsWith('/generations')
+      ? imageReply()
+      : Response.json({ error: { code: 'rate_limit_exceeded' } }, { status: 429 }),
+  );
+  const cover = () => run('book-image', { index: -1, consent: true }, 1);
+  await assert.rejects(cover(), errorCode('BOOK_IMAGE_RATE_LIMIT'));
+  assert.equal(entries().find((row) => row.service === 'image')?.state, 'estimated');
+  assert.equal(entries().find((row) => row.service === 'safety')?.state, 'uncertain');
+  await assert.rejects(cover(), errorCode('MEDIA_EXISTS'));
+  assert.equal(fetch.mock.callCount(), 2);
+  assert.equal(used(), 20);
+  assert.deepEqual(await run('book'), approved);
+});
+
 test('图片生成期间停用付费，审核不再发出，退回未发送的预留，保留已发出的账和安全素材', async (t) => {
   const { run, fetch, budget, entries, used } = classroom(t);
   const approved = await run('book-approve', approval);
@@ -522,7 +601,10 @@ test('合成纯色图片经真实像素处理，模拟审核拒绝或超时均�
       return Response.json({ id: 'review', model: 'local', results: [{ flagged: true }] });
     return imageReply();
   });
-  await assert.rejects(run('book-image', image, 1), errorCode('BOOK_PROVIDER'));
+  await assert.rejects(run('book-image', image, 1), {
+    code: 'BOOK_PROVIDER',
+    message: /未通过内容审核.*不展示/,
+  });
   assert.deepEqual(urls, [
     'https://api.openai.com/v1/images/generations',
     'https://api.openai.com/v1/moderations',
@@ -533,7 +615,7 @@ test('合成纯色图片经真实像素处理，模拟审核拒绝或超时均�
   });
   await assert.rejects(
     run('book-image', { index: 1, consent: true }, 1),
-    errorCode('BOOK_PROVIDER'),
+    errorCode('BOOK_IMAGE_TIMEOUT'),
   );
   assert.deepEqual(await run('book'), approved);
 });

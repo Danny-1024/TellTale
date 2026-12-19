@@ -11,6 +11,7 @@ import { confirmedPrice, OrgBudget, textReservation } from './org-budget';
 import { OrgPhotos } from './org-photos';
 import { requestText, TextNotSent, type OrgPlanEnv } from './org-plans';
 import { productPolicy } from './release';
+import { ProviderError } from './provider';
 import { voicePcm } from './pcm';
 import { requireCondition, HttpError, digest } from './security';
 import {
@@ -49,6 +50,57 @@ type State = {
   entry: z.infer<typeof source> | null;
   photoId?: string;
 };
+
+// 供应商错误码可能含任意文本。只返回本地定义的分类，不透传原文、原因或重试指令。
+function imageFailure(error: unknown) {
+  const fail = (category: string, reason: string) =>
+    new HttpError(502, category, reason + '，不展示本次图片，请使用安全素材。');
+  const code = error instanceof ProviderError ? error.code : '';
+  const [, status, reason] = /^OPENAI_(\d{3})(?:_([a-z0-9_]{1,80}))?$/i.exec(code) ?? [];
+  if (
+    status === '402' ||
+    reason === 'insufficient_quota' ||
+    reason === 'billing_hard_limit_reached'
+  )
+    return fail('BOOK_IMAGE_QUOTA', '图片服务额度不足');
+  if (status === '401') return fail('BOOK_IMAGE_AUTH', '图片服务账户验证失败');
+  if (reason === 'model_not_found' || reason === 'model_access_denied')
+    return fail('BOOK_IMAGE_MODEL', '图片模型不可用或未获授权');
+  if (status === '403') return fail('BOOK_IMAGE_PERMISSION', '图片服务拒绝访问');
+  if (status === '429') return fail('BOOK_IMAGE_RATE_LIMIT', '图片服务限流');
+  // 内容被拒只回退当前页，其余已批准页不受影响。
+  if (
+    code === 'IMAGE_FLAGGED' ||
+    reason === 'content_policy_violation' ||
+    reason === 'safety_violations'
+  )
+    return fail('BOOK_PROVIDER', '图片未通过内容审核');
+  if (status === '400' || status === '422')
+    return fail('BOOK_IMAGE_REQUEST', '图片服务不接受本次请求');
+  if (
+    status === '408' ||
+    status === '504' ||
+    ['OPENAI_TIMEOUT', 'IMAGE_DEADLINE', 'IMAGE_CANCELLED'].includes(code) ||
+    (error instanceof DOMException && error.name === 'TimeoutError')
+  )
+    return fail('BOOK_IMAGE_TIMEOUT', '图片生成或审核超时');
+  if (code === 'OPENAI_CONNECTION_FAILED') return fail('BOOK_IMAGE_CONNECTION', '图片服务连接中断');
+  if (status?.startsWith('5')) return fail('BOOK_IMAGE_UNAVAILABLE', '图片服务暂时不可用');
+  if (
+    [
+      'OPENAI_EMPTY_RESPONSE',
+      'OPENAI_INVALID_RESPONSE',
+      'OPENAI_RESPONSE_TOO_LARGE',
+      'OPENAI_IMAGE_INVALID',
+      'OPENAI_MODERATION_INVALID',
+      'IMAGE_FORMAT_INVALID',
+      'IMAGE_TOO_LARGE',
+    ].includes(code)
+  )
+    return fail('BOOK_IMAGE_RESPONSE', '图片或审核结果格式无效');
+  return fail('BOOK_PROVIDER', '图片生成或审核未完成');
+}
+
 function validate<T>(fn: () => T) {
   try {
     return fn();
@@ -250,6 +302,7 @@ export class OrgBooks {
       } catch (error) {
         budget.finish(receipt, error instanceof TextNotSent ? 'cancelled' : 'uncertain');
         if (error instanceof HttpError) throw error;
+        if (action === 'book-image') throw imageFailure(error);
         throw new HttpError(502, 'BOOK_PROVIDER', '生成或审核未完成，保留安全素材。');
       }
       budget.finish(receipt, 'estimated', result.requestId, result.units ?? units);
