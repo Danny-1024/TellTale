@@ -13,7 +13,12 @@ import {
   WebSocketPair,
 } from 'miniflare';
 import { createRequire } from 'node:module';
-import { verifyLearning, verifyAccounts, verifyClass } from './family-browser-client.mjs';
+import {
+  verifyLearning,
+  verifyAccounts,
+  verifyClass,
+  verifyEphemeralSample,
+} from './family-browser-client.mjs';
 
 // 打包正式入口，避免使用本地固定身份的演示适配器。
 export function createFamilyWorker(t, extras = {}) {
@@ -60,6 +65,21 @@ test(
   async (t) => {
     const mf = createFamilyWorker(t);
     await verifyAccounts('https://telltale.test', (url, options) => mf.dispatchFetch(url, options));
+  },
+);
+test(
+  '拒绝长期学习记录后可上独立示例课，不写入档案、不接受录音或自编故事',
+  { timeout: 90000 },
+  async (t) => {
+    const mf = createFamilyWorker(t, {
+      bindings: { OPENAI_SPEECH_API_KEY: 'isolated' },
+      outboundService: async () => {
+        throw new Error('不留档示例不能调用外部服务');
+      },
+    });
+    await verifyEphemeralSample('https://telltale.test', (url, options) =>
+      mf.dispatchFetch(url, options),
+    );
   },
 );
 test('课程真实作答写入指定儿童，拒绝手工完成及跨档案继承', { timeout: 90000 }, async (t) => {

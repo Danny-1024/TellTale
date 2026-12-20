@@ -29,6 +29,7 @@ export function useCourse() {
   async function openClass(settings: CourseSnapshot['settings']) {
     const pin = classCode.value;
     classCode.value = '';
+    if (sampleOnly.value) return api.createSampleSession(settings, pin);
     return api.createSession(settings, pin, groupSize.value === '' ? undefined : groupSize.value);
   }
   const stage = ref('home');
@@ -72,6 +73,10 @@ export function useCourse() {
   const playback = ref<'audio' | 'speech' | null>(null);
   const route = useRoute();
   const router = useRouter();
+  // 创建后只信任服务端返回的课堂类型，刷新或改动地址栏都不能开启额外能力。
+  const sampleOnly = computed(() =>
+    session.value ? session.value.kind === 'sample' : route.query.mode === 'trial',
+  );
   const adoptNextSuggestion = ref(false);
   const nextLessonSuggestion = ref('');
   const chosen = ref<'sample' | 'custom' | null>(null);
@@ -257,6 +262,15 @@ export function useCourse() {
       move('setup');
       return;
     }
+    if (
+      result.session.kind === 'sample' &&
+      result.session.phase === 'prepare' &&
+      result.session.mode === 'adult'
+    ) {
+      chosen.value = 'sample';
+      move('setup');
+      return;
+    }
     if (fromRefresh && result.session.mode === 'child') {
       move('recover');
       return;
@@ -279,6 +293,13 @@ export function useCourse() {
   }
   async function create() {
     await act(async () => {
+      if (sampleOnly.value) {
+        const selectedSettings = { ...settings.value };
+        if (!session.value) await apply(await openClass(selectedSettings));
+        await apply(await api.command('sample', { sampleId: sampleId.value }));
+        settings.value = selectedSettings;
+        return;
+      }
       const book = session.value?.kind === 'family' ? null : courseEntry(route.query).sampleId;
       if (isClassicStoryId(book)) {
         // 首页已选择书目，保存本次显示设置后直接进入该书的成人审核。
@@ -716,7 +737,11 @@ export function useCourse() {
         error.value = cause instanceof Error ? cause.message : '无法读取课程。';
     } finally {
       loading.value = false;
-      if (!session.value && (route.query.sample || route.query.mode === 'custom')) move('setup');
+      if (
+        !session.value &&
+        (sampleOnly.value || route.query.sample || route.query.mode === 'custom')
+      )
+        move('setup');
     }
     document.addEventListener('visibilitychange', background);
     window.addEventListener('pagehide', stopAudio);
@@ -774,6 +799,7 @@ export function useCourse() {
     helpNotice,
     proof,
     classCode,
+    sampleOnly,
     groupSize,
     downloadPreview,
     stage,

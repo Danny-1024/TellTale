@@ -22,6 +22,7 @@ const {
   helpNotice,
   proof,
   classCode,
+  sampleOnly,
   groupSize,
   downloadPreview,
   stage,
@@ -379,7 +380,11 @@ function matchAnswer(item: StoryExercise, id: string) {
       <section v-else-if="stage === 'setup'" class="paper-card">
         <p class="eyebrow">{{ selectedClassic ? '成人准备' : '成人准备 · 1 / 2' }}</p>
         <h1 data-title tabindex="-1">{{ title }}</h1>
-        <p v-if="selectedClassic">《{{ selectedClassic.title }}》 · 选择本课的学习支持。</p>
+        <p v-if="sampleOnly" class="notice">
+          不留档示例课 ·
+          只使用已准备好的故事、配图和朗读。结束后会清理本课，请先把作品下载到自己的设备。
+        </p>
+        <p v-else-if="selectedClassic">《{{ selectedClassic.title }}》 · 选择本课的学习支持。</p>
         <p v-else>选择适合本课的学习支持，然后准备故事。</p>
         <p v-if="session?.kind === 'family'" class="notice">
           家庭课程 · 本课记录仅保存到已选择的儿童档案。<span
@@ -393,7 +398,9 @@ function matchAnswer(item: StoryExercise, id: string) {
         </p>
         <form @submit.prevent="create">
           <fieldset
-            v-if="session?.kind !== 'family' && session?.phase !== 'prepare'"
+            v-if="
+              session?.kind !== 'family' && session?.phase !== 'prepare' && !(sampleOnly && session)
+            "
             class="settings"
           >
             <legend>临时课堂成人验证</legend>
@@ -411,7 +418,7 @@ function matchAnswer(item: StoryExercise, id: string) {
                 aria-describedby="class-code-tip"
               />
             </label>
-            <label
+            <label v-if="!sampleOnly"
               >本课参与人数（选填）<input
                 v-model.number="groupSize"
                 type="number"
@@ -420,7 +427,7 @@ function matchAnswer(item: StoryExercise, id: string) {
                 step="1"
                 inputmode="numeric"
             /></label>
-            <p class="small">仅供本课匿名小组摘要使用，请勿输入个人信息。</p>
+            <p v-if="!sampleOnly" class="small">仅供本课匿名小组摘要使用，请勿输入个人信息。</p>
             <p id="class-code-tip" class="small">
               请成人设置并记好口令。返回成人设置和清理课堂时需要验证，连续输错五次会锁定十分钟。请勿使用生日或其他账户密码。
             </p>
@@ -449,17 +456,21 @@ function matchAnswer(item: StoryExercise, id: string) {
           </fieldset>
           <details
             v-if="
-              !selectedClassic &&
-              !session?.familyPreparation?.reviewWords.length &&
-              chosen !== 'custom'
+              sampleOnly ||
+              (!selectedClassic &&
+                !session?.familyPreparation?.reviewWords.length &&
+                chosen !== 'custom')
             "
             class="adult-samples"
           >
             <summary>本课示例 · {{ preparedSample.title }}（可更换）</summary>
-            <p>孩子只会看到你准备的这一个示例。经典故事也可从首页直接打开。</p>
+            <p v-if="sampleOnly">请选择一本示例，审核后交给孩子。</p>
+            <p v-else>孩子只会看到你准备的这一个示例。经典故事也可从首页直接打开。</p>
             <div class="sample-grid" role="group" aria-label="选择本课示例">
               <button
-                v-for="item in SAMPLE_CATALOG.filter((item) => !isClassicStoryId(item.id))"
+                v-for="item in SAMPLE_CATALOG.filter(
+                  (item) => sampleOnly || !isClassicStoryId(item.id),
+                )"
                 :key="item.id"
                 type="button"
                 class="sample-card paper-card"
@@ -477,7 +488,9 @@ function matchAnswer(item: StoryExercise, id: string) {
             本课最多保留4小时，连续15分钟无活动后结束。未提交的选择只保留在当前页面；关闭或刷新页面后需要成人重新进入。
           </p>
           <button class="button primary" :disabled="busy">
-            {{ busy ? '正在准备…' : selectedClassic ? '审核这本故事' : '继续准备故事' }}
+            {{
+              busy ? '正在准备…' : selectedClassic || sampleOnly ? '审核这本故事' : '继续准备故事'
+            }}
           </button>
         </form>
       </section>
@@ -1012,8 +1025,12 @@ function matchAnswer(item: StoryExercise, id: string) {
               ><input v-model="checks[index]" type="checkbox" />{{ label }}</label
             >
             <div class="action-row">
-              <button class="button outline" :disabled="busy" @click="move('input')">
-                重新准备故事</button
+              <button
+                class="button outline"
+                :disabled="busy"
+                @click="move(sampleOnly ? 'setup' : 'input')"
+              >
+                {{ sampleOnly ? '换一本示例' : '重新准备故事' }}</button
               ><button
                 class="button primary"
                 :disabled="
@@ -1406,7 +1423,7 @@ function matchAnswer(item: StoryExercise, id: string) {
         <p class="soft small">
           结果仅描述本课匿名练习。每次提交均保留原始条件，不代表个人长期掌握程度。
         </p>
-        <section class="paper-card">
+        <section v-if="!sampleOnly" class="paper-card">
           <h2>下一课可以这样准备</h2>
           <p>{{ session.summary.suggestion }}</p>
           <label class="check">

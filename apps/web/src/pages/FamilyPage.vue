@@ -73,7 +73,7 @@ function clearAccount() {
   model.clear();
 }
 async function accountAction(
-  action: 'register' | 'join' | 'login' | 'invite' | 'revoke' | 'logout',
+  action: 'register' | 'join' | 'login' | 'invite' | 'revoke' | 'logout' | 'trial',
 ) {
   if (accountBusy.value) return;
   const generation = ++accountGeneration;
@@ -82,9 +82,13 @@ async function accountAction(
   const code = enteredCode.value.trim();
   enteredCode.value = '';
   try {
-    if (action === 'logout') {
+    if (action === 'logout' || action === 'trial') {
+      // 临时示例与家庭会话分开。退出成功才切换页面，不把家庭 ID、验证码或昵称传进课堂。
       await api.logout();
-      if (generation === accountGeneration) clearAccount();
+      if (generation !== accountGeneration) return;
+      clearAccount();
+      if (action === 'trial')
+        await router.push({ path: '/course', query: { mode: 'trial', sample: 'park-morning' } });
       return;
     }
     if (action === 'invite' || action === 'revoke') {
@@ -589,7 +593,10 @@ const startLabels = { new: '刚刚开始', words: '认识一些词语', sentence
       </form>
       <div class="action-row">
         <button class="button outline" :disabled="busy" @click="model.load">重新读取</button>
-        <RouterLink class="button primary" to="/course">使用临时课堂</RouterLink>
+        <RouterLink class="button primary" to="/course?mode=trial&sample=park-morning"
+          >体验不留档示例课</RouterLink
+        >
+        <RouterLink class="button outline" to="/course">使用机构临时课堂</RouterLink>
       </div>
     </section>
     <section v-else-if="!family" class="paper-card">
@@ -632,6 +639,20 @@ const startLabels = { new: '刚刚开始', words: '认识一些词语', sentence
           退出登录
         </button>
       </div>
+      <section v-if="!family.consents.learningRecords.granted" class="paper-card">
+        <h2>先上一节不留档的示例课</h2>
+        <p>
+          无需开启学习记录或添加儿童。退出家庭后，使用单独的六位课堂口令。示例课可以听读、练习和下载作品，结束后清理，不使用录音或自编故事。
+        </p>
+        <p v-if="issuedCode" class="small">请先保存上方的个人登录码并确认，方便以后重新登录。</p>
+        <button
+          class="button outline"
+          :disabled="accountBusy || busy || Boolean(pending) || Boolean(issuedCode)"
+          @click="accountAction('trial')"
+        >
+          退出家庭，体验示例课
+        </button>
+      </section>
       <section class="family-profiles" aria-labelledby="profiles-title">
         <aside class="family-index">
           <h2 id="profiles-title">儿童档案</h2>

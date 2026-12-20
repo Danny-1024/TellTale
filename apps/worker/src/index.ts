@@ -354,7 +354,7 @@ export default {
             ...(data.kind !== 'family'
               ? {
                   classLock: createClassLock(await digest(data.adultCode), slot),
-                  ...(data.groupSize ? { groupSize: data.groupSize } : {}),
+                  ...(data.kind === 'class' && data.groupSize ? { groupSize: data.groupSize } : {}),
                 }
               : {}),
             id,

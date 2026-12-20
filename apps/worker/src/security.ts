@@ -17,10 +17,16 @@ export const settingsSchema = z.strictObject({
 });
 export const createSchema = z.discriminatedUnion('kind', [
   z.strictObject({
-    kind: z.enum(['sample', 'class']),
+    kind: z.literal('class'),
     settings: settingsSchema,
     adultCode: z.string().regex(/^\d{6}$/),
     groupSize: z.number().int().min(1).max(1000).optional(),
+  }),
+  z.strictObject({
+    // 个人不留档体验不收集小组人数，也不接受儿童档案编号或复习记录。
+    kind: z.literal('sample'),
+    settings: settingsSchema,
+    adultCode: z.string().regex(/^\d{6}$/),
   }),
   z.strictObject({
     kind: z.literal('family'),
