@@ -27,6 +27,8 @@
   },
   "scripts": {
     "generate": "tsx scripts/generate.mjs",
+    "openapi": "tsx scripts/openapi.mjs",
+    "openapi:check": "tsx scripts/openapi.mjs --check",
     "generate:check": "tsx scripts/generate.mjs --check",
     "build": "pnpm generate:check && tsc -p tsconfig.build.json && node scripts/copy-generated.mjs && node scripts/prepare-artwork.mjs",
     "typecheck": "tsc --noEmit",

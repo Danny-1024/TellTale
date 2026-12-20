@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+import { contractTransport } from './contract-transport.mjs';
 import { completion } from './fixtures/isolated-completion.mjs';
 import { workerModules } from './worker-modules.mjs';
 import assert from 'node:assert/strict';
@@ -14,6 +16,7 @@ import {
 } from 'miniflare';
 import { createRequire } from 'node:module';
 import {
+  client,
   verifyLearning,
   verifyAccounts,
   verifyClass,
@@ -64,7 +67,7 @@ test(
   { timeout: 90000 },
   async (t) => {
     const mf = createFamilyWorker(t);
-    await verifyAccounts('https://telltale.test', (url, options) => mf.dispatchFetch(url, options));
+    await verifyAccounts('https://telltale.test', contractTransport(mf, t));
   },
 );
 test(
@@ -77,14 +80,12 @@ test(
         throw new Error('不留档示例不能调用外部服务');
       },
     });
-    await verifyEphemeralSample('https://telltale.test', (url, options) =>
-      mf.dispatchFetch(url, options),
-    );
+    await verifyEphemeralSample('https://telltale.test', contractTransport(mf, t));
   },
 );
 test('课程真实作答写入指定儿童，拒绝手工完成及跨档案继承', { timeout: 90000 }, async (t) => {
   const mf = createFamilyWorker(t);
-  await verifyLearning('https://telltale.test', (url, options) => mf.dispatchFetch(url, options));
+  await verifyLearning('https://telltale.test', contractTransport(mf, t));
 });
 test('容器传入的本地 HTTP 请求仍然设置 Secure 及主机限制', { timeout: 90000 }, async (t) => {
   const mf = createFamilyWorker(t, { bindings: { TELLTALE_SECURE_COOKIES: '1' } });
@@ -147,7 +148,7 @@ test(
       },
     });
     const origin = 'https://telltale.test';
-    await verifyLearning(origin, (url, options) => mf.dispatchFetch(url, options), {
+    await verifyLearning(origin, contractTransport(mf, t), {
       async prepare({ req, command }) {
         // 用自编内容验证合成和失败重试，示例在任何配置下都不调用实时服务。
         await command('generate', {
@@ -233,7 +234,7 @@ test(
     });
     await verifyClass(
       'https://telltale.test',
-      (url, options) => mf.dispatchFetch(url, options),
+      contractTransport(mf, t),
       file.toBuffer(),
       async ({ command, lesson, review }) => {
         assert.equal(review.narration, undefined);
@@ -255,5 +256,128 @@ test(
       },
     );
     assert.equal(asr, 1);
+  },
+);
+
+test(
+  '公开操作核对健康、会话、邀请撤销、家庭录音、取消、编辑、重点词与配图',
+  { timeout: 90000 },
+  async (t) => {
+    // 使用真实 Worker 和课堂门禁，模型仅以受控响应复现取消竞态。不能作为供应商连通证据。
+    const mf = createFamilyWorker(t, {
+      bindings: {
+        DEEPSEEK_API_KEY: 'isolated',
+        OPENAI_SPEECH_API_KEY: 'isolated',
+        TELLTALE_LOCAL_ILLUSTRATIONS: '1',
+      },
+      outboundService: async (request) => {
+        if (request.url === 'https://api.openai.com/v1/audio/transcriptions')
+          return WorkerResponse.json({ text: '公园里有一只小猫和一只小狗。' });
+        assert.equal(request.url, 'https://api.deepseek.com/chat/completions');
+        const payload = await request.json();
+        if (payload.temperature === 0)
+          return WorkerResponse.json({
+            id: 'check',
+            choices: [
+              {
+                finish_reason: 'stop',
+                message: { content: JSON.stringify({ input: 'pass', lesson: 'pass' }) },
+              },
+            ],
+          });
+        await delay(200);
+        return completion(WorkerResponse);
+      },
+    });
+    const transport = contractTransport(mf, t);
+    const origin = 'https://telltale.test';
+    for (const route of ['live', 'ready'])
+      for (const method of ['GET', 'HEAD']) {
+        const reply = await transport(origin + '/health/' + route, { method });
+        assert.equal(reply.status, 200);
+        await reply.arrayBuffer();
+      }
+    const parent = client(origin, transport),
+      req = parent.request;
+    const action = (name, data) => req('course/' + name, { operationId: randomUUID(), ...data });
+    const ready = async () => {
+      for (let i = 0; i < 120; i++) {
+        const {
+          session: { job },
+        } = await req('session');
+        if (job.status === 'ready') return;
+        assert(!['failed', 'cancelled'].includes(job.status), job.error);
+        await delay(100);
+      }
+      assert.fail('任务未及时完成');
+    };
+    await req('capabilities');
+    await req('family/session', { action: 'register' }, 201);
+    try {
+      await req('family/session');
+      await req('family/invitations', {}, 200, { verify: true });
+      const result = await req('family/invitations', undefined, 200, {
+        method: 'DELETE',
+        verify: true,
+      });
+      assert(result.revoked);
+      await parent.consent('learningRecords');
+      await parent.consent('adultVoice');
+      const childId = await parent.child('公园示例');
+      await req(
+        'session',
+        {
+          kind: 'family',
+          settings: { showChinese: true, volume: 0.3, reduceMotion: true },
+          childId,
+        },
+        201,
+      );
+      await req('course/heartbeat', {});
+      const { WaveFile } = createRequire(path.resolve('apps/worker/package.json'))('wavefile');
+      const file = new WaveFile();
+      file.fromScratch(1, 16000, '16', new Int16Array(16000).fill(190));
+      const draft = await req('family/speech/asr', file.toBuffer(), 200, {
+        binary: true,
+        headers: {
+          'Content-Type': 'audio/wav',
+          'X-Voice-Confirmed': '1',
+          'X-Audio-Duration-Ms': '1000',
+        },
+      });
+      const start = await action('generate', {
+        source: draft.text + '它们一起去找球。',
+        confirmed: true,
+        difficulty: 'L',
+      });
+      const stop = await action('cancel', { jobId: start.session.job.id });
+      assert.equal(stop.session.job.status, 'cancelled');
+      await action('generate', {
+        source: draft.text + '它们又一起去找大树下面的球。',
+        confirmed: true,
+        difficulty: 'L',
+      });
+      await ready();
+      const original = await req('course/review');
+      await action('edit', {
+        revision: original.lesson.revision,
+        raw: { ...original.raw, title: '新的公园游戏' },
+      });
+      const edited = await req('course/review');
+      await action('focus', {
+        revision: edited.lesson.revision,
+        wordIds: edited.lesson.words.slice(0, 3).map((w) => w.id),
+      });
+      const focused = await req('course/review');
+      await action('illustrate', { revision: focused.lesson.revision, confirmed: true });
+      await ready();
+      const reviewed = await req('course/review');
+      const picture = reviewed.lesson.sentences[0].imageUrl;
+      const image = await req(picture.slice('/api/v1/'.length));
+      assert(image.byteLength > 1024);
+      await req('course/close', {});
+    } finally {
+      await parent.remove();
+    }
   },
 );

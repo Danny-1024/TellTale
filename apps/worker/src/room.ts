@@ -1,3 +1,4 @@
+import { courseRequests } from './course-requests';
 import { checkLessonText, SAFETY_POLICY, type SafetyReceipt } from './text-safety';
 import { localImage } from './illustration-local';
 import { guidance, learningEvidence, meaningKey, type FamilyCourse } from './learning';
@@ -18,13 +19,7 @@ import type {
   MistakeReview,
   ReviewContent,
 } from '@telltale/contracts';
-import {
-  createContent,
-  generatedSchema,
-  SAMPLE_IDS,
-  sampleContent,
-  type GeneratedStory,
-} from './content';
+import { createContent, sampleContent, type GeneratedStory } from './content';
 import { generateStory, ProviderError } from './provider';
 import {
   CourseImages,
@@ -40,14 +35,7 @@ import {
 } from './openai-images';
 import { focusExercises } from './focus';
 import { wordPracticeResults } from './report';
-import {
-  equalToken,
-  HttpError,
-  randomToken,
-  requireCondition,
-  settingsSchema,
-  uuid,
-} from './security';
+import { equalToken, HttpError, randomToken, requireCondition, uuid } from './security';
 
 interface RoomState {
   id: string;
@@ -106,15 +94,6 @@ interface Identity {
 const LEASE = 15 * 60_000;
 const TOTAL = 4 * 60 * 60_000;
 const bodyWithOperation = z.object({ operationId: uuid });
-const answerSchema = z.strictObject({
-  operationId: uuid,
-  revision: z.number().int(),
-  exerciseId: uuid,
-  leftId: uuid.nullable(),
-  optionId: uuid.nullable(),
-  skip: z.boolean(),
-  review: z.boolean().default(false),
-});
 
 function mistakeReviews(state: RoomState): MistakeReview[] {
   // 配对题按左侧词语分别回顾，普通练习的错误与回顾提交分别保留。
@@ -536,7 +515,7 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
       return Response.json({ session: this.snapshot(state, identity.runtime), csrf: state.csrf });
     if (action === 'adopt') {
       adult();
-      z.strictObject({}).parse(input);
+      courseRequests.adopt.parse(input);
       requireCondition(
         state.family && state.phase === 'finished' && state.archived,
         409,
@@ -642,7 +621,7 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
       });
     }
     if (action === 'unlock') {
-      z.strictObject({}).parse(input);
+      courseRequests.unlock.parse(input);
       if (state.classLock && state.mode === 'child')
         validateClassLock(state.classLock, identity.adultProof ?? '', () => this.save(state));
       if (state.family && state.mode === 'child') {
@@ -668,6 +647,7 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
       return Response.json({ session: this.snapshot(state, '') });
     }
     if (action === 'heartbeat') {
+      courseRequests.heartbeat.parse(input);
       if (state.mode === 'child') child();
       state.leaseUntil = Math.min(Date.now() + LEASE, state.expiresAt);
       this.save(state);
@@ -681,6 +661,7 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
       return Response.json({ expiresAt: state.leaseUntil });
     }
     if (action === 'close') {
+      courseRequests.close.parse(input);
       if (state.family || state.classLock) adult();
       if (state.mode === 'child') child();
       await this.retire(state);
@@ -724,12 +705,7 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
     if (action === 'sample') {
       adult();
       // 缺省仍打开原来的公园示例，已有调用不需要额外字段。
-      const data = z
-        .strictObject({
-          operationId: uuid,
-          sampleId: z.enum(SAMPLE_IDS).default('park-morning'),
-        })
-        .parse(input);
+      const data = courseRequests.sample.parse(input);
       requireCondition(
         state.phase !== 'learning' && !['queued', 'running'].includes(state.job?.status ?? ''),
         409,
@@ -756,14 +732,7 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
       value = { session: this.snapshot(state, '') };
     } else if (action === 'generate') {
       adult();
-      const data = z
-        .strictObject({
-          operationId: uuid,
-          source: z.string(),
-          difficulty: z.enum(['L', 'M', 'H']),
-          confirmed: z.literal(true),
-        })
-        .parse(input);
+      const data = courseRequests.generate.parse(input);
       const storyInput = inspectStoryInput(data.source);
       if (storyInput.issue)
         throw new HttpError(400, storyInput.issue.code, storyInput.issue.message);
@@ -859,7 +828,7 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
       value = { session: this.snapshot(state, '') };
     } else if (action === 'cancel') {
       adult();
-      const data = z.strictObject({ operationId: uuid, jobId: uuid }).parse(input);
+      const data = courseRequests.cancel.parse(input);
       requireCondition(
         state.job?.id === data.jobId && ['queued', 'running'].includes(state.job.status),
         409,
@@ -878,9 +847,7 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
       value = { session: this.snapshot(state, '') };
     } else if (action === 'illustrate') {
       adult();
-      const data = z
-        .strictObject({ operationId: uuid, revision: z.number().int(), confirmed: z.literal(true) })
-        .parse(input);
+      const data = courseRequests.illustrate.parse(input);
       const lesson = state.content?.lesson;
       requireCondition(
         lesson?.source === 'custom' &&
@@ -980,13 +947,7 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
       value = { session: this.snapshot(state, '') };
     } else if (action === 'focus') {
       adult();
-      const data = z
-        .strictObject({
-          operationId: uuid,
-          revision: z.number().int(),
-          wordIds: z.array(uuid).min(2).max(3),
-        })
-        .parse(input);
+      const data = courseRequests.focus.parse(input);
       requireCondition(
         new Set(data.wordIds).size === data.wordIds.length,
         400,
@@ -1012,9 +973,7 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
       value = { session: this.snapshot(state, '') };
     } else if (action === 'edit') {
       adult();
-      const data = z
-        .strictObject({ operationId: uuid, revision: z.number().int(), raw: generatedSchema })
-        .parse(input);
+      const data = courseRequests.edit.parse(input);
       requireCondition(
         state.content?.lesson.source === 'custom' && state.phase === 'review',
         409,
@@ -1047,15 +1006,7 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
       value = { session: this.snapshot(state, '') };
     } else if (action === 'audio') {
       adult();
-      const data = z
-        .strictObject({
-          operationId: uuid,
-          lessonId: uuid,
-          revision: z.number().int(),
-          checks: z.array(z.literal(true)).length(5),
-          confirmed: z.literal(true),
-        })
-        .parse(input);
+      const data = courseRequests.audio.parse(input);
       const canPrepare = () => {
         const lesson = state.content?.lesson;
         requireCondition(
@@ -1152,14 +1103,7 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
       value = { session: this.snapshot(state, '') };
     } else if (action === 'approve') {
       adult();
-      const data = z
-        .strictObject({
-          operationId: uuid,
-          revision: z.number().int(),
-          checks: z.array(z.literal(true)).length(5),
-          settings: settingsSchema,
-        })
-        .parse(input);
+      const data = courseRequests.approve.parse(input);
       requireCondition(
         state.content && state.phase === 'review',
         409,
@@ -1235,22 +1179,7 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
     } else if (action === 'event') {
       child();
       requireCondition(state.phase === 'learning', 409, 'RUN_FINISHED', '本课已结束。');
-      const data = z
-        .strictObject({
-          operationId: uuid,
-          kind: z.enum([
-            'sentence',
-            'word',
-            'favorite',
-            'unfavorite',
-            'hint',
-            'adultHelp',
-            'replay',
-            'rest',
-          ]),
-          targetId: z.string().max(36),
-        })
-        .parse(input);
+      const data = courseRequests.event.parse(input);
       const lesson = state.content!.lesson;
       const allowed =
         data.kind === 'rest' ||
@@ -1275,7 +1204,7 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
     } else if (action === 'answer') {
       child();
       requireCondition(state.phase === 'learning', 409, 'RUN_FINISHED', '本课已结束。');
-      const data = answerSchema.parse(input);
+      const data = courseRequests.answer.parse(input);
       const lesson = state.content!.lesson;
       requireCondition(
         lesson.revision === data.revision,
@@ -1359,9 +1288,7 @@ export class CourseRoom extends DurableObject<IllustrationEnvironment> {
       };
     } else if (action === 'finish') {
       child();
-      const data = z
-        .strictObject({ operationId: uuid, reason: z.enum(['completed', 'early']) })
-        .parse(input);
+      const data = courseRequests.finish.parse(input);
       requireCondition(state.phase === 'learning', 409, 'RUN_FINISHED', '本课已经结束。');
       if (data.reason === 'completed') {
         const all = state.content!.lesson.exercises.every((exercise) =>
