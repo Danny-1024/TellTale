@@ -45,9 +45,44 @@ export class HttpError extends Error {
     public status: number,
     public code: string,
     message: string,
+    private readonly retryAfter?: number,
   ) {
     super(message);
   }
+  // 仅在服务能确定恢复时刻时返回等待秒数。课堂并发受限等需要主动关闭的情况不猜测时间。
+  toResponse(headers: Record<string, string>) {
+    return Response.json(
+      { error: { code: this.code, message: this.message } },
+      {
+        status: this.status,
+        headers:
+          this.retryAfter === undefined
+            ? headers
+            : { ...headers, 'Retry-After': String(this.retryAfter) },
+      },
+    );
+  }
+}
+
+// 同一固定窗口的多次拒绝指向同一时刻。用服务端时间向上取整，避免设备时间偏差与过早重试。
+export function requireQuota(retryAt: number, action: string, alternative = '') {
+  if (retryAt === 0) return;
+  const seconds = Math.max(1, Math.ceil((retryAt - Date.now()) / 1000));
+  const until = new Intl.DateTimeFormat('zh-CN', {
+    timeZone: 'Asia/Shanghai',
+    month: 'numeric',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  }).format(Math.ceil(retryAt / 1000) * 1000);
+  throw new HttpError(
+    429,
+    'RATE_LIMITED',
+    action + '过于频繁，请在北京时间 ' + until + ' 后重试。' + alternative,
+    seconds,
+  );
 }
 export function requireCondition(
   value: unknown,

@@ -12,6 +12,7 @@ import {
   randomToken,
   readJson,
   requireCondition,
+  requireQuota,
   uuid,
 } from './security';
 import type { IllustrationEnvironment } from './openai-images';
@@ -144,10 +145,10 @@ export default {
               'COURSE_REQUIRED',
               '请从家庭档案开始一节课。',
             );
-            const quota = await env.QUOTAS.getByName(
+            const retryAt = await env.QUOTAS.getByName(
               'speech:' + account.principal.familyId,
-            ).reserve('asr', 30, 3600000, crypto.randomUUID());
-            requireCondition(quota, 429, 'RATE_LIMITED', '转写次数过多，请稍后重试。');
+            ).reserveOrRetryAt('asr', 30, 3600000, crypto.randomUUID());
+            requireQuota(retryAt, '家庭转写', '也可以继续使用文字输入。');
           }
           return await familySpeechHttp(request, env, account, service, {
             async verifyCourse() {
@@ -297,13 +298,13 @@ export default {
             ? 'family:' + account!.principal.familyId
             : (request.headers.get('cf-connecting-ip') ?? 'local'),
         );
-        const quota = await env.QUOTAS.getByName(`creation:${ipHash}`).reserve(
+        const retryAt = await env.QUOTAS.getByName(`creation:${ipHash}`).reserveOrRetryAt(
           'creation',
           data.kind === 'family' ? 24 : 5,
           60 * 60_000,
           crypto.randomUUID(),
         );
-        requireCondition(quota, 429, 'RATE_LIMITED', '创建课程过于频繁，请稍后再试。');
+        requireQuota(retryAt, '创建课程');
         const id = crypto.randomUUID();
         const secret = randomToken();
         const family =
@@ -403,18 +404,13 @@ export default {
           }
           // 口令、来源和本课状态均通过后才消耗额度，转写后的二次检查不重复计数。
           if (!charged) {
-            const allowed = await env.QUOTAS.getByName('class-voice:' + id).reserve(
+            const retryAt = await env.QUOTAS.getByName('class-voice:' + id).reserveOrRetryAt(
               'asr',
               10,
               3600000,
               crypto.randomUUID(),
             );
-            requireCondition(
-              allowed,
-              429,
-              'RATE_LIMITED',
-              '本课转写次数达到上限，请继续使用文字输入。',
-            );
+            requireQuota(retryAt, '本课转写', '也可以继续使用文字输入。');
             charged = true;
           }
         });
@@ -476,11 +472,7 @@ export default {
         );
       return secured;
     } catch (error) {
-      if (error instanceof HttpError)
-        return Response.json(
-          { error: { code: error.code, message: error.message } },
-          { status: error.status, headers },
-        );
+      if (error instanceof HttpError) return error.toResponse(headers);
       if (error instanceof z.ZodError)
         return Response.json(
           { error: { code: 'INPUT_INVALID', message: '填写内容不符合要求，请检查后重试。' } },
