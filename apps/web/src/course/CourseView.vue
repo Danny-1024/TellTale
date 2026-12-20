@@ -1658,8 +1658,9 @@ function matchAnswer(item: StoryExercise, id: string) {
         <p>{{ instruction }}</p>
         <p v-if="helpNotice" role="status">{{ helpNotice }}</p>
         <p v-if="error" role="alert">{{ error }}</p>
-        <button class="button outline" @click="readInstruction">
-          {{ playback === 'speech' ? '停止朗读' : '重听步骤' }}
+        <p class="small">步骤由 AI 朗读</p>
+        <button class="button outline" type="button" @click="readInstruction">
+          {{ playback === 'instruction' ? '停止朗读' : '重听步骤' }}
         </button>
         <button
           v-if="stage === 'practice' && !exerciseDone"

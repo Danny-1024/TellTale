@@ -1,4 +1,5 @@
 import type { StoryLesson, PracticeReport } from '@telltale/contracts';
+import type { InstructionTrack } from './instructions';
 import { AESOP_ART_CREDIT, wordResultLabels, COURSE_AUDIO_PATH } from '@telltale/contracts';
 
 export function speechRate(difficulty: 'L' | 'M' | 'H'): number {
@@ -7,12 +8,14 @@ export function speechRate(difficulty: 'L' | 'M' | 'H'): number {
   return 1;
 }
 
+export type PlaybackKind = 'audio' | 'instruction' | 'speech';
+
 export class LessonAudio {
   private audio: HTMLAudioElement | null = null;
   private utterance: SpeechSynthesisUtterance | null = null;
   private pending: AbortController | null = null;
   private objectUrl: string | null = null;
-  constructor(private changed: (playing: boolean, kind: 'audio' | 'speech' | null) => void) {}
+  constructor(private changed: (playing: boolean, kind: PlaybackKind | null) => void) {}
   stop() {
     this.pending?.abort();
     this.pending = null;
@@ -25,15 +28,32 @@ export class LessonAudio {
       URL.revokeObjectURL(this.objectUrl);
       this.objectUrl = null;
     }
-    this.utterance = null;
-    if ('speechSynthesis' in globalThis) globalThis.speechSynthesis.cancel();
+    // 只中止本播放器发起的设备朗读，预录音频不需要浏览器提供语音包。
+    if (this.utterance) {
+      this.utterance = null;
+      globalThis.speechSynthesis.cancel();
+    }
     this.changed(false, null);
   }
-  async play(
+  // 中文指令只能从本地固定清单中选择。加载期间也允许停止，关闭帮助后迟到的事件必须失效。
+  playInstruction(track: InstructionTrack, volume: number, onError: () => void) {
+    return this.playMedia(track.audioUrl, volume, 1, 'instruction', undefined, onError);
+  }
+  play(
     url: string,
     volume: number,
     load?: (path: string, signal: AbortSignal) => Promise<Blob>,
     rate = 1,
+  ) {
+    return this.playMedia(url, volume, rate, 'audio', load);
+  }
+  private async playMedia(
+    url: string,
+    volume: number,
+    rate: number,
+    kind: 'audio' | 'instruction',
+    load?: (path: string, signal: AbortSignal) => Promise<Blob>,
+    onError?: () => void,
   ) {
     this.stop();
     const task = new AbortController();
@@ -58,15 +78,29 @@ export class LessonAudio {
         },
         { once: true },
       );
+      if (kind === 'instruction') {
+        this.changed(true, kind);
+        audio.addEventListener(
+          'error',
+          () => {
+            if (this.audio !== audio || this.pending !== task) return;
+            this.stop();
+            onError?.();
+          },
+          { once: true },
+        );
+      }
       await audio.play();
-      if (this.audio === audio && this.pending === task) this.changed(true, 'audio');
+      if (kind === 'audio' && this.audio === audio && this.pending === task)
+        this.changed(true, kind);
     } catch (cause) {
       if (this.pending !== task || task.signal.aborted) return;
       this.stop();
+      if (onError) return onError();
       throw cause;
     }
   }
-  // 由浏览器朗读固定指令或缺少音频的文字，切换任务和进入后台时由 stop 取消。
+  // 仅为缺少音频的旧版课堂保留设备朗读，切换任务和进入后台时由 stop 取消。
   // 没有语音时返回拒绝的 Promise，调用方可以继续保留文字学习。
   speak(
     text: string,

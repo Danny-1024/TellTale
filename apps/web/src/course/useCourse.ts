@@ -18,7 +18,14 @@ import {
   recordsLearningRest,
   STORY_PROMPTS,
 } from './experience';
-import { LessonAudio, renderBook, renderPracticeReport, speechRate } from './media';
+import { instructionFor } from './instructions';
+import {
+  LessonAudio,
+  renderBook,
+  renderPracticeReport,
+  speechRate,
+  type PlaybackKind,
+} from './media';
 import { type SampleId } from './sampleCatalog';
 
 export function useCourse() {
@@ -70,7 +77,7 @@ export function useCourse() {
     error = ref(''),
     loading = ref(true),
     playing = ref(false);
-  const playback = ref<'audio' | 'speech' | null>(null);
+  const playback = ref<PlaybackKind | null>(null);
   const route = useRoute();
   const router = useRouter();
   // 创建后只信任服务端返回的课堂类型，刷新或改动地址栏都不能开启额外能力。
@@ -177,9 +184,10 @@ export function useCourse() {
       stage.value,
     ),
   );
-  const instruction = computed(() =>
-    learningInstruction(stage.value, exercise.value?.type, exerciseDone.value),
+  const currentInstruction = computed(() =>
+    instructionFor(stage.value, exercise.value?.type, exerciseDone.value),
   );
+  const instruction = computed(() => currentInstruction.value.text);
   const resumeInstruction = computed(() =>
     learningInstruction(returnStage.value, exercise.value?.type, exerciseDone.value),
   );
@@ -436,17 +444,16 @@ export function useCourse() {
     });
   }
   async function readInstruction() {
-    if (playback.value === 'speech') return audio.stop();
+    if (playback.value === 'instruction') return audio.stop();
     helpNotice.value = '';
     if (settings.value.volume === 0) {
       helpNotice.value = '本课已静音，请阅读上方的步骤。';
       return;
     }
-    try {
-      await audio.speak(instruction.value, 0.9, 'zh-CN', settings.value.volume);
-    } catch (cause) {
-      helpNotice.value = cause instanceof Error ? cause.message : '无法朗读，请阅读上方的步骤。';
-    }
+    // 指令与课程共用一个播放器，进入休息、关闭帮助或切到后台都会中断播放。
+    await audio.playInstruction(currentInstruction.value, settings.value.volume, () => {
+      helpNotice.value = '步骤音频暂时无法播放，请阅读上方的文字，或请成人陪你看。';
+    });
   }
   async function speakText(text: string | null | undefined) {
     if (!text) return;
