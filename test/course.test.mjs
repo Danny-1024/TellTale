@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -114,6 +114,16 @@ test('real Workers course flow protects answers, persists state, grades attempts
     await stop();
     rmSync(directory, { recursive: true });
   });
+  // 公开静态资源找不到时可能回退到首页。逐字节核对许可，避免只检查 HTTP 状态。
+  for (const file of ['OFL-Nunito', 'LICENSE-APACHE-2.0']) {
+    const path = '/licenses/' + file;
+    const license = await fetch(origin + path);
+    assert.equal(license.status, 200);
+    assert.deepEqual(
+      Buffer.from(await license.arrayBuffer()),
+      readFileSync('apps/web/public' + path),
+    );
+  }
   const adult = client();
   await adult.request('session', { kind: 'class', adultCode: '523017', settings }, 403, {
     Origin: 'https://untrusted.example',

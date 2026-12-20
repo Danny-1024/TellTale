@@ -24,6 +24,10 @@ import { TELLTALE_VERSION } from '@telltale/contracts';
         2.0）绘制。
       </p>
       <p>
+        英语学习页和浏览器下载的作品使用 Nunito 字体，由 The Nunito Project Authors 提供。
+        <a href="/licenses/OFL-Nunito" download="OFL-Nunito.txt">下载 SIL 开放字体许可 1.1</a>。
+      </p>
+      <p>
         家庭成员可分别登录，为不同孩子保存课程、词语练习和作品。机构课堂只收集当课的匿名小组结果。
       </p>
       <p>
