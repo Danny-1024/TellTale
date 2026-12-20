@@ -71,6 +71,56 @@ test(
   },
 );
 test(
+  '家庭创建达到十户后按原窗口返回可重试时间，重复请求不延长，已注册成员仍可登录',
+  { timeout: 90000 },
+  async (t) => {
+    const mf = createFamilyWorker(t);
+    const origin = 'https://telltale.test';
+    const transport = contractTransport(mf, t);
+    const first = client(origin, transport);
+    await first.request('family/session', { action: 'register' }, 201);
+    await first.request('family/session', undefined, 200, { method: 'DELETE' });
+    // 用独立的临时 SQLite 目录验证窗口，在该目录中完整注册并注销各户，不改系统时间。
+    for (let i = 1; i < 10; i++) {
+      const member = client(origin, transport);
+      await member.request('family/session', { action: 'register' }, 201);
+      await member.remove();
+    }
+    const check = async () => {
+      const response = await mf.dispatchFetch(origin + '/api/v1/family/session', {
+        method: 'POST',
+        headers: { Origin: origin, 'X-TellTale-Request': '1', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'register' }),
+      });
+      assert.equal(response.status, 429);
+      assert.equal(response.headers.get('cache-control'), 'no-store');
+      assert(!response.headers.has('set-cookie'));
+      const retry = Number(response.headers.get('retry-after'));
+      assert(Number.isInteger(retry) && retry > 0 && retry <= 3600);
+      const { error } = await response.json();
+      assert.equal(error.code, 'RATE_LIMITED');
+      assert.match(error.message, /创建家庭.*北京时间.*\d{2}:\d{2}:\d{2}.*重试/);
+      return { retry, message: error.message };
+    };
+    // 另建本地短窗口，实等到期后重新准入。正式一小时窗口不变，也不操作线上配额。
+    const short = (await mf.getDurableObjectNamespace('QUOTAS')).getByName('test-window');
+    const earlier = await check();
+    const firstOp = randomUUID();
+    assert.equal(await short.reserveOrRetryAt('account', 1, 900, firstOp), 0);
+    assert(await short.reserve('account', 1, 900, firstOp));
+    const expires = await short.reserveOrRetryAt('account', 1, 900, randomUUID());
+    assert(expires > Date.now());
+    assert.equal(await short.reserveOrRetryAt('account', 1, 900, randomUUID()), expires);
+    await delay(1150);
+    assert(await short.reserve('account', 1, 900, randomUUID()));
+    const later = await check();
+    assert(later.retry < earlier.retry);
+    assert.equal(later.message, earlier.message);
+    await first.request('family/session', { action: 'login', code: first.code() }, 201);
+    await first.remove();
+  },
+);
+test(
   '拒绝长期学习记录后可上独立示例课，不写入档案、不接受录音或自编故事',
   { timeout: 90000 },
   async (t) => {

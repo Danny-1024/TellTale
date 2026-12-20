@@ -256,6 +256,7 @@ function route(method, endpoint, summary, options = {}) {
     parameters,
     responses: {
       [options.status ?? 200]: success,
+      ...(options.failureResponses ?? {}),
       default: { $ref: '#/components/responses/Failure' },
     },
   };
@@ -300,6 +301,20 @@ route('post', 'family/session', '创建、登录或加入一个家庭', {
   status: 201,
   result: account,
   description: '新登录码只显示一次。每位成人独立登录。',
+  // 创建、登录及加入按操作分开限额，时间来自实际窗口，不依赖发起请求的设备时钟。
+  failureResponses: {
+    429: {
+      description: '操作频率已达上限。提示中提供北京时间，等待后请手动重试。',
+      headers: {
+        'Retry-After': {
+          description: '距离可重试时刻的秒数。',
+          required: true,
+          schema: { type: 'integer', minimum: 1, maximum: 3600 },
+        },
+      },
+      content: asJson(ref('Error')),
+    },
+  },
 });
 route('get', 'family/session', '读取家庭登录状态', { security: family, result: account });
 route('delete', 'family/session', '退出家庭登录', {

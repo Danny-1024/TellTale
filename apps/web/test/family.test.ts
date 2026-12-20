@@ -39,6 +39,26 @@ test('默认传输保持浏览器fetch的全局接收者', async (t) => {
   assert.equal(await new FamilyApi().read(), null);
 });
 
+test('家庭限额拒绝时向界面保留服务端给出的北京时间，不自动重发', async (t) => {
+  // 测试只替换客户端传输，窗口长度和真实 429 另由 workerd 集成测试核对。
+  const message = '创建家庭过于频繁，请在北京时间 12月21日 06:12:35 后重试。';
+  const transport = t.mock.method(globalThis, 'fetch', async () =>
+    Response.json(
+      { error: { code: 'RATE_LIMITED', message } },
+      { status: 429, headers: { 'Retry-After': '53' } },
+    ),
+  );
+  await assert.rejects(
+    new FamilyApi().authenticate('register', ''),
+    (error: unknown) =>
+      error instanceof FamilyApiError &&
+      error.status === 429 &&
+      error.code === 'RATE_LIMITED' &&
+      error.message === message,
+  );
+  assert.equal(transport.mock.callCount(), 1);
+});
+
 test('隐藏或离页后迟到资料不能重新出现在界面', async () => {
   let finish!: (value: FamilySnapshot) => void;
   const api = client(snapshot());
