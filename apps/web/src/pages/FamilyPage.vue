@@ -1,7 +1,5 @@
 <script setup lang="ts">
 import { wordResultLabels } from '@telltale/contracts';
-import { useRouter } from 'vue-router';
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import type {
   ConsentKind,
   FamilyShare,
@@ -14,18 +12,30 @@ import {
   FAMILY_CONSENTS,
   FAMILY_POLICY_VERSION,
 } from '@telltale/contracts/family-options';
-import { FamilyApi, FamilyApiError } from '../family/api';
-import AdultProof from '../family/AdultProof.vue';
-import { familyModel } from '../family/model';
-import SitePage from './SitePage.vue';
-import WordHistory from '../family/WordHistory.vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { useRouter } from 'vue-router';
 import { takeReturningChild } from '../entry/session-events';
+import AdultProof from '../family/AdultProof.vue';
+import { FamilyApi, FamilyApiError } from '../family/api';
+import { familyModel } from '../family/model';
+import WordHistory from '../family/WordHistory.vue';
+import PublicShell from '../layouts/PublicShell.vue';
+import { UiAlert, UiBadge, UiButton, UiCard, UiField, UiIcon, UiModal, UiTabs } from '../ui';
 
 const proof = ref<InstanceType<typeof AdultProof>>();
 const api = new FamilyApi();
 api.confirmCode = async (purpose) => (await proof.value?.ask(purpose)) ?? '';
 const model = familyModel(api);
 const router = useRouter();
+
+const familyTab = ref<'profiles' | 'records' | 'consents' | 'data'>('profiles');
+const familyTabs = [
+  { id: 'profiles', label: '档案与开课' },
+  { id: 'records', label: '学习记录与复习' },
+  { id: 'consents', label: '逐项授权' },
+  { id: 'data', label: '分享与数据管理' },
+];
+
 const reviewKeys = ref<string[]>([]);
 const availableWords = computed(() => [
   ...new Map(
@@ -34,6 +44,7 @@ const availableWords = computed(() => [
       .flatMap((record) => record.wordEvidence.map((item) => [item.wordKey, item] as const)),
   ).values(),
 ]);
+
 async function startCourse() {
   if (!selectedId.value || dirty.value || dataBusy.value) return;
   dataBusy.value = true;
@@ -47,22 +58,24 @@ async function startCourse() {
       cause instanceof FamilyApiError &&
       cause.code === 'COURSE_ACTIVE'
     ) {
-      // 保留原课程及儿童归属，必须由成人明确结束后才能切换。
       await router.push('/course?mode=family');
-    } else if (token === recordsGeneration)
+    } else if (token === recordsGeneration) {
       recordsError.value = cause instanceof Error ? cause.message : '课程暂时无法开始。';
+    }
   } finally {
     dataBusy.value = false;
   }
 }
-const enteredCode = ref(''),
-  issuedCode = ref(''),
-  invitation = ref(''),
-  accountError = ref(''),
-  accountBusy = ref(false),
-  recordsOpen = ref(false);
+
+const enteredCode = ref('');
+const issuedCode = ref('');
+const invitation = ref('');
+const accountError = ref('');
+const accountBusy = ref(false);
+const recordsOpen = ref(false);
 let viewTimer: ReturnType<typeof setTimeout> | undefined;
 let accountGeneration = 0;
+
 function clearAccount() {
   accountGeneration++;
   accountBusy.value = false;
@@ -72,6 +85,7 @@ function clearAccount() {
   closeRecords();
   model.clear();
 }
+
 async function accountAction(
   action: 'register' | 'join' | 'login' | 'invite' | 'revoke' | 'logout' | 'trial',
 ) {
@@ -83,12 +97,12 @@ async function accountAction(
   enteredCode.value = '';
   try {
     if (action === 'logout' || action === 'trial') {
-      // 临时示例与家庭会话分开。退出成功才切换页面，不把家庭 ID、验证码或昵称传进课堂。
       await api.logout();
       if (generation !== accountGeneration) return;
       clearAccount();
-      if (action === 'trial')
+      if (action === 'trial') {
         await router.push({ path: '/course', query: { mode: 'trial', sample: 'park-morning' } });
+      }
       return;
     }
     if (action === 'invite' || action === 'revoke') {
@@ -101,12 +115,14 @@ async function accountAction(
     issuedCode.value = result;
     await model.load();
   } catch (cause) {
-    if (generation === accountGeneration)
+    if (generation === accountGeneration) {
       accountError.value = cause instanceof Error ? cause.message : '操作未完成。';
+    }
   } finally {
     if (generation === accountGeneration) accountBusy.value = false;
   }
 }
+
 function closeRecords() {
   if (viewTimer) clearTimeout(viewTimer);
   api.closeRecords();
@@ -128,10 +144,11 @@ function closeRecords() {
   shareScope.value = 'course';
   dataNotice.value = '';
 }
+
 async function openRecords() {
   closeRecords();
-  const id = selectedId.value,
-    generation = recordsGeneration;
+  const id = selectedId.value;
+  const generation = recordsGeneration;
   try {
     await api.openRecords(id);
     if (generation !== recordsGeneration || id !== selectedId.value) return;
@@ -139,10 +156,12 @@ async function openRecords() {
     viewTimer = setTimeout(closeRecords, 600000);
     await loadRecords();
   } catch (cause) {
-    if (generation === recordsGeneration)
+    if (generation === recordsGeneration) {
       recordsError.value = cause instanceof Error ? cause.message : '无法打开记录。';
+    }
   }
 }
+
 const {
   family,
   selectedId,
@@ -157,31 +176,34 @@ const {
   pending,
   dirty,
 } = model;
-const records = ref<LearningRecord[]>([]),
-  reviews = ref<ReviewItem[]>([]),
-  suggestion = ref<FamilySuggestion | null>(null),
-  shares = ref<FamilyShare[]>([]),
-  recordsBusy = ref(false),
-  recordsError = ref(''),
-  shareRecipient = ref(''),
-  shareDays = ref(7),
-  shareToken = ref(''),
-  shareCode = ref(''),
-  activeShare = ref(''),
-  shareScope = ref<'course' | 'words' | 'artwork'>('course'),
-  selectedRecords = ref<string[]>([]),
-  artworkRecord = ref(''),
-  fromDate = ref(''),
-  toDate = ref(''),
-  wordFilter = ref(''),
-  dataBusy = ref(false),
-  dataNotice = ref('');
+
+const records = ref<LearningRecord[]>([]);
+const reviews = ref<ReviewItem[]>([]);
+const suggestion = ref<FamilySuggestion | null>(null);
+const shares = ref<FamilyShare[]>([]);
+const recordsBusy = ref(false);
+const recordsError = ref('');
+const shareRecipient = ref('');
+const shareDays = ref(7);
+const shareToken = ref('');
+const shareCode = ref('');
+const activeShare = ref('');
+const shareScope = ref<'course' | 'words' | 'artwork'>('course');
+const selectedRecords = ref<string[]>([]);
+const artworkRecord = ref('');
+const fromDate = ref('');
+const toDate = ref('');
+const wordFilter = ref('');
+const dataBusy = ref(false);
+const dataNotice = ref('');
+
 const dayFormat = new Intl.DateTimeFormat('sv-SE', {
   timeZone: 'Asia/Shanghai',
   year: 'numeric',
   month: '2-digit',
   day: '2-digit',
 });
+
 const withinDates = computed(() =>
   records.value.filter((row) => {
     const day = dayFormat.format(new Date(row.finishedAt));
@@ -217,61 +239,62 @@ const shareSummary = computed(() =>
       ? '按当前起止日期分享全部词语记录，包含每次练习的支持条件和次数。'
       : '仅分享勾选课程的英中句子、完成时间和作答次数。',
 );
+
 watch([fromDate, toDate, shareScope, wordFilter], () => {
   selectedRecords.value = [];
   artworkRecord.value = '';
 });
+
 let recordsGeneration = 0;
-const modal = ref<HTMLDialogElement | null>(null),
-  confirmation = ref('');
+const confirmation = ref('');
 let confirmed: (() => void | Promise<void>) | null = null;
-let trigger: HTMLElement | null = null;
-async function ask(text: string, action: () => void | Promise<void>) {
+
+function ask(text: string, action: () => void | Promise<void>) {
   if (busy.value || pending.value) return;
-  trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   confirmation.value = text;
   confirmed = action;
-  await nextTick();
-  modal.value?.showModal();
-  modal.value?.querySelector<HTMLElement>('button')?.focus();
 }
+
 function cancel() {
-  modal.value?.close();
   confirmed = null;
   confirmation.value = '';
-  trigger?.focus();
 }
+
 function confirm() {
   const action = confirmed;
   cancel();
   void action?.();
 }
+
 function choose(id: string) {
   if (dirty.value) void ask('尚未保存的昵称和设置将丢弃，是否切换？', () => model.resetDraft(id));
   else model.resetDraft(id);
 }
+
 function changeConsent(kind: ConsentKind, granted: boolean) {
   if (granted) void model.consent(kind, true);
-  else
+  else {
     void ask(
       FAMILY_CONSENTS.find((item) => item.kind === kind)!.withdrawal + '确认撤回这项授权？',
       () => model.consent(kind, false),
     );
+  }
 }
+
 function reload() {
-  // 冲突时保留用户草稿，只有明确确认后才用最新服务端资料替换。
   if (dirty.value) void ask('重新读取会丢弃本页尚未保存的编辑，是否继续？', model.load);
   else void model.load();
 }
+
 function hide() {
   if (document.hidden) {
     cancel();
     clearAccount();
   } else {
-    // 后台时已清空资料。返回后只加载当前成人可见的档案，记录仍要求重新验证。
     void model.load();
   }
 }
+
 async function loadRecords() {
   const token = ++recordsGeneration;
   records.value = [];
@@ -301,11 +324,12 @@ async function loadRecords() {
     if (token === recordsGeneration) recordsBusy.value = false;
   }
 }
+
 async function createShare() {
   if (!selectedId.value || !model.createShare) return;
-  const objectIds = [...shareIds.value],
-    generation = recordsGeneration,
-    id = selectedId.value;
+  const objectIds = [...shareIds.value];
+  const generation = recordsGeneration;
+  const id = selectedId.value;
   if (objectIds.length > 50) return;
   if (!objectIds.length) {
     recordsError.value = '至少需要一条学习记录才能创建指定范围的分享。';
@@ -334,12 +358,14 @@ async function createShare() {
     shares.value = [result.share, ...shares.value.filter((share) => share.id !== result.share.id)];
     dataNotice.value = '分享凭证已生成。请通过安全渠道交给指定接收人。';
   } catch (value) {
-    if (generation === recordsGeneration)
+    if (generation === recordsGeneration) {
       recordsError.value = value instanceof Error ? value.message : '分享没有生成。';
+    }
   } finally {
     dataBusy.value = false;
   }
 }
+
 async function revokeShare(share: FamilyShare) {
   if (!model.revokeShare) return;
   const generation = recordsGeneration;
@@ -351,13 +377,14 @@ async function revokeShare(share: FamilyShare) {
     if (result) shares.value = shares.value.map((item) => (item.id === result.id ? result : item));
     dataNotice.value = '分享已撤销，新的访问会立即失效。';
   } catch (value) {
-    if (generation === recordsGeneration)
+    if (generation === recordsGeneration) {
       recordsError.value = value instanceof Error ? value.message : '分享没有撤销。';
+    }
   } finally {
     dataBusy.value = false;
   }
 }
-// 只在当前儿童仍被选中时交给浏览器。切换、离开或授权过期后丢弃迟到的文件。
+
 function saveFile(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
@@ -366,9 +393,10 @@ function saveFile(blob: Blob, name: string) {
   anchor.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
 async function downloadBook(recordId: string) {
-  const generation = recordsGeneration,
-    id = selectedId.value;
+  const generation = recordsGeneration;
+  const id = selectedId.value;
   if (!recordsOpen.value || dataBusy.value || !id) return;
   dataBusy.value = true;
   dataNotice.value = recordsError.value = '';
@@ -378,15 +406,17 @@ async function downloadBook(recordId: string) {
     saveFile(file, 'telltale-book-' + recordId + '.png');
     dataNotice.value = '绘本已保存到当前儿童的家庭资料，并交给浏览器下载。';
   } catch (cause) {
-    if (generation === recordsGeneration)
+    if (generation === recordsGeneration) {
       recordsError.value = cause instanceof Error ? cause.message : '绘本未能下载。';
+    }
   } finally {
     dataBusy.value = false;
   }
 }
+
 async function exportChild() {
-  const generation = recordsGeneration,
-    id = selectedId.value;
+  const generation = recordsGeneration;
+  const id = selectedId.value;
   if (!selectedId.value || !model.createDataTask || !model.downloadExport) return;
   dataBusy.value = true;
   dataNotice.value = '';
@@ -405,12 +435,14 @@ async function exportChild() {
     saveFile(blob, 'telltale-export-' + result.export.id + '.zip');
     dataNotice.value = '导出已交给浏览器下载。下载凭证30分钟内有效，产物24小时后清理。';
   } catch (value) {
-    if (generation === recordsGeneration)
+    if (generation === recordsGeneration) {
       recordsError.value = value instanceof Error ? value.message : '导出没有完成。';
+    }
   } finally {
     dataBusy.value = false;
   }
 }
+
 function deleteChild() {
   if (!selectedId.value || !model.createDataTask) return;
   const childId = selectedId.value;
@@ -438,9 +470,9 @@ function deleteChild() {
     },
   );
 }
+
 function deleteFamily() {
   if (!model.createDataTask) return;
-  // 点击时固定操作范围。确认期间成员数量发生变化时由服务端拒绝，不能扩大删除范围。
   const personal = (family.value?.adults.length ?? 0) > 1;
   const warning = personal
     ? '只注销我的成人账号，结束我准备的课堂，撤销本人的登录码、邀请、分享和导出。其余成人仍可管理家庭和儿童的档案、学习记录及作品。是否继续？'
@@ -454,8 +486,9 @@ function deleteFamily() {
         childId: null,
         confirmation: true,
       });
-      if (result?.task.status !== 'completed')
+      if (result?.task.status !== 'completed') {
         throw new Error('在线清理尚未完成，请稍后重新检查。');
+      }
       clearAccount();
       dataNotice.value = personal
         ? '你的成人账号已注销，其他家庭成员仍可使用原有资料。'
@@ -467,10 +500,10 @@ function deleteFamily() {
     }
   });
 }
+
 async function updateSuggestion(action: 'adopt' | 'clear' | 'helpful' | 'not_helpful') {
-  if (!suggestion.value) return;
+  if (!suggestion.value || dataBusy.value) return;
   const generation = recordsGeneration;
-  if (dataBusy.value) return;
   dataBusy.value = true;
   try {
     const result = await model.actSuggestion({
@@ -480,13 +513,16 @@ async function updateSuggestion(action: 'adopt' | 'clear' | 'helpful' | 'not_hel
     });
     if (result && generation === recordsGeneration) suggestion.value = result;
   } catch (cause) {
-    if (generation === recordsGeneration)
+    if (generation === recordsGeneration) {
       recordsError.value = cause instanceof Error ? cause.message : '建议暂时无法保存。';
+    }
   } finally {
     dataBusy.value = false;
   }
 }
+
 const leave = () => clearAccount();
+
 onMounted(() => {
   const returned = takeReturningChild();
   void model.load().then(() => {
@@ -498,824 +534,862 @@ onMounted(() => {
   document.addEventListener('visibilitychange', hide);
   window.addEventListener('pagehide', leave);
 });
-// 切换儿童和重新载入授权后，上一页的视图令牌和任何迟到结果都必须失效。
+
 watch([family, selectedId], closeRecords, { flush: 'sync' });
 onUnmounted(() => {
   clearAccount();
   document.removeEventListener('visibilitychange', hide);
   window.removeEventListener('pagehide', leave);
 });
+
 const gradeLabels = { '1-2': '一至二年级', '3-4': '三至四年级', '5-6': '五至六年级' };
 const startLabels = { new: '刚刚开始', words: '认识一些词语', sentences: '能读简单句子' };
 </script>
 
 <template>
-  <SitePage title="家庭档案与授权">
-    <p class="family-intro">由成人管理昵称和学习设置，逐项决定可以保存和使用的资料。</p>
+  <PublicShell
+    show-page-header
+    title="家庭档案与授权"
+    subtitle="由成人管理昵称和学习设置，逐项决定可以保存和使用的资料。"
+  >
     <AdultProof ref="proof" />
-    <p v-if="dataNotice && !family" class="family-message" role="status">{{ dataNotice }}</p>
-    <p v-if="accountError" class="family-message" role="alert">{{ accountError }}</p>
-    <section v-if="issuedCode || invitation" class="family-message" aria-live="polite">
-      <h2>{{ issuedCode ? '请先保存你的个人登录码' : '一次性邀请码' }}</h2>
-      <p>
-        {{
-          issuedCode
-            ? '只显示一次。请保存在密码管理器中，登录及返回成人模式都要用到。不要交给儿童或其他成人。'
-            : '请私下交给受邀成人，15 分钟内有效。对方加入后会获得独立登录码。'
-        }}
-      </p>
-      <input
-        aria-label="本次生成的凭据"
-        class="account-input"
-        readonly
-        :value="issuedCode || invitation"
-        @focus="($event.target as HTMLInputElement).select()"
-      />
-      <button
-        class="button outline compact"
-        @click="
-          issuedCode = '';
-          invitation = '';
-        "
+
+    <div class="mx-auto w-full max-w-6xl space-y-5 px-4 pb-16 sm:px-6">
+      <UiAlert v-if="dataNotice && !family" tone="success">{{ dataNotice }}</UiAlert>
+      <UiAlert v-if="accountError" tone="danger">{{ accountError }}</UiAlert>
+      <UiAlert
+        v-if="issuedCode || invitation"
+        tone="warning"
+        :title="issuedCode ? '请先保存你的个人登录码' : '一次性邀请码'"
       >
-        已保存，隐藏
-      </button>
-    </section>
-    <p v-if="busy" role="status">正在读取或保存，请稍候。</p>
-    <div
-      v-if="error && !['FAMILY_IDENTITY_REQUIRED', 'SESSION_EXPIRED'].includes(errorCode)"
-      class="family-message"
-      role="alert"
-    >
-      <p>{{ error }}</p>
-      <p v-if="conflict">你的编辑仍保留在本页。请先重新读取，核对最新内容后再修改。</p>
-      <button v-if="pending" class="button outline" :disabled="busy" @click="model.retry">
-        重试原操作
-      </button>
-    </div>
-    <p v-if="notice" class="family-message" role="status">{{ notice }}</p>
-    <section v-if="!ready" class="paper-card family-gate">
-      <h2>{{ errorCode === 'ADULT_REQUIRED' ? '请交给成人处理' : '查看家庭资料' }}</h2>
-      <p>首次使用可创建家庭。每位成人独立登录，同一家庭的成人可以共同管理儿童档案。</p>
-      <form v-if="!busy" @submit.prevent="accountAction('login')">
-        <label for="family-key">个人登录码或一次性邀请码</label>
-        <input
-          id="family-key"
-          v-model.trim="enteredCode"
-          class="account-input"
-          type="password"
-          maxlength="80"
-          autocomplete="off"
-          autocapitalize="none"
-          placeholder="粘贴完整的码"
-        />
-        <div class="action-row">
-          <button class="button primary" type="submit" :disabled="accountBusy || !enteredCode">
-            登录家庭
-          </button>
-          <button
-            class="button outline"
-            type="button"
-            :disabled="accountBusy || !enteredCode"
-            @click="accountAction('join')"
-          >
-            接受邀请
-          </button>
-          <button
-            class="button outline"
-            type="button"
-            :disabled="accountBusy"
-            @click="accountAction('register')"
-          >
-            创建新家庭
-          </button>
-        </div>
-      </form>
-      <div class="action-row">
-        <button class="button outline" :disabled="busy" @click="model.load">重新读取</button>
-        <RouterLink class="button primary" to="/course?mode=trial&sample=park-morning"
-          >体验不留档示例课</RouterLink
-        >
-        <RouterLink class="button outline" to="/course">使用机构临时课堂</RouterLink>
-      </div>
-    </section>
-    <section v-else-if="!family" class="paper-card">
-      <h2>建立家庭资料</h2>
-      <p>建立后，三项授权仍为关闭。请先阅读并确认，再添加儿童档案。</p>
-      <button class="button primary" :disabled="busy || Boolean(pending)" @click="model.create">
-        建立家庭资料
-      </button>
-    </section>
-    <template v-else>
-      <div class="family-toolbar">
-        <div>
-          <p class="small">本页资料仅在当前页面显示，隐藏或离开后清除。</p>
-          <p class="small">当前家庭有 {{ family.adults.length }} 名已验证成人成员。</p>
-        </div>
-        <button class="button outline compact" :disabled="busy || Boolean(pending)" @click="reload">
-          重新读取
-        </button>
-      </div>
-      <div class="action-row">
-        <button
-          class="button outline compact"
-          :disabled="accountBusy || !!issuedCode"
-          @click="accountAction('invite')"
-        >
-          邀请成人加入
-        </button>
-        <button
-          class="button outline compact"
-          :disabled="accountBusy"
-          @click="accountAction('revoke')"
-        >
-          撤销未使用的邀请
-        </button>
-        <button
-          class="button outline compact"
-          :disabled="accountBusy"
-          @click="accountAction('logout')"
-        >
-          退出登录
-        </button>
-      </div>
-      <section v-if="!family.consents.learningRecords.granted" class="paper-card">
-        <h2>先上一节不留档的示例课</h2>
-        <p>
-          无需开启学习记录或添加儿童。退出家庭后，使用单独的六位课堂口令。示例课可以听读、练习和下载作品，结束后清理，不使用录音或自编故事。
+        <p class="text-xs">
+          {{
+            issuedCode
+              ? '只显示一次。请保存在密码管理器中，登录及返回成人模式都要用到。不要交给儿童或其他成人。'
+              : '请私下交给受邀成人，15 分钟内有效。对方加入后会获得独立登录码。'
+          }}
         </p>
-        <p v-if="issuedCode" class="small">请先保存上方的个人登录码并确认，方便以后重新登录。</p>
-        <button
-          class="button outline"
-          :disabled="accountBusy || busy || Boolean(pending) || Boolean(issuedCode)"
-          @click="accountAction('trial')"
-        >
-          退出家庭，体验示例课
-        </button>
-      </section>
-      <section class="family-profiles" aria-labelledby="profiles-title">
-        <aside class="family-index">
-          <h2 id="profiles-title">儿童档案</h2>
-          <ul class="family-list">
-            <li v-for="child in family.children" :key="child.id">
-              <button
-                class="family-child"
-                :aria-pressed="child.id === selectedId"
-                :disabled="busy || Boolean(pending)"
-                @click="choose(child.id)"
-              >
-                <span aria-hidden="true">{{
-                  FAMILY_AVATARS.find((item) => item.id === child.avatarId)?.icon
-                }}</span>
-                <span
-                  >{{ child.nickname
-                  }}<small
-                    >{{ gradeLabels[child.gradeBand]
-                    }}{{ child.id === selectedId ? ' · 已选择' : '' }}</small
-                  ></span
-                >
-              </button>
-            </li>
-          </ul>
-          <p v-if="!family.children.length" class="small">
-            还没有儿童档案。开启学习记录授权后，可以添加昵称。
-          </p>
-          <button
-            class="button outline compact"
-            :disabled="busy || Boolean(pending) || !family.consents.learningRecords.granted"
-            @click="choose('')"
-          >
-            添加儿童档案
-          </button>
-        </aside>
-        <form class="family-editor" @submit.prevent="model.save">
-          <h2>{{ selectedId ? '编辑已选档案' : '添加儿童档案' }}</h2>
-          <p class="small">只填写昵称；请勿输入真实姓名、学校、住址、生日或联系方式。</p>
-          <p v-if="!family.consents.learningRecords.granted" class="family-message">
-            先在下方开启学习记录授权，才能保存档案。
-          </p>
-          <fieldset
-            :disabled="
-              busy || conflict || Boolean(pending) || !family.consents.learningRecords.granted
+        <input
+          aria-label="本次生成的凭据"
+          readonly
+          :value="issuedCode || invitation"
+          class="mt-2 w-full rounded-lg border border-border-strong bg-surface px-3 py-2 font-mono text-sm text-ink"
+          @focus="($event.target as HTMLInputElement).select()"
+        />
+        <template #actions>
+          <UiButton
+            variant="secondary"
+            size="sm"
+            @click="
+              issuedCode = '';
+              invitation = '';
             "
           >
-            <label for="family-nickname">昵称（1至20个字）</label>
-            <input
-              id="family-nickname"
-              v-model="draft.nickname"
-              name="nickname"
-              autocomplete="off"
-              required
-              :aria-invalid="Boolean(error && errorCode === 'INPUT_INVALID')"
-            />
-            <label for="family-grade">年级段</label>
-            <select id="family-grade" v-model="draft.gradeBand">
-              <option v-for="(label, id) in gradeLabels" :key="id" :value="id">{{ label }}</option>
-            </select>
-            <label for="family-start">英语起点</label>
-            <select id="family-start" v-model="draft.englishStart">
-              <option v-for="(label, id) in startLabels" :key="id" :value="id">{{ label }}</option>
-            </select>
-            <fieldset class="family-avatars">
-              <legend>选择预置头像</legend>
-              <label v-for="avatar in FAMILY_AVATARS" :key="avatar.id"
-                ><input
-                  v-model="draft.avatarId"
-                  type="radio"
-                  name="avatar"
-                  :value="avatar.id"
-                /><span aria-hidden="true">{{ avatar.icon }}</span
-                >{{ avatar.label }}</label
-              >
-            </fieldset>
-            <button class="button primary" type="submit" :disabled="!dirty">保存档案</button>
-          </fieldset>
-        </form>
-      </section>
-      <section v-if="selectedId" class="family-records" aria-labelledby="records-title">
-        <h2 id="records-title">学习记录与复习</h2>
-        <p>
-          本课记录会保存在「{{
-            model.selected.value?.nickname
-          }}」的档案中。要复习旧词，请先验证并选择词语。
+            已保存，隐藏
+          </UiButton>
+        </template>
+      </UiAlert>
+
+      <UiAlert v-if="busy" tone="info">正在读取或保存，请稍候…</UiAlert>
+      <UiAlert
+        v-if="error && !['FAMILY_IDENTITY_REQUIRED', 'SESSION_EXPIRED'].includes(errorCode)"
+        tone="danger"
+      >
+        <p>{{ error }}</p>
+        <p v-if="conflict" class="text-xs">
+          你的编辑仍保留在本页。请先重新读取，核对最新内容后再修改。
         </p>
-        <button
-          class="button primary"
-          :disabled="dirty || busy || dataBusy || !!issuedCode"
-          @click="startCourse"
+        <template #actions>
+          <UiButton
+            v-if="pending"
+            variant="secondary"
+            size="sm"
+            :disabled="busy"
+            @click="model.retry"
+          >
+            重试原操作
+          </UiButton>
+        </template>
+      </UiAlert>
+      <UiAlert v-if="notice" tone="success">{{ notice }}</UiAlert>
+
+      <!-- Unauthenticated Gate -->
+      <UiCard v-if="!ready" variant="accented" padding="lg" class="mx-auto max-w-2xl space-y-5">
+        <div class="space-y-1.5">
+          <h2 class="font-serif text-2xl font-bold text-ink">
+            {{ errorCode === 'ADULT_REQUIRED' ? '请交给成人处理' : '查看家庭资料' }}
+          </h2>
+          <p class="text-sm text-ink-muted">
+            首次使用可创建家庭。每位成人独立登录，同一家庭的成人可以共同管理儿童档案。
+          </p>
+        </div>
+
+        <form v-if="!busy" class="space-y-4" @submit.prevent="accountAction('login')">
+          <UiField label="个人登录码或一次性邀请码" for-id="family-key">
+            <input
+              id="family-key"
+              v-model.trim="enteredCode"
+              type="password"
+              maxlength="80"
+              autocomplete="off"
+              autocapitalize="none"
+              placeholder="粘贴完整的码"
+              class="min-h-11 w-full rounded-[var(--radius-control)] border border-border-strong bg-surface px-3.5 text-sm text-ink"
+            />
+          </UiField>
+          <div class="flex flex-wrap gap-2.5">
+            <UiButton type="submit" variant="primary" :disabled="accountBusy || !enteredCode">
+              登录家庭
+            </UiButton>
+            <UiButton
+              variant="secondary"
+              :disabled="accountBusy || !enteredCode"
+              @click="accountAction('join')"
+            >
+              接受邀请
+            </UiButton>
+            <UiButton
+              variant="secondary"
+              :disabled="accountBusy"
+              @click="accountAction('register')"
+            >
+              创建新家庭
+            </UiButton>
+          </div>
+        </form>
+
+        <div class="flex flex-wrap gap-2.5 border-t border-border pt-4">
+          <UiButton variant="ghost" size="sm" :disabled="busy" @click="model.load"
+            >重新读取</UiButton
+          >
+          <UiButton variant="warm" size="sm" to="/course?mode=trial&sample=park-morning">
+            体验不留档示例课
+          </UiButton>
+          <UiButton variant="secondary" size="sm" to="/course">使用机构临时课堂</UiButton>
+        </div>
+      </UiCard>
+
+      <!-- Create Family -->
+      <UiCard
+        v-else-if="!family"
+        variant="accented"
+        padding="lg"
+        class="mx-auto max-w-xl space-y-4"
+      >
+        <h2 class="font-serif text-2xl font-bold text-ink">建立家庭资料</h2>
+        <p class="text-sm text-ink-muted">
+          建立后，三项授权仍为关闭。请先阅读并确认，再添加儿童档案。
+        </p>
+        <UiButton variant="primary" :disabled="busy || Boolean(pending)" @click="model.create">
+          建立家庭资料
+        </UiButton>
+      </UiCard>
+
+      <!-- Authenticated 4-Tab Dashboard -->
+      <template v-else>
+        <UiCard
+          variant="subtle"
+          padding="sm"
+          class="flex flex-wrap items-center justify-between gap-3"
         >
-          为当前儿童准备课程
-        </button>
-        <p v-if="dirty" class="small">请先保存档案更改。</p>
-        <p v-if="issuedCode" class="small">请先保存并隐藏个人登录码。</p>
-        <button v-if="!recordsOpen" class="button outline" @click="openRecords">
-          验证并查看记录
-        </button>
-        <button v-else class="button outline compact" @click="closeRecords">关闭记录</button>
-        <p v-if="recordsBusy" role="status">正在读取这名儿童的记录。</p>
-        <p v-if="recordsError" class="family-message" role="alert">{{ recordsError }}</p>
-        <template v-if="recordsOpen && !recordsBusy">
-          <p v-if="!records.length" class="small">还没有已保存的跨课记录。</p>
-          <fieldset v-if="availableWords.length" class="family-review-box">
-            <legend>下次自编故事的复习词（最多 3 个）</legend>
-            <label v-for="item in availableWords" :key="item.wordKey" class="check">
-              <input
-                v-model="reviewKeys"
-                type="checkbox"
-                :value="item.wordKey"
-                :disabled="reviewKeys.length >= 3 && !reviewKeys.includes(item.wordKey)"
+          <div class="space-y-0.5 text-xs text-ink-muted">
+            <p class="font-semibold text-ink">
+              当前家庭有 {{ family.adults.length }} 名已验证成人成员
+            </p>
+            <p>本页资料仅在当前页面显示，隐藏或离开后清除。</p>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <UiButton
+              variant="secondary"
+              size="sm"
+              :disabled="busy || Boolean(pending)"
+              @click="reload"
+            >
+              <UiIcon name="refresh" :size="14" />
+              <span>重新读取</span>
+            </UiButton>
+            <UiButton
+              variant="secondary"
+              size="sm"
+              :disabled="accountBusy || !!issuedCode"
+              @click="accountAction('invite')"
+            >
+              邀请成人
+            </UiButton>
+            <UiButton
+              variant="ghost"
+              size="sm"
+              :disabled="accountBusy"
+              @click="accountAction('revoke')"
+            >
+              撤销邀请
+            </UiButton>
+            <UiButton
+              variant="danger"
+              size="sm"
+              :disabled="accountBusy"
+              @click="accountAction('logout')"
+            >
+              退出登录
+            </UiButton>
+          </div>
+        </UiCard>
+
+        <UiAlert
+          v-if="!family.consents.learningRecords.granted"
+          tone="info"
+          title="先上一节不留档的示例课"
+        >
+          <p class="text-xs">
+            无需开启学习记录或添加儿童。退出家庭后，使用单独的六位课堂口令体验。
+          </p>
+          <template #actions>
+            <UiButton
+              variant="secondary"
+              size="sm"
+              :disabled="accountBusy || busy || Boolean(pending) || Boolean(issuedCode)"
+              @click="accountAction('trial')"
+            >
+              退出家庭，体验示例课
+            </UiButton>
+          </template>
+        </UiAlert>
+
+        <UiTabs
+          :model-value="familyTab"
+          :items="familyTabs"
+          aria-label="家庭管理分区"
+          @update:model-value="(id) => (familyTab = id as typeof familyTab)"
+        />
+
+        <!-- Tab 1: Profiles & Start Class -->
+        <section
+          v-if="familyTab === 'profiles'"
+          class="grid grid-cols-1 items-start gap-6 lg:grid-cols-12"
+        >
+          <UiCard variant="default" padding="md" class="space-y-4 lg:col-span-4">
+            <div class="flex items-center justify-between">
+              <h2 class="text-base font-bold text-ink">儿童档案</h2>
+              <UiBadge tone="mint">{{ family.children.length }}</UiBadge>
+            </div>
+            <ul class="space-y-2">
+              <li v-for="child in family.children" :key="child.id">
+                <button
+                  type="button"
+                  :aria-pressed="child.id === selectedId"
+                  :disabled="busy || Boolean(pending)"
+                  :class="[
+                    'flex min-h-14 w-full items-center gap-3 rounded-xl border-2 px-3.5 py-2.5 text-left transition-colors cursor-pointer disabled:opacity-50',
+                    child.id === selectedId
+                      ? 'border-forest bg-mint text-ink'
+                      : 'border-border bg-paper hover:border-border-strong',
+                  ]"
+                  @click="choose(child.id)"
+                >
+                  <span class="text-2xl" aria-hidden="true">
+                    {{ FAMILY_AVATARS.find((item) => item.id === child.avatarId)?.icon }}
+                  </span>
+                  <span class="min-w-0">
+                    <strong class="block truncate text-sm font-bold text-ink">{{
+                      child.nickname
+                    }}</strong>
+                    <small class="block text-xs text-ink-muted">
+                      {{ gradeLabels[child.gradeBand]
+                      }}{{ child.id === selectedId ? ' · 已选择' : '' }}
+                    </small>
+                  </span>
+                </button>
+              </li>
+            </ul>
+            <p v-if="!family.children.length" class="text-xs text-ink-muted">
+              还没有儿童档案。开启学习记录授权后，可以添加昵称。
+            </p>
+            <UiButton
+              variant="secondary"
+              size="sm"
+              block
+              :disabled="busy || Boolean(pending) || !family.consents.learningRecords.granted"
+              @click="choose('')"
+            >
+              <UiIcon name="plus" :size="15" />
+              <span>添加儿童档案</span>
+            </UiButton>
+          </UiCard>
+
+          <UiCard variant="accented" padding="lg" class="space-y-5 lg:col-span-8">
+            <div class="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 class="font-serif text-xl font-bold text-ink">
+                  {{ selectedId ? '编辑已选档案' : '添加儿童档案' }}
+                </h2>
+                <p class="mt-0.5 text-xs text-ink-muted">
+                  只填写昵称；请勿输入真实姓名、学校、住址、生日或联系方式。
+                </p>
+              </div>
+              <UiButton
+                v-if="selectedId"
+                variant="primary"
+                :disabled="dirty || busy || dataBusy || !!issuedCode"
+                @click="startCourse"
+              >
+                为当前儿童准备课程
+              </UiButton>
+            </div>
+
+            <UiAlert v-if="!family.consents.learningRecords.granted" tone="warning">
+              请先切换到「逐项授权」开启学习记录授权，才能保存档案。
+            </UiAlert>
+
+            <form class="space-y-4" @submit.prevent="model.save">
+              <fieldset
+                :disabled="
+                  busy || conflict || Boolean(pending) || !family.consents.learningRecords.granted
+                "
+                class="space-y-4 border-0 p-0"
+              >
+                <UiField label="昵称（1至20个字）" for-id="family-nickname" required>
+                  <input
+                    id="family-nickname"
+                    v-model="draft.nickname"
+                    name="nickname"
+                    autocomplete="off"
+                    required
+                    class="min-h-11 w-full rounded-[var(--radius-control)] border border-border-strong bg-surface px-3.5 text-sm"
+                  />
+                </UiField>
+                <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <UiField label="年级段" for-id="family-grade">
+                    <select
+                      id="family-grade"
+                      v-model="draft.gradeBand"
+                      class="min-h-11 w-full rounded-[var(--radius-control)] border border-border-strong bg-surface px-3.5 text-sm"
+                    >
+                      <option v-for="(label, id) in gradeLabels" :key="id" :value="id">
+                        {{ label }}
+                      </option>
+                    </select>
+                  </UiField>
+                  <UiField label="英语起点" for-id="family-start">
+                    <select
+                      id="family-start"
+                      v-model="draft.englishStart"
+                      class="min-h-11 w-full rounded-[var(--radius-control)] border border-border-strong bg-surface px-3.5 text-sm"
+                    >
+                      <option v-for="(label, id) in startLabels" :key="id" :value="id">
+                        {{ label }}
+                      </option>
+                    </select>
+                  </UiField>
+                </div>
+                <fieldset class="space-y-2 rounded-xl border border-border bg-paper p-3.5">
+                  <legend class="px-1 text-xs font-bold text-ink-muted">选择预置头像</legend>
+                  <div class="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                    <label
+                      v-for="avatar in FAMILY_AVATARS"
+                      :key="avatar.id"
+                      :class="[
+                        'flex min-h-10 cursor-pointer items-center gap-2 rounded-lg border px-3 text-sm font-medium',
+                        draft.avatarId === avatar.id
+                          ? 'border-forest bg-mint text-ink'
+                          : 'border-border bg-surface text-ink-muted',
+                      ]"
+                    >
+                      <input
+                        v-model="draft.avatarId"
+                        type="radio"
+                        name="avatar"
+                        :value="avatar.id"
+                        class="h-4 w-4 accent-forest"
+                      />
+                      <span aria-hidden="true">{{ avatar.icon }}</span>
+                      <span>{{ avatar.label }}</span>
+                    </label>
+                  </div>
+                </fieldset>
+                <UiButton type="submit" variant="primary" :disabled="!dirty">保存档案</UiButton>
+              </fieldset>
+            </form>
+          </UiCard>
+        </section>
+
+        <!-- Tab 2: Records & Review -->
+        <section v-else-if="familyTab === 'records'" class="space-y-5">
+          <UiAlert v-if="!selectedId" tone="info">请先在「档案与开课」中选择一名儿童。</UiAlert>
+          <template v-else>
+            <UiCard
+              variant="default"
+              padding="md"
+              class="flex flex-wrap items-center justify-between gap-3"
+            >
+              <div>
+                <h2 class="text-base font-bold text-ink">
+                  「{{ model.selected.value?.nickname }}」的学习记录与复习
+                </h2>
+                <p class="text-xs text-ink-muted">每次查看需成人重新验证，权限持续 10 分钟。</p>
+              </div>
+              <UiButton v-if="!recordsOpen" variant="primary" @click="openRecords">
+                验证并查看记录
+              </UiButton>
+              <UiButton v-else variant="secondary" @click="closeRecords">关闭记录</UiButton>
+            </UiCard>
+
+            <UiAlert v-if="recordsBusy" tone="info">正在读取这名儿童的记录…</UiAlert>
+            <UiAlert v-if="recordsError" tone="danger">{{ recordsError }}</UiAlert>
+
+            <template v-if="recordsOpen && !recordsBusy">
+              <p v-if="!records.length" class="py-6 text-center text-sm text-ink-muted">
+                还没有已保存的跨课记录。
+              </p>
+
+              <UiCard v-if="availableWords.length" variant="subtle" padding="md" class="space-y-3">
+                <h3 class="text-sm font-bold text-ink">下次自编故事的复习词（最多 3 个）</h3>
+                <div class="flex flex-wrap gap-2">
+                  <label
+                    v-for="item in availableWords"
+                    :key="item.wordKey"
+                    :class="[
+                      'inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-lg border px-3 text-xs font-semibold',
+                      reviewKeys.includes(item.wordKey)
+                        ? 'border-forest bg-mint text-ink'
+                        : 'border-border bg-surface text-ink-muted',
+                    ]"
+                  >
+                    <input
+                      v-model="reviewKeys"
+                      type="checkbox"
+                      :value="item.wordKey"
+                      :disabled="reviewKeys.length >= 3 && !reviewKeys.includes(item.wordKey)"
+                      class="h-3.5 w-3.5 accent-forest"
+                    />
+                    <span>{{ item.word }} · {{ item.wordKey.split('|').slice(1).join('|') }}</span>
+                  </label>
+                </div>
+                <UiButton
+                  variant="primary"
+                  size="sm"
+                  :disabled="busy || dirty || dataBusy || !reviewKeys.length"
+                  @click="startCourse"
+                >
+                  带着所选词准备新课
+                </UiButton>
+              </UiCard>
+
+              <UiCard v-if="records.length" variant="default" padding="md" class="space-y-3">
+                <h3 class="text-sm font-bold text-ink">查找课程和词语（北京时间）</h3>
+                <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <UiField label="开始日期">
+                    <input
+                      v-model="fromDate"
+                      type="date"
+                      :max="toDate || undefined"
+                      class="min-h-10 w-full rounded-lg border border-border-strong bg-surface px-3 text-sm"
+                    />
+                  </UiField>
+                  <UiField label="结束日期">
+                    <input
+                      v-model="toDate"
+                      type="date"
+                      :min="fromDate || undefined"
+                      class="min-h-10 w-full rounded-lg border border-border-strong bg-surface px-3 text-sm"
+                    />
+                  </UiField>
+                  <UiField label="英语词语或中文释义">
+                    <input
+                      v-model="wordFilter"
+                      type="search"
+                      maxlength="80"
+                      placeholder="输入词语查找"
+                      class="min-h-10 w-full rounded-lg border border-border-strong bg-surface px-3 text-sm"
+                    />
+                  </UiField>
+                </div>
+                <p role="status" class="text-xs text-ink-muted">
+                  符合条件的课程 {{ visibleRecords.length }} 节，共 {{ records.length }} 节
+                </p>
+              </UiCard>
+
+              <WordHistory
+                v-if="visibleRecords.length"
+                :records="visibleRecords"
+                :filter="wordFilter"
               />
-              {{ item.word }} · {{ item.wordKey.split('|').slice(1).join('|') }}
+
+              <div class="space-y-3">
+                <UiCard
+                  v-for="record in visibleRecords"
+                  :key="record.id"
+                  variant="default"
+                  padding="md"
+                  class="space-y-2.5"
+                >
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <strong class="text-sm font-bold text-ink">
+                        {{ record.status === 'completed' ? '已完成课程' : '提前结束课程' }}
+                      </strong>
+                      <p class="text-xs text-ink-muted">
+                        {{ new Date(record.finishedAt).toLocaleString('zh-CN') }} · 作答
+                        {{ record.attempts.length }} 次 · 词语证据
+                        {{ record.wordEvidence.length }} 项
+                      </p>
+                    </div>
+                    <UiButton
+                      variant="secondary"
+                      size="sm"
+                      :disabled="dataBusy"
+                      @click="downloadBook(record.id)"
+                    >
+                      保存并下载绘本 PNG
+                    </UiButton>
+                  </div>
+                  <details v-if="record.wordEvidence.length" class="text-xs">
+                    <summary class="cursor-pointer font-semibold text-forest">
+                      查看逐词表现与支持条件
+                    </summary>
+                    <ul class="mt-2 space-y-1.5 text-ink-muted">
+                      <li v-for="word in record.wordEvidence" :key="word.wordKey">
+                        <b lang="en" class="text-ink">{{ word.word }}</b> ·
+                        {{ wordResultLabels[word.status] }} · 独立正确
+                        {{ word.independentCount }} 次，使用支持或重做后正确
+                        {{ word.supportedCount }} 次
+                        <span v-if="word.previousEvidenceId"> · 延迟复习中独立完成</span>
+                      </li>
+                    </ul>
+                  </details>
+                </UiCard>
+              </div>
+
+              <UiCard v-if="reviews.length" variant="subtle" padding="md" class="space-y-2">
+                <h3 class="text-sm font-bold text-ink">到期复习</h3>
+                <div v-for="item in reviews" :key="item.id" class="text-xs text-ink-muted">
+                  <strong class="text-ink">{{ item.word }}</strong> · 来自上一节课，已满足 24
+                  小时等待
+                </div>
+              </UiCard>
+
+              <UiCard v-if="suggestion" variant="accented" padding="md" class="space-y-3">
+                <h3 class="text-base font-bold text-ink">{{ suggestion.title }}</h3>
+                <p class="text-sm text-ink-muted">{{ suggestion.reason }}</p>
+                <p v-if="suggestion.adoptedAt" class="text-xs font-medium text-forest">
+                  已采用。下次准备此儿童的课程时，沿用上一课的难度和显示设置。
+                </p>
+                <p v-if="suggestion.feedback" role="status" class="text-xs text-ink-muted">
+                  你的反馈：{{
+                    suggestion.feedback === 'helpful' ? '有帮助' : '没有帮助，已取消采用'
+                  }}
+                </p>
+                <div class="flex flex-wrap gap-2">
+                  <UiButton
+                    v-if="suggestion.adoptedAt"
+                    variant="secondary"
+                    size="sm"
+                    @click="updateSuggestion('clear')"
+                  >
+                    取消采用
+                  </UiButton>
+                  <UiButton v-else variant="primary" size="sm" @click="updateSuggestion('adopt')">
+                    采用到下一课
+                  </UiButton>
+                  <UiButton variant="secondary" size="sm" @click="updateSuggestion('helpful')">
+                    有帮助
+                  </UiButton>
+                  <UiButton variant="ghost" size="sm" @click="updateSuggestion('not_helpful')">
+                    没帮助
+                  </UiButton>
+                </div>
+              </UiCard>
+            </template>
+          </template>
+        </section>
+
+        <!-- Tab 3: Consents -->
+        <section v-else-if="familyTab === 'consents'" class="space-y-4">
+          <UiCard variant="subtle" padding="md">
+            <label class="flex cursor-pointer items-start gap-3 text-sm font-semibold text-ink">
+              <input
+                v-model="guardian"
+                type="checkbox"
+                :disabled="busy || conflict || Boolean(pending)"
+                class="mt-0.5 h-5 w-5 accent-forest"
+              />
+              <span>我是该儿童的监护人或已获监护人授权，并已阅读以下说明。</span>
             </label>
-            <button
-              class="button primary compact"
-              :disabled="busy || dirty || dataBusy || !reviewKeys.length"
-              @click="startCourse"
+          </UiCard>
+
+          <UiCard
+            v-for="item in FAMILY_CONSENTS"
+            :key="item.kind"
+            :data-consent="item.kind"
+            variant="default"
+            padding="lg"
+            as="article"
+            class="flex flex-col justify-between gap-4 sm:flex-row sm:items-start"
+          >
+            <div class="max-w-2xl space-y-1.5 text-sm">
+              <div class="flex flex-wrap items-center gap-2">
+                <h3 class="text-base font-bold text-ink">{{ item.title }}</h3>
+                <UiBadge :tone="family.consents[item.kind].granted ? 'mint' : 'neutral'">
+                  {{ family.consents[item.kind].granted ? '已开启' : '未开启' }}
+                </UiBadge>
+              </div>
+              <p class="text-ink">{{ item.purpose }}</p>
+              <p class="text-xs text-ink-muted">{{ item.service }}</p>
+              <p class="text-xs text-ink-muted">{{ item.withdrawal }}</p>
+              <p v-if="family.consents[item.kind].changedAt" class="text-xs text-ink-muted">
+                最近确认：{{
+                  new Date(family.consents[item.kind].changedAt!).toLocaleString('zh-CN', {
+                    timeZone: 'Asia/Shanghai',
+                  })
+                }}
+              </p>
+            </div>
+            <UiButton
+              :variant="family.consents[item.kind].granted ? 'danger' : 'primary'"
+              size="sm"
+              class="shrink-0"
+              :disabled="
+                busy ||
+                conflict ||
+                Boolean(pending) ||
+                (!family.consents[item.kind].granted && !guardian)
+              "
+              @click="changeConsent(item.kind, !family.consents[item.kind].granted)"
             >
-              带着所选词准备新课
-            </button>
-          </fieldset>
-          <fieldset v-if="records.length" class="family-data-card">
-            <legend>查找课程和词语（北京时间）</legend>
-            <label
-              >开始日期<input v-model="fromDate" type="date" :max="toDate || undefined"
-            /></label>
-            <label
-              >结束日期<input v-model="toDate" type="date" :min="fromDate || undefined"
-            /></label>
-            <label
-              >英语词语或中文释义<input
-                v-model="wordFilter"
-                type="search"
-                maxlength="80"
-                placeholder="输入词语查找相关课程"
-            /></label>
-            <span role="status"
-              >符合条件的课程 {{ visibleRecords.length }} 节，共 {{ records.length }} 节</span
-            >
-          </fieldset>
-          <WordHistory
-            v-if="visibleRecords.length"
-            :records="visibleRecords"
-            :filter="wordFilter"
-          />
-          <article v-for="record in visibleRecords" :key="record.id" class="family-record">
-            <strong>{{ record.status === 'completed' ? '已完成课程' : '提前结束课程' }}</strong>
-            <span class="small">{{ new Date(record.finishedAt).toLocaleString('zh-CN') }}</span>
-            <span class="small"
-              >作答 {{ record.attempts.length }} 次，词语证据
-              {{ record.wordEvidence.length }} 项</span
-            >
-            <button
-              class="button outline compact"
-              :disabled="dataBusy"
-              @click="downloadBook(record.id)"
-            >
-              保存并下载本课绘本 PNG
-            </button>
-            <details v-if="record.wordEvidence.length">
-              <summary>查看逐词表现与支持条件</summary>
-              <ul>
-                <li v-for="word in record.wordEvidence" :key="word.wordKey">
-                  <b lang="en">{{ word.word }}</b> · {{ wordResultLabels[word.status] }} · 独立正确
-                  {{ word.independentCount }} 次，使用支持或重做后正确 {{ word.supportedCount }} 次
-                  <span v-if="word.previousEvidenceId"> · 延迟复习中独立完成</span>
+              {{ family.consents[item.kind].granted ? '撤回' : '允许' }}{{ item.title }}
+            </UiButton>
+          </UiCard>
+
+          <p class="text-xs text-ink-muted">说明版本：{{ FAMILY_POLICY_VERSION }}</p>
+        </section>
+
+        <!-- Tab 4: Sharing & Data Management -->
+        <section v-else class="space-y-5">
+          <UiAlert v-if="dataNotice" tone="success">{{ dataNotice }}</UiAlert>
+
+          <UiCard v-if="selectedId" variant="default" padding="lg" class="space-y-4">
+            <h2 class="text-base font-bold text-ink">创建指定分享</h2>
+            <p v-if="!family.consents.artworkSharing.granted" class="text-xs text-ink-muted">
+              请先在「逐项授权」开启作品分享授权。
+            </p>
+            <p v-else-if="!recordsOpen" class="text-xs text-ink-muted">
+              请先在「学习记录与复习」验证并查看记录，再选择分享内容。
+            </p>
+            <div v-else class="space-y-4">
+              <UiField label="分享内容" for-id="share-scope" :hint="shareSummary">
+                <select
+                  id="share-scope"
+                  v-model="shareScope"
+                  class="min-h-10 w-full rounded-lg border border-border-strong bg-surface px-3 text-sm"
+                >
+                  <option value="course">指定课程</option>
+                  <option value="artwork">一张已保存的绘本</option>
+                  <option value="words">日期范围内的词语记录</option>
+                </select>
+              </UiField>
+
+              <div v-if="shareScope === 'words'" class="grid grid-cols-2 gap-3">
+                <UiField label="从">
+                  <input
+                    v-model="fromDate"
+                    type="date"
+                    :max="toDate || undefined"
+                    class="min-h-10 w-full rounded-lg border border-border-strong bg-surface px-3 text-sm"
+                  />
+                </UiField>
+                <UiField label="到">
+                  <input
+                    v-model="toDate"
+                    type="date"
+                    :min="fromDate || undefined"
+                    class="min-h-10 w-full rounded-lg border border-border-strong bg-surface px-3 text-sm"
+                  />
+                </UiField>
+              </div>
+              <fieldset
+                v-else
+                class="max-h-60 space-y-2 overflow-y-auto rounded-xl border border-border bg-paper p-3.5"
+              >
+                <legend class="px-1 text-xs font-bold text-ink-muted">
+                  {{ shareScope === 'artwork' ? '选择一节已保存绘本的课程' : '勾选想分享的课程' }}
+                </legend>
+                <label
+                  v-for="record in visibleRecords"
+                  :key="record.id"
+                  class="flex cursor-pointer items-center gap-2.5 text-xs"
+                >
+                  <input
+                    v-if="shareScope === 'artwork'"
+                    v-model="artworkRecord"
+                    name="book"
+                    type="radio"
+                    :value="record.id"
+                    class="h-4 w-4 accent-forest"
+                  />
+                  <input
+                    v-else
+                    v-model="selectedRecords"
+                    type="checkbox"
+                    :value="record.id"
+                    :disabled="selectedRecords.length >= 50 && !selectedRecords.includes(record.id)"
+                    class="h-4 w-4 accent-forest"
+                  />
+                  <span>
+                    {{ new Date(record.finishedAt).toLocaleString('zh-CN') }} ·
+                    {{
+                      record.wordEvidence
+                        .slice(0, 3)
+                        .map((w) => w.word)
+                        .join(' / ') || '暂无词语'
+                    }}
+                  </span>
+                </label>
+              </fieldset>
+
+              <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <UiField label="接收人称呼（仅自己可见）" for-id="share-recipient">
+                  <input
+                    id="share-recipient"
+                    v-model="shareRecipient"
+                    maxlength="40"
+                    autocomplete="off"
+                    placeholder="例如：老师"
+                    class="min-h-10 w-full rounded-lg border border-border-strong bg-surface px-3 text-sm"
+                  />
+                </UiField>
+                <UiField label="有效天数（1至30天）" for-id="share-days">
+                  <input
+                    id="share-days"
+                    v-model.number="shareDays"
+                    type="number"
+                    min="1"
+                    max="30"
+                    class="min-h-10 w-full rounded-lg border border-border-strong bg-surface px-3 text-sm"
+                  />
+                </UiField>
+              </div>
+
+              <UiButton
+                variant="primary"
+                :disabled="
+                  dataBusy ||
+                  !shareIds.length ||
+                  shareIds.length > 50 ||
+                  !shareRecipient.trim() ||
+                  !Number.isInteger(shareDays) ||
+                  shareDays < 1 ||
+                  shareDays > 30
+                "
+                @click="createShare"
+              >
+                生成分享凭证
+              </UiButton>
+
+              <UiAlert v-if="shareToken" tone="warning" title="凭证只显示一次">
+                <div class="space-y-2 text-xs">
+                  <UiField label="分享链接">
+                    <input
+                      :value="shareUrl"
+                      readonly
+                      class="w-full rounded-lg border border-border-strong bg-surface px-3 py-1.5 font-mono text-xs"
+                      @focus="($event.target as HTMLInputElement).select()"
+                    />
+                  </UiField>
+                  <UiField label="一次性接收码">
+                    <input
+                      :value="shareCode"
+                      readonly
+                      class="w-full rounded-lg border border-border-strong bg-surface px-3 py-1.5 font-mono text-xs"
+                      @focus="($event.target as HTMLInputElement).select()"
+                    />
+                  </UiField>
+                </div>
+                <template #actions>
+                  <UiButton variant="secondary" size="sm" @click="shareToken = shareCode = ''">
+                    已转交，隐藏凭证
+                  </UiButton>
+                </template>
+              </UiAlert>
+
+              <ul v-if="shares.length" class="divide-y divide-border text-xs">
+                <li
+                  v-for="share in shares"
+                  :key="share.id"
+                  class="flex flex-wrap items-center justify-between gap-2 py-2.5"
+                >
+                  <span>
+                    {{ share.recipientHint }} · {{ scopeLabel[share.scope ?? 'course'] }}
+                    {{ share.objectIds.length }} 项 · 到期
+                    {{ new Date(share.expiresAt).toLocaleString('zh-CN') }}
+                    ({{
+                      share.revokedAt
+                        ? '已撤销'
+                        : Date.parse(share.expiresAt) <= Date.now()
+                          ? '已过期'
+                          : '有效'
+                    }})
+                  </span>
+                  <UiButton
+                    v-if="!share.revokedAt"
+                    variant="danger"
+                    size="sm"
+                    :disabled="dataBusy"
+                    @click="revokeShare(share)"
+                  >
+                    撤销
+                  </UiButton>
                 </li>
               </ul>
-            </details>
-          </article>
-          <div v-if="reviews.length" class="family-review-box">
-            <h3>到期复习</h3>
-            <article v-for="item in reviews" :key="item.id" class="family-record">
-              <strong>{{ item.word }}</strong>
-              <span class="small">来自上一节课，已满足24小时等待</span>
-              <p class="small">在新课程里独立完成新题后，由系统自动确认复习表现。</p>
-            </article>
-          </div>
-          <div v-if="suggestion" class="family-suggestion">
-            <h3>{{ suggestion.title }}</h3>
-            <p>{{ suggestion.reason }}</p>
-            <p v-if="suggestion.adoptedAt" class="small">
-              已采用。下次准备此儿童的课程时，沿用上一课的难度和显示设置，成人可再调整。
-            </p>
-            <p v-if="suggestion.feedback" role="status" class="small">
-              你的反馈为{{
-                suggestion.feedback === 'helpful' ? '有帮助' : '没有帮助，已取消采用'
-              }}。
-            </p>
-            <div class="action-row">
-              <button
-                v-if="suggestion.adoptedAt"
-                class="button outline compact"
-                @click="updateSuggestion('clear')"
-              >
-                已采用，取消采用
-              </button>
-              <button v-else class="button primary compact" @click="updateSuggestion('adopt')">
-                采用到下一课
-              </button>
-              <button class="button outline compact" @click="updateSuggestion('helpful')">
-                有帮助
-              </button>
-              <button class="button outline compact" @click="updateSuggestion('not_helpful')">
-                没帮助
-              </button>
             </div>
-          </div>
-        </template>
-      </section>
-      <section v-if="selectedId" class="family-data" aria-labelledby="data-title">
-        <h2 id="data-title">共享与数据管理</h2>
-        <p class="small">
-          成人验证后，自己将链接和一次性接收码分开转交给指定的人。系统只能验证持有接收码的浏览器，不能确认接收人的真实身份。撤销会阻止后续访问，已经下载的副本无法收回。
-        </p>
-        <p v-if="dataNotice" class="family-message" role="status">{{ dataNotice }}</p>
-        <p v-if="family.consents.artworkSharing.granted && !recordsOpen" class="small">
-          请先验证并查看记录，再选择分享内容。
-        </p>
-        <div v-if="family.consents.artworkSharing.granted && recordsOpen" class="family-data-card">
-          <h3>创建指定分享</h3>
-          <label for="share-scope">分享内容</label>
-          <select id="share-scope" v-model="shareScope">
-            <option value="course">指定课程</option>
-            <option value="artwork">一张已保存的绘本</option>
-            <option value="words">日期范围内的词语记录</option>
-          </select>
-          <p>{{ shareSummary }}</p>
-          <div v-if="shareScope === 'words'" class="date-range">
-            <label>从<input v-model="fromDate" type="date" :max="toDate || undefined" /></label>
-            <label>到<input v-model="toDate" type="date" :min="fromDate || undefined" /></label>
-            <p class="small">
-              按北京时间筛选，留空包含全部日期。不会按上方的单个搜索词缩小分享范围。
-            </p>
-          </div>
-          <fieldset v-else class="share-choices">
-            <legend>
-              {{ shareScope === 'artwork' ? '选择一节已保存绘本的课程' : '勾选想分享的课程' }}
-            </legend>
-            <label v-for="record in visibleRecords" :key="record.id" class="check">
-              <input
-                v-if="shareScope === 'artwork'"
-                v-model="artworkRecord"
-                name="book"
-                type="radio"
-                :value="record.id"
-              />
-              <input
-                v-else
-                v-model="selectedRecords"
-                type="checkbox"
-                :value="record.id"
-                :disabled="selectedRecords.length >= 50 && !selectedRecords.includes(record.id)"
-              />
-              <span
-                >{{ new Date(record.finishedAt).toLocaleString('zh-CN') }} ·
-                {{
-                  record.wordEvidence
-                    .slice(0, 3)
-                    .map((w) => w.word)
-                    .join(' / ') || '暂无词语'
-                }}</span
-              >
-            </label>
-          </fieldset>
-          <p role="status">
-            共选中 {{ shareIds.length }} 节课。<span v-if="shareIds.length > 50"
-              >一次最多 50 节，请缩短日期范围。</span
-            >
-          </p>
-          <label for="share-recipient">接收人称呼（仅自己可见，请勿填写联系方式）</label>
-          <input
-            id="share-recipient"
-            v-model="shareRecipient"
-            maxlength="40"
-            autocomplete="off"
-            placeholder="例如：老师"
-          />
-          <label for="share-days">有效天数（1至30天）</label>
-          <input id="share-days" v-model.number="shareDays" type="number" min="1" max="30" />
-          <button
-            class="button primary compact"
-            :disabled="
-              dataBusy ||
-              !shareIds.length ||
-              shareIds.length > 50 ||
-              !shareRecipient.trim() ||
-              !Number.isInteger(shareDays) ||
-              shareDays < 1 ||
-              shareDays > 30
-            "
-            @click="createShare"
-          >
-            生成分享凭证
-          </button>
-          <div v-if="shareToken" class="share-token" role="status">
-            <p>
-              凭证只显示一次。先交付链接，再通过另一种方式告知接收码。接收码只能在一台浏览器使用。
-            </p>
-            <label
-              >分享链接<input
-                :value="shareUrl"
-                readonly
-                autocomplete="off"
-                @focus="($event.target as HTMLInputElement).select()"
-            /></label>
-            <label
-              >一次性接收码<input
-                :value="shareCode"
-                readonly
-                autocomplete="off"
-                @focus="($event.target as HTMLInputElement).select()"
-            /></label>
-            <button class="button outline compact" @click="shareToken = shareCode = ''">
-              已转交，隐藏凭证
-            </button>
-          </div>
-          <ul v-if="shares.length" class="family-share-list">
-            <li v-for="share in shares" :key="share.id">
-              <span>
-                {{ share.recipientHint }} · {{ scopeLabel[share.scope ?? 'course'] }}
-                {{ share.objectIds.length }} 项 · 到期
-                {{ new Date(share.expiresAt).toLocaleString('zh-CN') }}
-                <small>{{
-                  share.revokedAt
-                    ? '已撤销'
-                    : Date.parse(share.expiresAt) <= Date.now()
-                      ? '已过期'
-                      : '有效'
-                }}</small>
-              </span>
-              <button
-                v-if="!share.revokedAt"
-                class="button outline compact"
-                :disabled="dataBusy"
-                @click="revokeShare(share)"
-              >
-                撤销
-              </button>
-            </li>
-          </ul>
-        </div>
-        <div class="family-data-card">
-          <h3>导出当前儿童资料</h3>
-          <p class="small">
-            导出含所选儿童的审核版本、作答和词语记录、已保存的绘本 PNG
-            与文件校验清单。请先在记录中保存需要的绘本。
-          </p>
-          <button class="button outline compact" :disabled="dataBusy" @click="exportChild">
-            生成并下载 ZIP
-          </button>
-        </div>
-        <div class="family-data-card family-danger">
-          <h3>删除当前儿童档案</h3>
-          <p class="small">删除会关闭该儿童的记录、复习、建议、分享和导出，完成后不能恢复。</p>
-          <button class="button outline compact" :disabled="dataBusy" @click="deleteChild">
-            删除儿童档案
-          </button>
-        </div>
-      </section>
-      <section class="family-consents" aria-labelledby="consents-title">
-        <h2 id="consents-title">逐项授权</h2>
-        <p>三项分别选择。关闭语音或分享授权，仍可使用文字和临时课堂。</p>
-        <label class="family-guardian"
-          ><input
-            v-model="guardian"
-            type="checkbox"
-            :disabled="busy || conflict || Boolean(pending)"
-          />我是该儿童的监护人或已获监护人授权，并已阅读以下说明。</label
-        >
-        <article
-          v-for="item in FAMILY_CONSENTS"
-          :key="item.kind"
-          class="family-consent"
-          :data-consent="item.kind"
-        >
-          <div>
-            <h3>
-              {{ item.title }}
-              <span class="small">{{
-                family.consents[item.kind].granted ? '已开启' : '未开启'
-              }}</span>
-            </h3>
-            <p>{{ item.purpose }}</p>
-            <p class="small">{{ item.service }}</p>
-            <p class="small">{{ item.withdrawal }}</p>
-            <p v-if="family.consents[item.kind].changedAt" class="small">
-              最近确认：{{
-                new Date(family.consents[item.kind].changedAt!).toLocaleString('zh-CN', {
-                  timeZone: 'Asia/Shanghai',
-                })
-              }}
-            </p>
-          </div>
-          <button
-            class="button outline compact"
-            :disabled="
-              busy ||
-              conflict ||
-              Boolean(pending) ||
-              (!family.consents[item.kind].granted && !guardian)
-            "
-            @click="changeConsent(item.kind, !family.consents[item.kind].granted)"
-          >
-            {{ family.consents[item.kind].granted ? '撤回' : '允许' }}{{ item.title }}
-          </button>
-        </article>
-        <p class="small">说明版本：{{ FAMILY_POLICY_VERSION }}</p>
-      </section>
-      <section class="family-data family-danger" aria-labelledby="family-delete-title">
-        <h2 id="family-delete-title">注销成人账号</h2>
-        <p v-if="family.adults.length > 1" class="small">
-          仅停用本人的登录、会话和邀请，关闭本人创建的课堂、分享与导出。其他成人和儿童资料保留。
-        </p>
-        <p v-else class="small">
-          你是最后一位成人。注销会清理全部儿童档案、课程、记录、作品、分享及导出。如需保留资料，请先邀请其他成人加入。
-        </p>
-        <p class="small">
-          已下载的文件请在设备上自行删除。离线备份如有残留，最长保留 30
-          天，恢复时须再次执行删除清单。
-        </p>
-        <button class="button outline compact" :disabled="dataBusy" @click="deleteFamily">
-          {{ family.adults.length > 1 ? '仅注销我的账号' : '注销账号并删除家庭资料' }}
-        </button>
-      </section>
-    </template>
-    <dialog
-      ref="modal"
-      class="app-dialog"
-      aria-labelledby="family-confirm-title"
-      @cancel.prevent="cancel"
-    >
-      <h2 id="family-confirm-title">请确认本次操作</h2>
-      <p>{{ confirmation }}</p>
-      <div class="action-row">
-        <button class="button outline" @click="cancel">取消</button
-        ><button class="button primary" @click="confirm">确认继续</button>
-      </div>
-    </dialog>
-  </SitePage>
-</template>
+          </UiCard>
 
-<style scoped>
-.account-input {
-  display: block;
-  width: 100%;
-  padding: 0.875rem;
-  margin: 0.65rem 0 1rem;
-  border: 1px solid var(--control-border);
-  border-radius: 12px;
-  background: white;
-  font: inherit;
-}
-.family-intro {
-  max-width: 42rem;
-  margin-bottom: 1.5rem;
-}
-.family-message {
-  padding: 1rem;
-  border-left: 5px solid var(--blue);
-  background: var(--mint);
-  margin-block: 1rem;
-  overflow-wrap: anywhere;
-}
-.family-toolbar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 1rem;
-  margin-block: 1.5rem;
-}
-.family-profiles {
-  display: grid;
-  grid-template-columns: minmax(12rem, 1fr) minmax(0, 2fr);
-  gap: 2rem;
-}
-.family-index {
-  border-left: 6px solid var(--blue);
-  padding-left: 1rem;
-}
-.family-list {
-  list-style: none;
-  padding: 0;
-  display: grid;
-  gap: 0.75rem;
-}
-.family-child {
-  display: flex;
-  width: 100%;
-  text-align: left;
-  align-items: center;
-  gap: 0.75rem;
-  padding: 0.75rem;
-  border: 2px solid var(--control-border);
-  border-radius: 12px;
-  background: white;
-  overflow-wrap: anywhere;
-}
-.family-child[aria-pressed='true'] {
-  border-color: var(--blue);
-  background: var(--mint);
-}
-.family-child small {
-  display: block;
-}
-.family-editor,
-.family-editor > fieldset {
-  display: grid;
-  gap: 0.8rem;
-  min-width: 0;
-}
-.family-editor > fieldset {
-  border: 0;
-  padding: 0;
-  margin: 0;
-}
-.family-editor input:not([type='radio']),
-.family-editor select {
-  width: 100%;
-  min-width: 0;
-  padding: 0.65rem;
-  border: 2px solid var(--control-border);
-  border-radius: 10px;
-  background: white;
-  color: var(--ink);
-}
-.family-avatars {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.5rem;
-  border: 1px solid var(--control-border);
-  border-radius: 12px;
-}
-.family-avatars label {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.25rem;
-  padding: 0.4rem;
-}
-.family-consents {
-  margin-top: 2.5rem;
-}
-.family-records {
-  margin-top: 2.5rem;
-  max-width: 48rem;
-}
-.family-data {
-  margin-top: 2.5rem;
-  max-width: 48rem;
-}
-.family-data-card {
-  display: grid;
-  gap: 0.65rem;
-  padding: 1rem;
-  margin-block: 0.75rem;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: white;
-}
-.share-choices {
-  display: grid;
-  min-width: 0;
-  gap: 0.6rem;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  max-height: 20rem;
-  overflow: auto;
-}
-.share-choices label {
-  display: flex;
-  align-items: center;
-  gap: 0.7rem;
-  overflow-wrap: anywhere;
-}
-.family-data-card select,
-.family-data-card input:not([type='checkbox']):not([type='radio']) {
-  width: 100%;
-  min-width: 0;
-  padding: 0.65rem;
-  border: 2px solid var(--control-border);
-  border-radius: 10px;
-  background: white;
-  color: var(--ink);
-}
-.family-share-list {
-  list-style: none;
-  display: grid;
-  gap: 0.5rem;
-  padding: 0;
-}
-.family-share-list li {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 1rem;
-  padding-top: 0.5rem;
-  border-top: 1px solid var(--line);
-}
-.family-share-list small {
-  display: block;
-}
-.share-token {
-  padding: 0.75rem;
-  overflow-wrap: anywhere;
-  background: var(--mint);
-  border-left: 4px solid var(--blue);
-}
-.family-danger {
-  border-top: 3px solid var(--blue);
-}
-.family-record,
-.family-suggestion,
-.family-review-box {
-  display: grid;
-  gap: 0.45rem;
-  padding: 1rem;
-  margin-block: 0.75rem;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: white;
-}
-.family-suggestion {
-  border-left: 5px solid var(--blue);
-  background: var(--mint);
-}
-.family-guardian {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.5rem;
-  padding-block: 1rem;
-}
-.family-consent {
-  display: flex;
-  justify-content: space-between;
-  align-items: start;
-  gap: 1.5rem;
-  border-top: 1px solid var(--line);
-  padding-block: 1.5rem;
-}
-.family-consent > div {
-  max-width: 35rem;
-}
-.family-consent .button {
-  flex-shrink: 0;
-}
-input[type='checkbox'],
-input[type='radio'] {
-  accent-color: var(--blue);
-  min-width: 24px;
-  min-height: 24px;
-}
-@media (max-width: 760px) {
-  .family-profiles {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .family-consent,
-  .family-toolbar {
-    flex-direction: column;
-  }
-  .family-avatars {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-</style>
+          <UiCard v-if="selectedId" variant="default" padding="md" class="space-y-3">
+            <h2 class="text-base font-bold text-ink">导出当前儿童资料</h2>
+            <p class="text-xs text-ink-muted">
+              导出含所选儿童的审核版本、作答和词语记录、已保存的绘本 PNG 与文件校验清单。
+            </p>
+            <UiButton variant="secondary" :disabled="dataBusy" @click="exportChild">
+              <UiIcon name="download" :size="16" />
+              <span>生成并下载 ZIP</span>
+            </UiButton>
+          </UiCard>
+
+          <UiCard variant="default" padding="md" class="space-y-4 border-danger/35">
+            <h2 class="text-base font-bold text-danger">危险操作</h2>
+            <div v-if="selectedId" class="space-y-2 border-b border-border pb-4">
+              <p class="text-xs text-ink-muted">
+                删除当前儿童档案会清除该儿童的记录、复习、建议、分享和导出，完成后不能恢复。
+              </p>
+              <UiButton variant="danger" size="sm" :disabled="dataBusy" @click="deleteChild">
+                删除儿童档案
+              </UiButton>
+            </div>
+            <div class="space-y-2">
+              <p class="text-xs text-ink-muted">
+                {{
+                  family.adults.length > 1
+                    ? '仅停用本人的登录、会话和邀请，关闭本人创建的课堂、分享与导出。其他成人和儿童资料保留。'
+                    : '你是最后一位成人。注销会清理全部儿童档案、课程、记录、作品、分享及导出。'
+                }}
+              </p>
+              <UiButton variant="danger" size="sm" :disabled="dataBusy" @click="deleteFamily">
+                {{ family.adults.length > 1 ? '仅注销我的账号' : '注销账号并删除家庭资料' }}
+              </UiButton>
+            </div>
+          </UiCard>
+        </section>
+      </template>
+    </div>
+
+    <UiModal
+      :open="Boolean(confirmation)"
+      title="请确认本次操作"
+      :description="confirmation"
+      @close="cancel"
+    >
+      <template #actions>
+        <UiButton variant="secondary" @click="cancel">取消</UiButton>
+        <UiButton variant="danger" @click="confirm">确认继续</UiButton>
+      </template>
+    </UiModal>
+  </PublicShell>
+</template>
