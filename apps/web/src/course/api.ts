@@ -41,13 +41,30 @@ async function request<T>(path: string, body?: unknown, adultCode = ''): Promise
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     signal: AbortSignal.timeout(15_000),
   });
-  const data = await response.json();
+  const text = await response.text();
+  let data: {
+    error?: { code?: string; message?: string };
+    csrf?: string;
+    runtime?: string;
+  } | null = null;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = null;
+    }
+  }
   if (!response.ok)
     throw new ApiError(
       response.status,
-      data.error?.code ?? 'REQUEST_FAILED',
-      data.error?.message ?? `请求失败（${response.status}）。`,
+      data?.error?.code ?? 'REQUEST_FAILED',
+      data?.error?.message ??
+        (response.status >= 500
+          ? '课程服务暂时不可用，请稍后重试。'
+          : `请求失败（${response.status}）。`),
     );
+  if (!data)
+    throw new ApiError(response.status, 'INVALID_RESPONSE', '课程服务返回异常，请稍后重试。');
   if (
     body !== undefined &&
     ['session', 'course/approve', 'course/unlock', 'course/close'].includes(path)
