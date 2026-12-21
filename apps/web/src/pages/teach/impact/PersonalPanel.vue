@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import type { ImpactCard } from '@telltale/contracts';
+import { UiAlert, UiButton, UiCard, UiField, UiIcon } from '../../../ui';
 import type { Workspace } from '../workspace';
 import { keepsake, type Personal } from './personal';
+
 const { desk, card } = defineProps<{ desk: Workspace; card: ImpactCard }>();
 const selected = ref('');
 const notes = [
@@ -12,6 +14,7 @@ const notes = [
 ];
 const message = ref(notes[0]!);
 const receipt = ref('');
+
 function generate() {
   receipt.value = '';
   void desk.run(async () => {
@@ -35,29 +38,40 @@ function generate() {
   });
 }
 </script>
+
 <template>
-  <section class="sheet stack">
-    <h2>学习报告与纪念页</h2>
-    <p>
-      每次只导出一个编号。请先保存测评。只有开课前另有作品保存授权、现仍有效的唯一主讲，才随附未清理的本课故事。未经长期授权请选通用纪念页，当课绘本在课堂列表单独下载。
-    </p>
-    <fieldset class="stack" :disabled="desk.state.busy">
-      <label
-        >交付对象<select v-model="selected" @change="receipt = ''">
+  <UiCard variant="accented" padding="lg" class="max-w-2xl space-y-4">
+    <div class="space-y-1">
+      <h2 class="font-serif text-xl font-bold text-ink">学习报告与纪念页</h2>
+      <p class="text-xs leading-relaxed text-ink-muted">
+        每次只导出一个编号。请先保存测评。未经长期授权请选通用纪念页；仅交给相应监护人，共享设备下载后请删除本地副本。
+      </p>
+    </div>
+
+    <fieldset class="space-y-4 border-0 p-0" :disabled="desk.state.busy">
+      <UiField label="交付对象">
+        <select
+          v-model="selected"
+          class="min-h-11 w-full rounded-[var(--radius-control)] border border-border-strong bg-surface px-3.5 text-sm"
+          @change="receipt = ''"
+        >
           <option value="">无编号 · 通用纪念页</option>
           <option v-for="row in card.rows" :key="row.ref" :value="row.ref">{{ row.ref }}</option>
-        </select></label
-      >
-      <label
-        >选择志愿者寄语<select v-model="message">
+        </select>
+      </UiField>
+      <UiField label="选择志愿者寄语">
+        <select
+          v-model="message"
+          class="min-h-11 w-full rounded-[var(--radius-control)] border border-border-strong bg-surface px-3.5 text-sm"
+        >
           <option v-for="s in notes" :key="s">{{ s }}</option>
-        </select></label
-      >
-      <small>仅交给相应监护人。共享设备下载后请删除本地副本。</small>
-      <button class="action" @click="generate">
-        {{ selected ? '下载个人报告 PDF' : '下载通用纪念页 PDF' }}
-      </button>
-      <p v-if="receipt" role="status">{{ receipt }}</p>
+        </select>
+      </UiField>
+      <UiButton variant="primary" size="lg" :loading="desk.state.busy" @click="generate">
+        <UiIcon name="download" :size="18" />
+        <span>{{ selected ? '下载个人报告 PDF' : '下载通用纪念页 PDF' }}</span>
+      </UiButton>
+      <UiAlert v-if="receipt" tone="success">{{ receipt }}</UiAlert>
     </fieldset>
-  </section>
+  </UiCard>
 </template>

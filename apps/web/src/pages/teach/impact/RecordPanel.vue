@@ -1,10 +1,20 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
 import type { ImpactCard, ImpactNote, OrgSession } from '@telltale/contracts';
+import {
+  UiAlert,
+  UiBadge,
+  UiButton,
+  UiCard,
+  UiField,
+  UiIcon,
+  UiSegmented,
+  UiTabs,
+} from '../../../ui';
 import type { Workspace } from '../workspace';
 import { choices, observed } from './cards';
-import ScoreSheets from './ScoreSheets.vue';
 import PersonalPanel from './PersonalPanel.vue';
+import ScoreSheets from './ScoreSheets.vue';
 
 const { desk, lesson } = defineProps<{ desk: Workspace; lesson: OrgSession }>();
 const emit = defineEmits<{ back: [] }>();
@@ -22,11 +32,20 @@ const dirty = computed(
 );
 const sessionId = lesson.sessionId;
 let opened = 0;
+
 const shanghai = new Intl.DateTimeFormat('zh-CN', {
   timeZone: 'Asia/Shanghai',
   dateStyle: 'short',
   timeStyle: 'short',
 });
+
+const tabs = [
+  { id: 'note', label: '一分钟回顾' },
+  { id: 'scores', label: '五词独立测评' },
+  { id: 'report', label: '报告与纪念页' },
+];
+
+const choiceOptions = Object.entries(choices).map(([value, label]) => ({ value, label }));
 
 function receive(data: ImpactCard) {
   card.value = data;
@@ -47,6 +66,7 @@ function receive(data: ImpactCard) {
   reason.value = '';
   opened = performance.now();
 }
+
 function refresh() {
   receipt.value = '';
   exit.value = undefined;
@@ -55,9 +75,10 @@ function refresh() {
   note.value = undefined;
   void desk.run(async () => receive(await desk.request<ImpactCard>('impact-card', { sessionId })));
 }
+
 onMounted(() => {
   if (!state.busy) refresh();
-  else
+  else {
     watch(
       () => state.busy,
       (busy) => {
@@ -65,7 +86,9 @@ onMounted(() => {
       },
       { once: true },
     );
+  }
 });
+
 function leave(action: 'back' | 'reload', discard = false) {
   if (!discard && dirty.value) {
     exit.value = action;
@@ -74,6 +97,7 @@ function leave(action: 'back' | 'reload', discard = false) {
   if (action === 'back') emit('back');
   else refresh();
 }
+
 function save() {
   const draft = note.value;
   const previous = card.value;
@@ -82,8 +106,9 @@ function save() {
   receipt.value = '';
   void desk.run(async () => {
     if (draft.early && !draft.issue.trim()) throw new Error('请写明提前结束的原因。');
-    if (previous.note && JSON.stringify(draft) !== original.value && !reason.value.trim())
+    if (previous.note && JSON.stringify(draft) !== original.value && !reason.value.trim()) {
       throw new Error('更正前请填写理由。');
+    }
     const data = await desk.request<ImpactCard>(
       'impact-note',
       { sessionId, note: draft, reason: reason.value },
@@ -105,156 +130,245 @@ function save() {
               ' 秒。';
   });
 }
+
 function receivedScores(next: ImpactCard) {
   card.value = next;
   scoresDirty.value = false;
 }
 </script>
+
 <template>
-  <section class="stack">
-    <div class="between">
-      <div>
-        <span class="flag">{{ lesson.activityId }} · {{ lesson.groupId }} 组</span>
-        <h1>课后记录</h1>
+  <section class="space-y-5">
+    <div class="flex flex-wrap items-start justify-between gap-3">
+      <div class="space-y-1">
+        <UiBadge tone="warm" dot>{{ lesson.activityId }} · {{ lesson.groupId }} 组</UiBadge>
+        <h1 class="font-serif text-2xl font-bold text-ink sm:text-3xl">课后记录</h1>
       </div>
-      <div class="flex">
-        <button :disabled="state.busy" @click="leave('reload')">重新读取本课</button>
-        <button :disabled="state.busy" @click="leave('back')">返回课堂列表</button>
+      <div class="flex flex-wrap gap-2">
+        <UiButton variant="secondary" size="sm" :disabled="state.busy" @click="leave('reload')">
+          <UiIcon name="refresh" :size="15" />
+          <span>重新读取</span>
+        </UiButton>
+        <UiButton variant="secondary" size="sm" :disabled="state.busy" @click="leave('back')">
+          <UiIcon name="chevron-left" :size="15" />
+          <span>返回课堂列表</span>
+        </UiButton>
       </div>
     </div>
-    <div v-if="exit" class="warning flex">
+
+    <UiAlert v-if="exit" tone="warning">
       有未保存的内容，离开后将丢失。
-      <button @click="exit = undefined">继续填写</button>
-      <button class="danger" @click="leave(exit, true)">放弃未保存的内容</button>
-    </div>
+      <template #actions>
+        <UiButton variant="secondary" size="sm" @click="exit = undefined">继续填写</UiButton>
+        <UiButton variant="danger" size="sm" @click="leave(exit, true)">放弃未保存的内容</UiButton>
+      </template>
+    </UiAlert>
+
     <template v-if="card && note">
-      <nav class="tabs" aria-label="课后记录">
-        <button :disabled="state.busy" :aria-pressed="tab === 'note'" @click="tab = 'note'">
-          一分钟回顾
-        </button>
-        <button :disabled="state.busy" :aria-pressed="tab === 'scores'" @click="tab = 'scores'">
-          五词独立测评
-        </button>
-        <button
-          :disabled="state.busy || dirty"
-          :aria-pressed="tab === 'report'"
-          @click="tab = 'report'"
-        >
-          报告与纪念页
-        </button>
-      </nav>
+      <UiTabs
+        :model-value="tab"
+        :items="tabs"
+        aria-label="课后记录"
+        @update:model-value="
+          (id) => {
+            if (id === 'report' && dirty) return;
+            tab = id as typeof tab;
+          }
+        "
+      />
+
       <PersonalPanel v-if="tab === 'report'" :card="card" :desk="desk" />
-      <div v-show="tab === 'note'" class="desk">
-        <aside class="sheet accented stack">
-          <div class="between">
-            <h2>本课概况</h2>
-            <span class="ribbon">{{
-              card.source === 'test' ? '测试课 · 不计入试点' : '试点课'
-            }}</span>
+
+      <div v-show="tab === 'note'" class="space-y-5">
+        <!-- Quick KPI Strip -->
+        <div class="grid grid-cols-3 gap-3">
+          <div class="rounded-2xl border border-border bg-mint/60 px-4 py-3 text-center">
+            <span class="block text-xs text-ink-muted">开课人数</span>
+            <strong class="font-serif text-2xl font-bold text-ink tabular-nums">{{
+              lesson.size
+            }}</strong>
           </div>
-          <dl class="numbers">
-            <div>
-              <dt>开课人数</dt>
-              <dd>{{ lesson.size }}</dd>
-            </div>
-            <div>
-              <dt>有效编号</dt>
-              <dd>{{ card.rows.length }}</dd>
-            </div>
-            <div>
-              <dt>合作游戏</dt>
-              <dd>{{ card.games }}<small> 题</small></dd>
-            </div>
-          </dl>
-          <p>游戏只记录小组参与。独立测评请按个人纸卡另行录入。</p>
-          <p class="sub">
-            断网请先填写现场纸表。恢复网络后勾选纸表补录，未提交内容只留在当前页面。
-          </p>
-          <p v-if="card.note" class="hint">课后回顾已保存。需要更正时请说明原因。</p>
-        </aside>
-        <form class="sheet stack" autocomplete="off" @submit.prevent="save" @input="receipt = ''">
-          <fieldset class="stack" :disabled="state.busy">
-            <legend class="book-heading">核对小组情况</legend>
-            <div class="twin">
-              <label
-                >实到人数<input
-                  v-model.number="note.size"
-                  type="number"
-                  :min="Math.max(1, card.rows.length)"
-                  max="5"
+          <div class="rounded-2xl border border-border bg-mint/60 px-4 py-3 text-center">
+            <span class="block text-xs text-ink-muted">有效编号</span>
+            <strong class="font-serif text-2xl font-bold text-ink tabular-nums">{{
+              card.rows.length
+            }}</strong>
+          </div>
+          <div class="rounded-2xl border border-border bg-terracotta-soft px-4 py-3 text-center">
+            <span class="block text-xs text-ink-muted">合作游戏</span>
+            <strong class="font-serif text-2xl font-bold text-terracotta-deep tabular-nums">
+              {{ card.games }}<span class="text-xs font-semibold"> 题</span>
+            </strong>
+          </div>
+        </div>
+
+        <UiCard variant="accented" padding="lg">
+          <form class="space-y-5" autocomplete="off" @submit.prevent="save" @input="receipt = ''">
+            <fieldset class="space-y-5 border-0 p-0" :disabled="state.busy">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <legend class="font-serif text-xl font-bold text-ink">30 秒快点回顾</legend>
+                <UiBadge :tone="card.source === 'test' ? 'warm' : 'mint'">
+                  {{ card.source === 'test' ? '测试课 · 不计入试点' : '试点课' }}
+                </UiBadge>
+              </div>
+
+              <div class="grid grid-cols-2 gap-4">
+                <UiField label="实到人数" required>
+                  <input
+                    v-model.number="note.size"
+                    type="number"
+                    :min="Math.max(1, card.rows.length)"
+                    max="5"
+                    required
+                    class="min-h-11 w-full rounded-[var(--radius-control)] border border-border-strong bg-surface px-3.5 text-sm tabular-nums"
+                  />
+                </UiField>
+                <UiField label="服务分钟数" required>
+                  <input
+                    v-model.number="note.minutes"
+                    type="number"
+                    min="0"
+                    max="180"
+                    required
+                    class="min-h-11 w-full rounded-[var(--radius-control)] border border-border-strong bg-surface px-3.5 text-sm tabular-nums"
+                  />
+                </UiField>
+              </div>
+
+              <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div class="space-y-1.5">
+                  <span class="block text-xs font-semibold text-ink-muted">课程类型</span>
+                  <UiSegmented
+                    :model-value="note.mode"
+                    :options="[
+                      { value: 'standard', label: '普通课' },
+                      { value: 'personal', label: '个人故事课' },
+                    ]"
+                    aria-label="课程类型"
+                    full-width
+                    @update:model-value="(v) => (note!.mode = v as 'standard' | 'personal')"
+                  />
+                </div>
+                <div class="space-y-1.5">
+                  <span class="block text-xs font-semibold text-ink-muted">结束情况</span>
+                  <UiSegmented
+                    :model-value="note.early"
+                    :options="[
+                      { value: false, label: '正常结束' },
+                      { value: true, label: '提前结束' },
+                    ]"
+                    aria-label="结束情况"
+                    full-width
+                    @update:model-value="(v) => (note!.early = Boolean(v))"
+                  />
+                </div>
+              </div>
+
+              <!-- Quick observation chips -->
+              <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div v-for="(name, i) in observed" :key="name" class="space-y-1.5">
+                  <span class="block text-xs font-semibold text-ink-muted">{{ name }}</span>
+                  <UiSegmented
+                    :model-value="note.observations[i] ?? 'unknown'"
+                    :options="choiceOptions"
+                    :aria-label="name"
+                    full-width
+                    @update:model-value="
+                      (v) => (note!.observations[i] = v as ImpactNote['observations'][number])
+                    "
+                  />
+                </div>
+              </div>
+
+              <!-- Creation toggle chips -->
+              <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <label
+                  :class="[
+                    'flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border-2 px-4 text-sm font-semibold transition-colors',
+                    note.stories === 1
+                      ? 'border-forest bg-mint text-ink'
+                      : 'border-border bg-paper text-ink-muted',
+                  ]"
+                >
+                  <input
+                    v-model="note.stories"
+                    type="checkbox"
+                    :true-value="1"
+                    :false-value="0"
+                    class="h-4 w-4 accent-forest"
+                  />
+                  <span>本课成功创作新故事</span>
+                </label>
+                <label
+                  :class="[
+                    'flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border-2 px-4 text-sm font-semibold transition-colors',
+                    note.works === 1
+                      ? 'border-forest bg-mint text-ink'
+                      : 'border-border bg-paper text-ink-muted',
+                  ]"
+                >
+                  <input
+                    v-model="note.works"
+                    type="checkbox"
+                    :true-value="1"
+                    :false-value="0"
+                    class="h-4 w-4 accent-forest"
+                  />
+                  <span>本课完成新绘本</span>
+                </label>
+              </div>
+
+              <UiField v-if="note.early" label="提前结束原因" required>
+                <input
+                  v-model.trim="note.issue"
+                  placeholder="如设备断电，请勿填写个人信息"
+                  maxlength="60"
                   required
-              /></label>
-              <label
-                >服务分钟数<input
-                  v-model.number="note.minutes"
-                  type="number"
-                  min="0"
-                  max="180"
-                  required
-              /></label>
-            </div>
-            <div class="twin">
-              <label
-                >课程类型<select v-model="note.mode">
-                  <option value="standard">普通课</option>
-                  <option value="personal">个人故事课</option>
-                </select></label
-              >
-              <label
-                >结束情况<select v-model="note.early">
-                  <option :value="false">正常结束</option>
-                  <option :value="true">提前结束</option>
-                </select></label
-              >
-            </div>
-            <div class="twin">
-              <label v-for="(name, i) in observed" :key="name"
-                >{{ name }}
-                <select v-model="note.observations[i]">
-                  <option v-for="(description, value) in choices" :key="value" :value="value">
-                    {{ description }}
-                  </option>
-                </select>
-              </label>
-            </div>
-            <div>
-              <label class="option"
-                ><input
-                  v-model="note.stories"
-                  type="checkbox"
-                  :true-value="1"
-                  :false-value="0"
-                />本课成功创作新故事</label
-              >
-              <label class="option"
-                ><input
-                  v-model="note.works"
-                  type="checkbox"
-                  :true-value="1"
-                  :false-value="0"
-                />本课完成新绘本</label
-              >
-              <small>不含示例、重复下载或重试。</small>
-            </div>
-            <label
-              >{{ note.early ? '提前结束原因' : '异常情况（选填）'
-              }}<input
-                v-model.trim="note.issue"
-                placeholder="如设备断电，请勿填写个人信息"
-                maxlength="60"
-                :required="note.early"
-            /></label>
-            <label v-if="card.note"
-              >回顾更正理由<input v-model.trim="reason" maxlength="60" placeholder="只填写更正原因"
-            /></label>
-            <label class="option"
-              ><input v-model="note.paper" type="checkbox" />本次回顾为纸表补录</label
-            >
-            <button class="action">{{ card.note ? '保存回顾更正' : '保存课后回顾' }}</button>
-            <p v-if="receipt" class="hint" role="status">{{ receipt }}</p>
-          </fieldset>
-        </form>
+                  class="min-h-11 w-full rounded-[var(--radius-control)] border border-border-strong bg-surface px-3.5 text-sm"
+                />
+              </UiField>
+
+              <UiField v-if="card.note" label="回顾更正理由">
+                <input
+                  v-model.trim="reason"
+                  maxlength="60"
+                  placeholder="只填写更正原因"
+                  class="min-h-11 w-full rounded-[var(--radius-control)] border border-border-strong bg-surface px-3.5 text-sm"
+                />
+              </UiField>
+
+              <details class="rounded-xl border border-border bg-paper px-4 py-3 text-sm">
+                <summary class="cursor-pointer font-semibold text-ink-muted">
+                  异常备注与纸表补录（可选）
+                </summary>
+                <div class="mt-3 space-y-3">
+                  <UiField v-if="!note.early" label="异常情况（选填）">
+                    <input
+                      v-model.trim="note.issue"
+                      placeholder="如设备断电，请勿填写个人信息"
+                      maxlength="60"
+                      class="min-h-10 w-full rounded-lg border border-border-strong bg-surface px-3 text-sm"
+                    />
+                  </UiField>
+                  <label
+                    class="flex cursor-pointer items-center gap-2.5 text-sm font-medium text-ink"
+                  >
+                    <input v-model="note.paper" type="checkbox" class="h-4 w-4 accent-forest" />
+                    <span>本次回顾为纸表补录</span>
+                  </label>
+                </div>
+              </details>
+
+              <UiButton type="submit" variant="primary" size="lg" block :loading="state.busy">
+                {{ card.note ? '保存回顾更正' : '保存课后回顾' }}
+              </UiButton>
+
+              <UiAlert v-if="receipt" tone="success">{{ receipt }}</UiAlert>
+            </fieldset>
+          </form>
+        </UiCard>
       </div>
+
       <ScoreSheets
         v-show="tab === 'scores'"
         :card="card"
@@ -262,39 +376,20 @@ function receivedScores(next: ImpactCard) {
         @saved="receivedScores"
         @dirty="scoresDirty = $event"
       />
-      <details v-if="card.history.length" class="rule">
-        <summary>登记与更正记录 · 第 {{ card.version }} 版</summary>
-        <p v-for="h in card.history" :key="h.version">
-          第 {{ h.version }} 版 · {{ shanghai.format(h.at) }} · {{ h.reason || '首次登记' }}
-        </p>
+
+      <details
+        v-if="card.history.length"
+        class="rounded-xl border border-border bg-surface px-4 py-3 text-xs text-ink-muted"
+      >
+        <summary class="cursor-pointer font-semibold text-ink">
+          登记与更正记录 · 第 {{ card.version }} 版
+        </summary>
+        <div class="mt-2 space-y-1">
+          <p v-for="h in card.history" :key="h.version">
+            第 {{ h.version }} 版 · {{ shanghai.format(h.at) }} · {{ h.reason || '首次登记' }}
+          </p>
+        </div>
       </details>
     </template>
   </section>
 </template>
-<style scoped>
-fieldset {
-  padding: 0;
-  border: 0;
-}
-legend {
-  margin-bottom: 16px;
-}
-.numbers {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 6px;
-  text-align: center;
-}
-.numbers div {
-  background: var(--mint);
-  border-radius: 14px;
-  padding: 12px 2px;
-}
-.numbers dt {
-  font-size: 0.72rem;
-}
-.numbers dd {
-  margin: 0;
-  font: 700 1.6rem/1.4 var(--book);
-}
-</style>

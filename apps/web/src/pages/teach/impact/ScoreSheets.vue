@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import type { ImpactCard, ImpactRow } from '@telltale/contracts';
+import { UiAlert, UiBadge, UiButton, UiCard, UiField } from '../../../ui';
 import type { Workspace } from '../workspace';
 import { importRows, reasons, scoreHint, stages, writableRows } from './cards';
 
@@ -17,6 +18,7 @@ const ready = computed(() => card.words.length === 5 && card.rows.length > 0);
 const dirty = computed(
   () => !!paste.value || !!reason.value || JSON.stringify(rows.value) !== JSON.stringify(card.rows),
 );
+
 watch(dirty, (value) => emit('dirty', value));
 watch(
   () => card.rows,
@@ -27,6 +29,7 @@ watch(
   },
   { immediate: true },
 );
+
 function clearMessage() {
   info.value = problem.value = '';
 }
@@ -46,14 +49,16 @@ function save() {
   void desk.run(async () => {
     if (paste.value.trim()) throw new Error('请先将批量数据填入纸卡。');
     const updates = writableRows(rows.value);
-    if (!updates.some((row) => row.pre || row.post || row.delayed))
+    if (!updates.some((row) => row.pre || row.post || row.delayed)) {
       throw new Error('请至少录入一项测评。');
+    }
     if (
       existing.value &&
       JSON.stringify(updates) !== JSON.stringify(writableRows(card.rows)) &&
       !reason.value
-    )
+    ) {
       throw new Error('请写明更正或补录原因。');
+    }
     const { sessionId, wordVersion, words, version } = card;
     const next = await desk.request<ImpactCard>(
       'impact-scores',
@@ -68,164 +73,167 @@ function save() {
   });
 }
 </script>
+
 <template>
-  <div v-if="!ready" class="hint">
+  <UiAlert v-if="!ready" tone="info">
     {{
       card.rows.length
         ? '本课没有已锁定的五词版本，无法配对独立测评。'
         : '本课没有有效的学习编号。可保留小组回顾。'
     }}
-  </div>
-  <form v-else class="desk" autocomplete="off" @submit.prevent="save" @input="clearMessage">
-    <aside class="stack sheet accented">
-      <div>
-        <span class="flag">五词纸卡 · {{ card.rows.length }} 人</span>
-        <h2 class="book-heading">原课词序</h2>
+  </UiAlert>
+
+  <form
+    v-else
+    class="grid grid-cols-1 items-start gap-6 lg:grid-cols-12"
+    autocomplete="off"
+    @submit.prevent="save"
+    @input="clearMessage"
+  >
+    <UiCard
+      variant="accented"
+      padding="md"
+      as="aside"
+      class="space-y-4 lg:sticky lg:top-6 lg:col-span-4"
+    >
+      <div class="space-y-1">
+        <UiBadge tone="warm" dot>五词纸卡 · {{ card.rows.length }} 人</UiBadge>
+        <h2 class="font-serif text-xl font-bold text-ink">原课词序</h2>
       </div>
-      <ol>
-        <li v-for="w in card.words" :key="w.en">
-          <strong lang="en">{{ w.en }}</strong> · {{ w.zh }}
+      <ol class="list-decimal divide-y divide-border pl-5 text-sm">
+        <li v-for="w in card.words" :key="w.en" class="py-1.5">
+          <strong lang="en" class="font-display font-bold text-ink">{{ w.en }}</strong>
+          <span class="text-ink-muted"> · {{ w.zh }}</span>
         </li>
       </ol>
-      <small>词义版本 {{ card.wordVersion }}</small>
-      <p class="hint">
-        1 独立答对 · 0 独立答错 · a 辅助 · m 缺测。五项均为独立作答才计总分。空白表示未录入。
+      <p class="text-xs text-ink-muted">词义版本 {{ card.wordVersion }}</p>
+      <p class="rounded-xl bg-mint/60 p-3 text-xs leading-relaxed text-ink-muted">
+        1 独立答对 · 0 独立答错 · a 辅助 · m 缺测。空白表示未录入。打乱题序可填「54321=00001」。
       </p>
-      <p class="sub">
-        默认按上方词序录入。打乱题序时请填「题序=作答」。例如倒序 54321=00001 会换回原课词序 10000。
-      </p>
-      <details>
-        <summary>批量粘贴纸表</summary>
-        <div class="stack">
-          <label
-            >每行依次写编号、前测、后测、复测、原因
-            <textarea
-              v-model="paste"
-              rows="4"
-              maxlength="1200"
-              :disabled="state.busy"
-              placeholder="A01 10000 11110&#10;A02 11000 11am0 - 辅助"
-            />
-          </label>
-          <small
-            >以空格或制表符分隔。复测和原因可省略，短横线或表格空单元格保留原值。请勿粘贴姓名。</small
-          >
-          <button type="button" :disabled="state.busy" @click="preview">填入纸卡</button>
-          <p v-if="problem" role="alert" class="warning">{{ problem }}</p>
+
+      <details class="rounded-xl border border-border bg-paper p-3 text-xs">
+        <summary class="cursor-pointer font-bold text-ink">批量粘贴纸表</summary>
+        <div class="mt-3 space-y-2.5">
+          <textarea
+            v-model="paste"
+            rows="4"
+            maxlength="1200"
+            :disabled="state.busy"
+            placeholder="A01 10000 11110&#10;A02 11000 11am0 - 辅助"
+            class="w-full rounded-lg border border-border-strong bg-surface p-2.5 font-mono text-xs"
+          />
+          <p class="text-ink-muted">空格或制表符分隔，请勿粘贴姓名。</p>
+          <UiButton variant="secondary" size="sm" :disabled="state.busy" @click="preview">
+            填入纸卡
+          </UiButton>
+          <UiAlert v-if="problem" tone="danger">{{ problem }}</UiAlert>
         </div>
       </details>
-    </aside>
-    <div class="stack">
-      <fieldset
+    </UiCard>
+
+    <div class="space-y-4 lg:col-span-8">
+      <UiCard
         v-for="(row, index) in rows"
         :key="row.ref"
-        class="sheet stack"
-        :disabled="state.busy"
+        variant="default"
+        padding="md"
+        class="space-y-4"
       >
-        <legend>纸卡 {{ index + 1 }} · {{ row.ref }}</legend>
-        <div class="twin">
-          <label
-            >本课角色<select v-model="row.role">
-              <option value="lead">主讲</option>
-              <option value="partner">协作</option>
-            </select></label
-          >
-          <label
-            >交叉观察顺序<select v-model="row.order">
-              <option value="none">未开展</option>
-              <option value="first">第一节</option>
-              <option value="second">第二节</option>
-            </select></label
-          >
-        </div>
-        <div class="answers">
-          <label v-for="(label, key) in stages" :key="key"
-            >{{ label }}
-            <template v-if="key !== 'delayed' || row.due">
+        <fieldset :disabled="state.busy" class="space-y-4 border-0 p-0">
+          <legend class="font-serif text-lg font-bold text-ink">
+            纸卡 {{ index + 1 }} · {{ row.ref }}
+          </legend>
+          <div class="grid grid-cols-2 gap-3">
+            <UiField label="本课角色">
+              <select
+                v-model="row.role"
+                class="min-h-10 w-full rounded-lg border border-border-strong bg-surface px-3 text-sm"
+              >
+                <option value="lead">主讲</option>
+                <option value="partner">协作</option>
+              </select>
+            </UiField>
+            <UiField label="交叉观察顺序">
+              <select
+                v-model="row.order"
+                class="min-h-10 w-full rounded-lg border border-border-strong bg-surface px-3 text-sm"
+              >
+                <option value="none">未开展</option>
+                <option value="first">第一节</option>
+                <option value="second">第二节</option>
+              </select>
+            </UiField>
+          </div>
+
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <UiField
+              v-for="(label, key) in stages"
+              :key="key"
+              :label="label"
+              :hint="key !== 'delayed' || row.due ? scoreHint(row[key]) : undefined"
+            >
               <input
+                v-if="key !== 'delayed' || row.due"
                 v-model.trim="row[key]"
                 :aria-label="row.ref + ' ' + label"
                 spellcheck="false"
                 autocapitalize="none"
                 placeholder="5 位作答"
+                class="min-h-10 w-full rounded-lg border border-border-strong bg-surface px-3 font-mono text-sm"
               />
-              <small>{{ scoreHint(row[key]) }}</small>
-            </template>
-            <span v-else class="ribbon">未到期</span>
-          </label>
-        </div>
-        <label v-if="row.due"
-          >次课复习前的复测
-          <select v-model="row.followId">
-            <option value="">未选课次</option>
-            <option v-for="o in row.options" :key="o.sessionId" :value="o.sessionId">
-              {{ o.activityId }} · {{ o.sessionId.slice(0, 8) }}
-            </option>
-          </select>
-          <small>与原课至少相隔 24 小时。整次缺测可填 mmmmm 并注明原因。</small>
-        </label>
-        <label v-if="/[am]/i.test((row.pre + row.post + row.delayed).normalize('NFKC'))"
-          >辅助或缺测原因
-          <select v-model="row.reason" required>
-            <option value="">请选择</option>
-            <option v-for="v in reasons" :key="v">{{ v }}</option>
-          </select>
-        </label>
-      </fieldset>
-      <label v-if="existing"
-        >测评更正或补录理由<input
+              <div v-else class="flex min-h-10 items-center">
+                <UiBadge tone="warm">未到期</UiBadge>
+              </div>
+            </UiField>
+          </div>
+
+          <UiField
+            v-if="row.due"
+            label="次课复习前的复测"
+            hint="与原课至少相隔 24 小时。整次缺测可填 mmmmm 并注明原因。"
+          >
+            <select
+              v-model="row.followId"
+              class="min-h-10 w-full rounded-lg border border-border-strong bg-surface px-3 text-sm"
+            >
+              <option value="">未选课次</option>
+              <option v-for="o in row.options" :key="o.sessionId" :value="o.sessionId">
+                {{ o.activityId }} · {{ o.sessionId.slice(0, 8) }}
+              </option>
+            </select>
+          </UiField>
+
+          <UiField
+            v-if="/[am]/i.test((row.pre + row.post + row.delayed).normalize('NFKC'))"
+            label="辅助或缺测原因"
+            required
+          >
+            <select
+              v-model="row.reason"
+              required
+              class="min-h-10 w-full rounded-lg border border-border-strong bg-surface px-3 text-sm"
+            >
+              <option value="">请选择</option>
+              <option v-for="v in reasons" :key="v">{{ v }}</option>
+            </select>
+          </UiField>
+        </fieldset>
+      </UiCard>
+
+      <UiField v-if="existing" label="测评更正或补录理由">
+        <input
           v-model.trim="reason"
           :disabled="state.busy"
           maxlength="60"
           placeholder="如补录下次课复测，请勿填写个人信息"
-      /></label>
-      <button class="action" :disabled="state.busy">保存独立测评</button>
-      <p v-if="info" role="status" class="hint">{{ info }}</p>
+          class="min-h-11 w-full rounded-[var(--radius-control)] border border-border-strong bg-surface px-3.5 text-sm"
+        />
+      </UiField>
+
+      <UiButton type="submit" variant="primary" size="lg" block :loading="state.busy">
+        保存独立测评
+      </UiButton>
+      <UiAlert v-if="info" tone="success">{{ info }}</UiAlert>
     </div>
   </form>
 </template>
-<style scoped>
-legend {
-  padding-inline: 8px;
-  font-weight: bold;
-}
-ol {
-  padding-inline-start: 1.35rem;
-  margin: 0;
-}
-li {
-  padding: 6px 0;
-  border-bottom: 1px dashed var(--line);
-}
-li::marker {
-  color: var(--forest);
-}
-li strong {
-  font: 700 1.06rem/1.4 var(--book);
-}
-.answers {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-}
-.answers label {
-  display: grid;
-  align-content: start;
-  min-width: 0;
-}
-.answers .ribbon {
-  padding: 12px;
-}
-@media (max-width: 550px) {
-  .answers {
-    grid-template-columns: 1fr;
-  }
-  .answers label {
-    grid-template-columns: 3rem minmax(0, 1fr);
-    align-items: center;
-  }
-  .answers small {
-    grid-column: 2;
-  }
-}
-</style>
