@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted } from 'vue';
+import { onMounted, onUnmounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { wordResultLabels } from '@telltale/contracts';
-import SitePage from './SitePage.vue';
+import PublicShell from '../layouts/PublicShell.vue';
+import { UiAlert, UiBadge, UiButton, UiCard, UiField } from '../ui';
 
 type Item = {
   title?: string;
@@ -17,17 +18,19 @@ type Item = {
   }[];
 };
 type Shared = { scope: 'course' | 'words' | 'artwork'; expiresAt: string; items: Item[] };
+
 const router = useRouter();
 const token = location.hash.slice(1);
 const valid = /^[a-f0-9]{64}$/.test(token);
-const code = ref(''),
-  message = ref(''),
-  busy = ref(false),
-  needsCode = ref(false);
-const content = ref<Shared | null>(null),
-  image = ref('');
-let generation = 0,
-  timer: ReturnType<typeof setTimeout> | undefined;
+const code = ref('');
+const message = ref('');
+const busy = ref(false);
+const needsCode = ref(false);
+const content = ref<Shared | null>(null);
+const image = ref('');
+let generation = 0;
+let timer: ReturnType<typeof setTimeout> | undefined;
+
 function discard() {
   generation++;
   if (timer) clearTimeout(timer);
@@ -37,6 +40,7 @@ function discard() {
   code.value = '';
   needsCode.value = busy.value = false;
 }
+
 // 链接仅在当前页内存使用。浏览器恢复页面或从后台切回时先重新验证，再显示原来的内容。
 async function read(submit = false) {
   if (!valid) {
@@ -107,6 +111,7 @@ async function read(submit = false) {
     if (key === generation) busy.value = false;
   }
 }
+
 function visible() {
   if (document.hidden) {
     discard();
@@ -114,6 +119,7 @@ function visible() {
   }
   void read();
 }
+
 onMounted(async () => {
   await router.replace({ path: '/shared', hash: '' });
   document.addEventListener('visibilitychange', visible);
@@ -121,6 +127,7 @@ onMounted(async () => {
   window.addEventListener('pageshow', visible);
   if (!document.hidden) void read();
 });
+
 onUnmounted(() => {
   discard();
   document.removeEventListener('visibilitychange', visible);
@@ -130,90 +137,98 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <SitePage title="查看指定分享">
-    <section class="paper-card recipient">
-      <p v-if="busy && !content" role="status">正在验证分享权限。</p>
-      <p v-if="message" role="alert">{{ message }}</p>
-      <form v-if="needsCode" @submit.prevent="read(true)">
-        <p>请向分享人单独获取一次性接收码。验证成功后，请在同一个浏览器中重新打开原链接查看。</p>
-        <label for="recipient-code">一次性接收码</label>
-        <input
-          id="recipient-code"
-          v-model.trim="code"
-          type="password"
-          minlength="32"
-          maxlength="32"
-          autocomplete="off"
-          required
-        />
-        <button class="button primary" :disabled="busy || code.length !== 32">验证并查看</button>
-      </form>
-      <button v-else-if="message && valid && !busy" class="button outline" @click="read()">
-        重新读取
-      </button>
-      <template v-if="content">
-        <h2>
-          {{
-            content.scope === 'artwork'
-              ? '分享的绘本'
-              : content.scope === 'words'
-                ? '词语练习记录'
-                : '分享的英语课'
-          }}
-        </h2>
-        <p class="small">
-          只读分享，有效至 {{ new Date(content.expiresAt).toLocaleString('zh-CN') }}。请勿转发。
-        </p>
-        <article v-for="(item, i) in content.items" :key="i">
-          <h3 v-if="item.title" lang="en">{{ item.title }}</h3>
-          <p v-if="item.finishedAt">{{ new Date(item.finishedAt).toLocaleString('zh-CN') }}</p>
-          <p v-if="item.attemptCount !== undefined" class="small">
-            本次作答 {{ item.attemptCount }} 次
+  <PublicShell show-page-header narrow title="查看指定分享" subtitle="受保护的只读家庭分享视图">
+    <div class="mx-auto w-full max-w-3xl px-4 pb-16 sm:px-6">
+      <UiCard variant="accented" padding="lg" class="space-y-5">
+        <UiAlert v-if="busy && !content" tone="info">正在验证分享权限…</UiAlert>
+        <UiAlert v-if="message" tone="danger">{{ message }}</UiAlert>
+
+        <form v-if="needsCode" class="space-y-4" @submit.prevent="read(true)">
+          <p class="text-sm text-ink-muted">
+            请向分享人单独获取一次性接收码。验证成功后，请在同一个浏览器中重新打开原链接查看。
           </p>
-          <p v-for="(sentence, k) in item.sentences" :key="k">
-            <strong lang="en">{{ sentence.en }}</strong
-            ><br />{{ sentence.zh }}
-          </p>
-          <ul v-if="item.words">
-            <li v-for="(word, k) in item.words" :key="k">
-              <strong lang="en">{{ word.word }}</strong> · {{ wordResultLabels[word.status] }} ·
-              独立正确 {{ word.independentCount }} 次，支持或重做后正确 {{ word.supportedCount }} 次
-            </li>
-          </ul>
-        </article>
-        <img v-if="image" :src="image" :alt="content.items[0]?.title + ' 的英语绘本'" />
-      </template>
-    </section>
-  </SitePage>
+          <UiField label="一次性接收码" for-id="recipient-code" required>
+            <input
+              id="recipient-code"
+              v-model.trim="code"
+              type="password"
+              minlength="32"
+              maxlength="32"
+              autocomplete="off"
+              required
+              class="min-h-11 w-full rounded-[var(--radius-control)] border border-border-strong bg-surface px-3.5 py-2 text-sm text-ink"
+            />
+          </UiField>
+          <UiButton type="submit" variant="primary" :loading="busy" :disabled="code.length !== 32">
+            验证并查看
+          </UiButton>
+        </form>
+
+        <div v-else-if="message && valid && !busy">
+          <UiButton variant="secondary" @click="read()">重新读取</UiButton>
+        </div>
+
+        <template v-if="content">
+          <div
+            class="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-4"
+          >
+            <h2 class="font-serif text-xl font-bold text-ink">
+              {{
+                content.scope === 'artwork'
+                  ? '分享的绘本'
+                  : content.scope === 'words'
+                    ? '词语练习记录'
+                    : '分享的英语课'
+              }}
+            </h2>
+            <UiBadge tone="warm">
+              有效至 {{ new Date(content.expiresAt).toLocaleString('zh-CN') }}
+            </UiBadge>
+          </div>
+          <p class="text-xs text-ink-muted">只读分享，请勿转发。</p>
+
+          <article
+            v-for="(item, i) in content.items"
+            :key="i"
+            class="space-y-3 border-t border-border pt-4 leading-relaxed first:border-t-0 first:pt-0"
+          >
+            <h3 v-if="item.title" lang="en" class="font-display text-lg font-bold text-ink">
+              {{ item.title }}
+            </h3>
+            <p v-if="item.finishedAt" class="text-xs text-ink-muted">
+              {{ new Date(item.finishedAt).toLocaleString('zh-CN') }}
+            </p>
+            <p v-if="item.attemptCount !== undefined" class="text-xs font-semibold text-forest">
+              本次作答 {{ item.attemptCount }} 次
+            </p>
+            <div v-if="item.sentences" class="space-y-2">
+              <p v-for="(sentence, k) in item.sentences" :key="k" class="text-sm">
+                <strong lang="en" class="font-display text-base text-ink">{{ sentence.en }}</strong>
+                <br />
+                <span class="text-ink-muted">{{ sentence.zh }}</span>
+              </p>
+            </div>
+            <ul v-if="item.words" class="space-y-2 text-sm text-ink-muted">
+              <li
+                v-for="(word, k) in item.words"
+                :key="k"
+                class="rounded-xl border border-border bg-paper px-3.5 py-2.5"
+              >
+                <strong lang="en" class="font-display text-ink">{{ word.word }}</strong> ·
+                {{ wordResultLabels[word.status] }} · 独立正确
+                {{ word.independentCount }} 次，支持或重做后正确 {{ word.supportedCount }} 次
+              </li>
+            </ul>
+          </article>
+
+          <img
+            v-if="image"
+            :src="image"
+            :alt="content.items[0]?.title + ' 的英语绘本'"
+            class="h-auto w-full rounded-2xl border border-border"
+          />
+        </template>
+      </UiCard>
+    </div>
+  </PublicShell>
 </template>
-<style scoped>
-.recipient {
-  max-width: 44rem;
-  overflow-wrap: anywhere;
-}
-.recipient form {
-  display: grid;
-  gap: 1rem;
-  justify-items: start;
-}
-.recipient input {
-  width: 100%;
-  min-width: 0;
-  padding: 0.8rem;
-  border: 2px solid var(--control-border);
-  border-radius: 12px;
-}
-.recipient article {
-  border-top: 1px solid var(--line);
-  margin-top: 1rem;
-  line-height: 1.7;
-}
-.recipient li {
-  margin-block: 0.8rem;
-}
-.recipient img {
-  display: block;
-  width: 100%;
-  height: auto;
-}
-</style>
