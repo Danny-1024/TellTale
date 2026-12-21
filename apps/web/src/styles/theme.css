@@ -1,0 +1,112 @@
+@font-face {
+  font-family: Nunito;
+  src: url('../assets/fonts/Nunito-700.ttf') format('truetype');
+  font-weight: 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: Nunito;
+  src: url('../assets/fonts/Nunito-800.ttf') format('truetype');
+  font-weight: 800;
+  font-display: swap;
+}
+
+@import 'tailwindcss';
+
+@theme {
+  --color-paper: #faf7ef;
+  --color-surface: #fffefa;
+  --color-surface-subtle: #f2efe6;
+  --color-mint: #e6f2eb;
+  --color-forest: #1f5246;
+  --color-forest-hover: #163e35;
+  --color-terracotta: #d97236;
+  --color-terracotta-deep: #9a4516;
+  --color-terracotta-soft: #fdf0e4;
+  --color-danger: #b43225;
+  --color-danger-soft: #fff1ee;
+  --color-ink: #16332c;
+  --color-ink-muted: #4c6860;
+  --color-border: #d5e0d8;
+  --color-border-strong: #6b857c;
+  --color-focus: #0b6984;
+
+  --font-sans:
+    'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, -apple-system, sans-serif;
+  --font-serif: Georgia, 'Songti SC', STSong, serif;
+  --font-display: Nunito, 'PingFang SC', system-ui, sans-serif;
+
+  --radius-card: 1.25rem;
+  --radius-control: 0.75rem;
+  --shadow-card: 0 1px 2px rgba(22, 51, 44, 0.05), 0 6px 20px rgba(22, 51, 44, 0.04);
+  --shadow-float: 0 12px 32px rgba(22, 51, 44, 0.12);
+}
+
+@layer components {
+  .tt-root {
+    font-family: var(--font-sans);
+    font-size: 16px;
+    font-weight: 400;
+    line-height: 1.6;
+    color: var(--color-ink);
+    background-color: var(--color-paper);
+    min-height: 100dvh;
+    overflow-wrap: anywhere;
+  }
+
+  .tt-root :focus-visible {
+    outline: 3px solid var(--color-focus);
+    outline-offset: 3px;
+  }
+
+  .tt-root [tabindex='-1']:focus {
+    outline: none;
+  }
+
+  .tt-skip-link {
+    position: fixed;
+    top: 0.75rem;
+    left: 0.75rem;
+    z-index: 100;
+    transform: translateY(-200%);
+    border-radius: var(--radius-control);
+    background-color: var(--color-forest);
+    color: #ffffff;
+    font-size: 0.875rem;
+    font-weight: 600;
+    padding: 0.625rem 1rem;
+    text-decoration: none;
+    transition: transform 150ms ease;
+  }
+
+  .tt-skip-link:focus-visible {
+    transform: translateY(0);
+    outline: 3px solid var(--color-focus);
+    outline-offset: 3px;
+  }
+
+  .tt-child-stage {
+    font-family: var(--font-display);
+    font-size: clamp(1rem, 1.1vw + 0.5rem, 1.25rem);
+    line-height: 1.55;
+    color: var(--color-ink);
+    background-color: var(--color-paper);
+    height: auto;
+    min-height: 100dvh;
+    overflow: visible;
+  }
+
+  .tt-child-stage button,
+  .tt-child-stage a {
+    min-height: 48px;
+  }
+
+  @media (max-height: 540px) {
+    .tt-child-stage {
+      height: auto;
+      overflow: visible;
+      overflow-y: visible;
+    }
+  }
+}
