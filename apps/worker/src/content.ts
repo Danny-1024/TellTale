@@ -1,5 +1,8 @@
 import { z } from 'zod';
-import { textChecksum } from './family-files';
+import { sha256 } from '@noble/hashes/sha2.js';
+import { bytesToHex } from '@noble/hashes/utils.js';
+
+const textChecksum = (value: string) => bytesToHex(sha256(new TextEncoder().encode(value)));
 import type { ReviewContent, StoryLesson } from '@telltale/contracts';
 import {
   classicArtwork,

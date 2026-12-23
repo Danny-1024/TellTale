@@ -8,26 +8,23 @@
   "ai": { "binding": "AI" },
   "vars": { "SPEECH_PROVIDER": "workers-ai" },
   "secrets": {
-    "required": [
-      "DEEPSEEK_API_KEY",
-      "OPENAI_API_KEY",
-      "FAMILY_SESSION_SECRET",
-      "ORG_ADMIN_SECRET",
-      "ORG_TOTP_SECRET",
-    ],
+    "required": ["DEEPSEEK_API_KEY"],
   },
   "durable_objects": {
     "bindings": [
-      { "name": "COURSES", "class_name": "CourseRoom" },
       { "name": "QUOTAS", "class_name": "TrafficQuota" },
-      { "name": "FAMILIES", "class_name": "FamilyStore" },
-      { "name": "ORGANIZATIONS", "class_name": "OrgStore" },
+      { "name": "IMPACT", "class_name": "ImpactStore" },
     ],
   },
   "migrations": [
     { "tag": "v1-courses", "new_sqlite_classes": ["CourseRoom", "TrafficQuota"] },
     { "tag": "v2-families", "new_sqlite_classes": ["FamilyStore"] },
     { "tag": "v3-organizations", "new_sqlite_classes": ["OrgStore"] },
+    {
+      "tag": "v4-simplify",
+      "new_sqlite_classes": ["ImpactStore"],
+      "deleted_classes": ["CourseRoom", "FamilyStore", "OrgStore"],
+    },
   ],
   "assets": {
     "directory": "./apps/web/dist",

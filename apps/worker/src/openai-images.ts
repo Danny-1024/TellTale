@@ -13,8 +13,8 @@ export const IMAGE_MIME = 'image/png';
 export type IllustrationEnvironment = Env &
   SpeechEnvironment & {
     OPENAI_API_KEY?: string;
+    PILOT_RECORD_CODE?: string;
     TELLTALE_LOCAL_ILLUSTRATIONS?: string;
-    FAMILY_SESSION_SECRET?: string;
   };
 const SOURCE_SIZE = 1024;
 const IMAGE_SIZE = 640;
@@ -223,4 +223,19 @@ export async function generateIllustration(
     requestId: result.requestId,
     sha256: Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, '0')).join(''),
   };
+}
+
+export async function generateSingleIllustrationDataUrl(
+  apiKey: string,
+  description: string,
+  signal: AbortSignal,
+): Promise<string> {
+  const image = await generateIllustration(
+    apiKey,
+    description,
+    Date.now() + IMAGE_DEADLINE,
+    signal,
+    false,
+  );
+  return `data:${IMAGE_MIME};base64,${encodeBase64(image.bytes)}`;
 }

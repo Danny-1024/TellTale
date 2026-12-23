@@ -1,7 +1,13 @@
 import { paint } from './paint';
 import { library } from '../.generated/artwork';
-import type { CourseImage } from './course-illustrations';
 import { bytesToHex } from '@noble/hashes/utils.js';
+
+export interface LocalImageTarget {
+  id: string;
+  kind: 'sentence' | 'word';
+  position: number;
+  description: string;
+}
 
 // 句子和词卡仅触发编译期白名单内的素材选择；未知词语取所在例句的场景。
 const themes: Record<string, string> = {
@@ -119,7 +125,16 @@ export function scene(description: string, position: number, card: boolean) {
     '</svg>'
   );
 }
-export async function localImage(target: CourseImage['target']): Promise<CourseImage> {
+export function localSvgDataUrl(description: string, position: number, card: boolean): string {
+  const svg = scene(description, position, card);
+  const bytes = new TextEncoder().encode(svg);
+  const chunks: string[] = [];
+  for (let offset = 0; offset < bytes.length; offset += 8192)
+    chunks.push(String.fromCharCode(...bytes.subarray(offset, offset + 8192)));
+  return `data:image/svg+xml;base64,${btoa(chunks.join(''))}`;
+}
+
+export async function localImage(target: LocalImageTarget) {
   const bytes = await paint(
     scene(target.description, target.position, target.kind === 'word'),
     640,

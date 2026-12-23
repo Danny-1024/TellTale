@@ -1,58 +1,184 @@
-import { speechConfigured } from './speech';
-import { productPolicy } from './release';
-import { legacyEnvironment } from './org-budget';
-import { publicCourseRoutes } from './course-requests';
-import type { LiveResponse } from '@telltale/contracts';
-import { COURSE_AUDIO_PATH, COURSE_MEDIA_PATH, TELLTALE_VERSION } from '@telltale/contracts';
-import { parseCookie, stringifySetCookie } from 'cookie';
 import { z } from 'zod';
 import {
-  createSchema,
-  secureCookies,
+  GRADE_BAND_DIFFICULTY,
+  hasContactInformation,
+  inspectStoryInput,
+  TELLTALE_VERSION,
+  type CapabilitiesResponse,
+  type LessonData,
+  type LiveResponse,
+} from '@telltale/contracts';
+import { createContent, type GeneratedStory } from './content';
+import { localSvgDataUrl } from './illustration-local';
+import { generateLessonPlan } from './lesson-plan';
+import { generateSingleIllustrationDataUrl, type IllustrationEnvironment } from './openai-images';
+import { generateStory, ProviderError } from './provider';
+import {
   digest,
+  equalToken,
   HttpError,
-  randomToken,
   readJson,
   requireCondition,
   requireQuota,
-  uuid,
 } from './security';
-import type { IllustrationEnvironment } from './openai-images';
-import { createClassLock } from './class-code';
-import { recipientHttp } from './shared';
-import { familyHttp } from './family-http';
-import { classSpeechHttp, familySpeechHttp } from './speech-http';
-import { accountHttp, readAccount, requireWrite, unwrap, verifyAdult } from './account-http';
-export { CourseRoom, TrafficQuota } from './room';
-export { FamilyStore } from './family';
-export { OrgStore } from './org-store';
+import { speechConfigured } from './speech';
+import { handleAsr, handleTts } from './speech-http';
+
+export { TrafficQuota } from './quota';
+export { ImpactStore } from './impact-store';
+
+const baseHeaders = {
+  'Cache-Control': 'no-store',
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer',
+};
+
+const gradeBandSchema = z.enum(['1-2', '3-4', '5-6']);
+
+const lessonGenerateSchema = z.strictObject({
+  story: z.string().max(600),
+  gradeBand: gradeBandSchema,
+  sampleId: z.string().max(64).optional(),
+});
+
+const lessonPlanSchema = z.strictObject({
+  theme: z.string().trim().min(1).max(40),
+  gradeBand: gradeBandSchema,
+  groupSize: z.number().int().min(1).max(20),
+  minutes: z.union([z.literal(20), z.literal(25), z.literal(30)]),
+  useAI: z.boolean(),
+});
+
+const lessonImageSchema = z.strictObject({
+  titleEn: z.string().trim().min(1).max(120),
+  storyHint: z.string().trim().min(1).max(300),
+});
+
+const pilotRecordSchema = z.strictObject({
+  code: z.string().trim().min(1).max(128),
+  gradeBand: gradeBandSchema,
+  childCount: z.number().int().min(1).max(200),
+  storyCount: z.number().int().min(0).max(50),
+  preAvg: z.number().min(0).max(5).nullable().optional(),
+  postAvg: z.number().min(0).max(5).nullable().optional(),
+  note: z.string().trim().max(240).optional(),
+});
+
+const pilotMetaSchema = z.strictObject({
+  code: z.string().trim().min(1).max(128),
+  trainedVolunteers: z.number().int().min(0).max(10000).optional(),
+  iteration: z
+    .strictObject({
+      version: z.string().trim().min(1).max(32),
+      feedback: z.string().trim().min(1).max(200),
+      changeSummary: z.string().trim().min(1).max(240),
+    })
+    .optional(),
+});
+
+function hasPrivacyRisk(text: string): boolean {
+  return (
+    hasContactInformation(text) || /[<>]|微信号|身份证|就读于|家庭住址|手机号码|学校名/u.test(text)
+  );
+}
+
+function assertWriteOrigin(request: Request) {
+  const url = new URL(request.url);
+  requireCondition(
+    request.headers.get('origin') === url.origin &&
+      request.headers.get('x-telltale-request') === '1',
+    403,
+    'ORIGIN_INVALID',
+    '请求来源验证失败。',
+  );
+}
+
+function assertRecordCode(env: IllustrationEnvironment, provided: string) {
+  const expected = env.PILOT_RECORD_CODE?.trim();
+  requireCondition(
+    Boolean(expected),
+    403,
+    'RECORD_CODE_NOT_CONFIGURED',
+    '服务端尚未配置试点活动暗号（PILOT_RECORD_CODE）。',
+  );
+  requireCondition(
+    equalToken(provided.trim(), expected!),
+    403,
+    'INVALID_RECORD_CODE',
+    '活动暗号不正确，请向项目负责人确认后再提交。',
+  );
+}
+
+function buildLessonData(
+  raw: GeneratedStory,
+  gradeBand: '1-2' | '3-4' | '5-6',
+  difficulty: 'L' | 'M' | 'H',
+  sampleId?: string,
+): LessonData {
+  return {
+    title: raw.title,
+    titleEn: raw.titleEn,
+    gradeBand,
+    difficulty,
+    source: sampleId ? 'sample' : 'custom',
+    ...(sampleId ? { sampleId } : {}),
+    sentences: raw.sentences.map((sentence, index) => ({
+      en: sentence.en,
+      zh: sentence.zh,
+      illustration: localSvgDataUrl(sentence.en, index + 1, false),
+    })),
+    words: raw.words.map((word, index) => ({
+      word: word.word,
+      meaning: word.meaning,
+      sentenceIndex: word.sentenceIndex,
+      illustration: localSvgDataUrl(
+        `${word.word} ${raw.sentences[word.sentenceIndex]?.en ?? ''}`,
+        index + 1,
+        true,
+      ),
+    })),
+    choice: raw.choice,
+    match: raw.match,
+    cloze: raw.cloze,
+    coverIllustration: localSvgDataUrl(`${raw.titleEn} ${raw.sentences[0]?.en ?? ''}`, 0, false),
+  };
+}
+
 export default {
   async fetch(request: Request, env: IllustrationEnvironment): Promise<Response> {
     const pathname = new URL(request.url).pathname;
-    const headers = {
-      'Cache-Control': 'no-store',
-      'X-Content-Type-Options': 'nosniff',
-      'Referrer-Policy': 'no-referrer',
-    };
 
-    if (pathname === '/health/ready') {
-      if (!['GET', 'HEAD'].includes(request.method))
+    if (pathname === '/health/live') {
+      if (request.method !== 'GET' && request.method !== 'HEAD') {
         return Response.json(
           { error: 'Method not allowed' },
-          { status: 405, headers: { ...headers, Allow: 'GET, HEAD' } },
+          { status: 405, headers: { ...baseHeaders, Allow: 'GET, HEAD' } },
         );
-      const configured = Boolean(
-        env.DEEPSEEK_API_KEY &&
-        speechConfigured(env) &&
-        (env.OPENAI_API_KEY || env.TELLTALE_LOCAL_ILLUSTRATIONS === '1'),
-      );
+      }
+      const body: LiveResponse = {
+        status: 'alive',
+        service: 'telltale-api',
+        requestId: crypto.randomUUID(),
+      };
+      const response = Response.json(body, { headers: baseHeaders });
+      return request.method === 'HEAD'
+        ? new Response(null, { headers: response.headers })
+        : response;
+    }
+
+    if (pathname === '/health/ready') {
+      if (request.method !== 'GET' && request.method !== 'HEAD') {
+        return Response.json(
+          { error: 'Method not allowed' },
+          { status: 405, headers: { ...baseHeaders, Allow: 'GET, HEAD' } },
+        );
+      }
       let ready = false;
       try {
-        // 读写独立的探测对象，绝不读用户档案、触发付费模型调用或在响应中暴露缺少哪项凭据。
         ready =
-          configured &&
-          Boolean(env.FAMILIES && env.COURSES) &&
-          (await env.QUOTAS.getByName('readiness').ready());
+          Boolean(env.DEEPSEEK_API_KEY && env.QUOTAS && env.IMPACT) &&
+          (await env.QUOTAS.getByName('readiness').ready()) &&
+          (await env.IMPACT.getByName('pilot-v1').ready());
       } catch {
         console.error(JSON.stringify({ stage: 'readiness', errorCode: 'STORAGE_UNAVAILABLE' }));
       }
@@ -63,453 +189,257 @@ export default {
           version: TELLTALE_VERSION,
           requestId: crypto.randomUUID(),
         },
-        { status: ready ? 200 : 503, headers },
+        { status: ready ? 200 : 503, headers: baseHeaders },
       );
       return request.method === 'HEAD'
         ? new Response(null, { status: response.status, headers: response.headers })
         : response;
     }
-    if (pathname === '/health/live') {
-      if (request.method !== 'GET' && request.method !== 'HEAD') {
-        return Response.json(
-          { error: 'Method not allowed' },
-          { status: 405, headers: { ...headers, Allow: 'GET, HEAD' } },
-        );
-      }
-      const body: LiveResponse = {
-        status: 'alive',
-        service: 'telltale-api',
-        requestId: crypto.randomUUID(),
-      };
-      const response = Response.json(body, { headers });
-      return request.method === 'HEAD'
-        ? new Response(null, { headers: response.headers })
-        : response;
+
+    if (!pathname.startsWith('/api/v1/')) {
+      return Response.json({ error: 'Not found' }, { status: 404, headers: baseHeaders });
     }
 
-    if (!pathname.startsWith('/api/v1/'))
-      return Response.json({ error: 'Not found' }, { status: 404, headers });
-    // 旧版 ASR 由 HTTP 层直接调用，必须与 CourseRoom 一同隔离。
-    if (!pathname.startsWith('/api/v1/org/')) env = legacyEnvironment(env);
     try {
-      if (pathname === '/api/v1/capabilities' && request.method === 'GET')
-        return Response.json(
-          {
-            generation: Boolean(env.DEEPSEEK_API_KEY),
-            illustrations: Boolean(env.OPENAI_API_KEY || env.TELLTALE_LOCAL_ILLUSTRATIONS === '1'),
-            illustrationSource: env.OPENAI_API_KEY
-              ? 'openai'
-              : env.TELLTALE_LOCAL_ILLUSTRATIONS === '1'
-                ? 'local'
-                : null,
-            model: productPolicy.lessonModel,
-            family: true,
-            speech: Boolean(speechConfigured(env)),
-            version: TELLTALE_VERSION,
-          },
-          { headers },
-        );
-      const account = await readAccount(request, env);
-      if (pathname.startsWith('/api/v1/org/')) {
-        requireCondition(!account, 403, 'FAMILY_ACTIVE', '请先退出家庭模式。');
-        requireCondition(request.method === 'POST', 405, 'METHOD', '请使用 POST 提交。');
-        requireWrite(request);
-        const input = await readJson(
-          request,
-          pathname === '/api/v1/org/book-asr'
-            ? 4010000
-            : pathname === '/api/v1/org/photo-save'
-              ? 1060000
-              : undefined,
-        );
-        const ip = await digest(request.headers.get('cf-connecting-ip') ?? 'local');
-        const token =
-          /^Bearer ([a-f0-9]{64})$/.exec(request.headers.get('authorization') ?? '')?.[1] ?? '';
-        const result = await env.ORGANIZATIONS.getByName('organizations-v1').dispatch(
-          pathname.slice('/api/v1/org/'.length),
-          input,
-          token,
-          ip,
-        );
-        return new Response(result.body, {
-          status: result.status,
-          headers: { ...headers, 'Content-Type': 'application/json' },
-        });
+      const ipHash = await digest(request.headers.get('cf-connecting-ip') ?? 'local');
+
+      if (pathname === '/api/v1/capabilities' && request.method === 'GET') {
+        const body: CapabilitiesResponse = {
+          generation: Boolean(env.DEEPSEEK_API_KEY),
+          speech: Boolean(speechConfigured(env)),
+          aiImage: Boolean(env.OPENAI_API_KEY),
+          recordProtected: Boolean(env.PILOT_RECORD_CODE?.trim()),
+          version: TELLTALE_VERSION,
+        };
+        return Response.json(body, { headers: baseHeaders });
       }
-      if (pathname.startsWith('/api/v1/shared/')) {
+
+      if (pathname === '/api/v1/impact/summary' && request.method === 'GET') {
+        const summary = await env.IMPACT.getByName('pilot-v1').summary();
+        return Response.json(summary, { headers: baseHeaders });
+      }
+
+      if (pathname === '/api/v1/lesson/generate' && request.method === 'POST') {
+        assertWriteOrigin(request);
+        const input = lessonGenerateSchema.parse(await readJson(request));
+        const inspected = inspectStoryInput(input.story);
         requireCondition(
-          account?.principal.mode !== 'child',
-          403,
-          'ADULT_REQUIRED',
-          '请由成人退出儿童课堂后查看。',
+          !inspected.issue,
+          400,
+          inspected.issue?.code ?? 'INPUT_INVALID',
+          inspected.issue?.message ?? '故事内容不符合要求。',
         );
-        return await recipientHttp(request, env);
-      }
-      if (
-        [
-          '/api/v1/family/session',
-          '/api/v1/family/invitations',
-          '/api/v1/family/record-access',
-        ].includes(pathname)
-      )
-        return await accountHttp(request, env, account);
-      if (/^\/api\/v1\/(family|children|consents)(?:\/|$)/.test(pathname)) {
-        const service = account ? env.FAMILIES.getByName(account.principal.familyId) : undefined;
-        if (pathname.startsWith('/api/v1/family/speech/')) {
-          if (account) {
-            requireCondition(
-              account.principal.mode === 'adult',
-              403,
-              'ADULT_REQUIRED',
-              '请由成人进行录音操作。',
-            );
-            requireCondition(
-              pathname.endsWith('/asr'),
-              403,
-              'COURSE_REQUIRED',
-              '请在已审核的课堂中播放朗读。',
-            );
-            requireWrite(request, account);
-            requireCondition(
-              account.childId && account.courseId,
-              403,
-              'COURSE_REQUIRED',
-              '请从家庭档案开始一节课。',
-            );
-            const retryAt = await env.QUOTAS.getByName(
-              'speech:' + account.principal.familyId,
-            ).reserveOrRetryAt('asr', 30, 3600000, crypto.randomUUID());
-            requireQuota(retryAt, '家庭转写', '也可以继续使用文字输入。');
-          }
-          return await familySpeechHttp(request, env, account, service, {
-            async verifyCourse() {
-              const latest = await readAccount(request, env);
-              requireCondition(
-                latest &&
-                  account &&
-                  latest.principal.mode === 'adult' &&
-                  latest.sessionHash === account.sessionHash &&
-                  latest.courseId &&
-                  latest.courseId === account.courseId &&
-                  latest.childId === account.childId,
-                403,
-                'COURSE_REQUIRED',
-                '请重新选择家庭课堂。',
-              );
-              const cookieName = secureCookies(request, env)
-                ? '__Host-telltale_session'
-                : 'telltale_session';
-              const [id, secret] = (
-                parseCookie(request.headers.get('cookie') ?? '')[cookieName] ?? ''
-              ).split('.');
-              requireCondition(
-                id === latest.courseId &&
-                  secret &&
-                  (await env.COURSES.getByName(id).allowsRecording(
-                    await digest(secret),
-                    latest.sessionHash,
-                  )),
-                403,
-                'COURSE_REQUIRED',
-                '请在准备故事时确认录音。',
-              );
-            },
-          });
-        }
-        if (account && service && account.principal.mode === 'adult') {
-          if (request.method === 'GET' && pathname === '/api/v1/family/artwork') {
-            const params = new URL(request.url).searchParams;
-            const childId = uuid.parse(params.get('childId')),
-              recordId = uuid.parse(params.get('recordId'));
-            const bytes = unwrap(
-              await service.artwork(
-                account.principal,
-                account.sessionHash,
-                await digest(request.headers.get('x-record-view') ?? ''),
-                childId,
-                recordId,
-              ),
-            );
-            return new Response(bytes, {
-              headers: {
-                ...headers,
-                'Content-Type': 'image/png',
-                'Content-Disposition': 'attachment; filename="telltale-book-' + recordId + '.png"',
-                'Cross-Origin-Resource-Policy': 'same-origin',
-              },
-            });
-          }
-          if (
-            request.method === 'GET' &&
-            /^\/api\/v1\/family\/(records|reviews|suggestion|shares)$/.test(pathname)
-          ) {
-            const childId = new URL(request.url).searchParams.get('childId') ?? '';
-            unwrap(
-              await service.accountAction(
-                account.principal.familyId,
-                account.sessionHash,
-                'verifyView',
-                '',
-                await digest(request.headers.get('x-record-view') ?? ''),
-                childId,
-              ),
-            );
-          }
-          if (
-            request.method !== 'GET' &&
-            /^\/api\/v1\/family\/(data-tasks|shares)(?:\/|$)/.test(pathname)
-          )
-            await verifyAdult(request, env, account);
-          // 家庭正式记录与复习结果只接收学习运行实例的服务端提交。
-          if (
-            request.method === 'POST' &&
-            ['/api/v1/family/records', '/api/v1/family/reviews/complete'].includes(pathname)
-          )
-            throw new HttpError(403, 'COURSE_REQUIRED', '请在新的家庭课堂完成练习。');
-        }
-        return familyHttp(request, account, service, async () => {
-          if (account) await verifyAdult(request, env, account);
-        });
-      }
-      const url = new URL(request.url);
-      const audioId = pathname.startsWith(COURSE_AUDIO_PATH)
-        ? uuid.safeParse(pathname.slice(COURSE_AUDIO_PATH.length)).data
-        : undefined;
-      const assetId = pathname.startsWith(COURSE_MEDIA_PATH)
-        ? uuid.safeParse(pathname.slice(COURSE_MEDIA_PATH.length)).data
-        : undefined;
-      const routes = ['session', 'capabilities', 'course/speech/asr', ...publicCourseRoutes];
-      requireCondition(
-        audioId || assetId || routes.includes(pathname.slice('/api/v1/'.length)),
-        404,
-        'NOT_FOUND',
-        '找不到该操作。',
-      );
-      const write = request.method === 'POST';
-      requireCondition(
-        write || request.method === 'GET',
-        405,
-        'METHOD_NOT_ALLOWED',
-        '请求方法不支持。',
-      );
-      if (write)
         requireCondition(
-          request.headers.get('origin') === url.origin &&
-            request.headers.get('x-telltale-request') === '1',
-          403,
-          'ORIGIN_INVALID',
-          '请求来源验证失败。',
+          Boolean(env.DEEPSEEK_API_KEY),
+          503,
+          'GENERATION_DISABLED',
+          '故事生成服务暂未配置，你可以先选择内置示范故事开始上课。',
         );
-      const classVoice = pathname === '/api/v1/course/speech/asr';
-      const input = write && !classVoice ? await readJson(request) : null;
-      const cookieName = secureCookies(request, env)
-        ? '__Host-telltale_session'
-        : 'telltale_session';
-      if (pathname === '/api/v1/session' && write) {
-        const data = createSchema.parse(input);
-        if (data.kind === 'family') {
-          requireCondition(account, 401, 'SESSION_EXPIRED', '请先登录家庭。');
-          requireCondition(
-            account.principal.mode === 'adult',
-            403,
-            'ADULT_REQUIRED',
-            '进行中的家庭课程结束后才能切换儿童。',
-          );
-          requireWrite(request, account);
-        }
-        if (data.kind !== 'family')
-          requireCondition(
-            !account,
-            403,
-            'FAMILY_ACTIVE',
-            '请从家庭档案开始课程，或先退出家庭再使用临时课堂。',
-          );
-        const ipHash = await digest(
-          data.kind === 'family'
-            ? 'family:' + account!.principal.familyId
-            : (request.headers.get('cf-connecting-ip') ?? 'local'),
-        );
-        const retryAt = await env.QUOTAS.getByName(`creation:${ipHash}`).reserveOrRetryAt(
-          'creation',
-          data.kind === 'family' ? 24 : 5,
+        const retryAt = await env.QUOTAS.getByName(`gen:${ipHash}`).reserveOrRetryAt(
+          'lesson-generate',
+          20,
           60 * 60_000,
           crypto.randomUUID(),
         );
-        requireQuota(retryAt, '创建课程');
-        const id = crypto.randomUUID();
-        const secret = randomToken();
-        const family =
-          data.kind === 'family'
-            ? unwrap(
-                await env.FAMILIES.getByName(account!.principal.familyId).openCourse(
-                  account!.principal.familyId,
-                  account!.sessionHash,
-                  id,
-                  data.childId,
-                  data.reviewKeys,
-                ),
-              )
-            : undefined;
-        const slot = 'classroom:' + ipHash;
-        if (data.kind !== 'family')
-          requireCondition(
-            await env.QUOTAS.getByName(slot).claimClass(id, Date.now() + 15 * 60_000),
-            429,
-            'CLASS_CAPACITY',
-            '同一来源最多同时使用两间临时课堂，请先关闭其他课堂。',
-          );
-        const response = await env.COURSES.getByName(id)
-          .initialize({
-            // 绑定和初始化跨对象进行，初始化失败时只释放本次取得的位置。
-            ...(family ? { family } : {}),
-            ...(data.kind !== 'family'
-              ? {
-                  classLock: createClassLock(await digest(data.adultCode), slot),
-                  ...(data.kind === 'class' && data.groupSize ? { groupSize: data.groupSize } : {}),
-                }
-              : {}),
-            id,
-            cookieHash: await digest(secret),
-            kind: data.kind,
-            settings: data.settings,
-          })
-          .catch(async (cause: unknown) => {
-            if (family)
-              await env.FAMILIES.getByName(family.familyId).releaseCourse(family.sessionHash, id);
-            else await env.QUOTAS.getByName(slot).releaseClass(id);
-            throw cause;
-          });
-        // 初始化期间另一名成人可能已经撤回授权，释放刚创建的临时数据，避免留下不可达课堂。
-        if (family) {
-          const current = await env.FAMILIES.getByName(family.familyId).accountSession(
-            family.familyId,
-            family.sessionHash,
-          );
-          if (
-            !current.ok ||
-            current.value.courseId !== id ||
-            current.value.childId !== family.childId
-          ) {
-            await env.COURSES.getByName(id).revokeFamilyCourse(family.familyId);
-            throw new HttpError(409, 'COURSE_CHANGED', '家庭课堂已失效，请重新选择儿童。');
+        requireQuota(retryAt, '生成故事', '也可以先选择示范故事上课。');
+
+        const difficulty = GRADE_BAND_DIFFICULTY[input.gradeBand];
+        const deadline = Date.now() + 30_000;
+        let correction = '';
+        let generated: { raw: GeneratedStory } | undefined;
+        for (let attempt = 1; attempt <= 2; attempt++) {
+          try {
+            generated = await generateStory(
+              env.DEEPSEEK_API_KEY!,
+              inspected.source,
+              difficulty,
+              deadline,
+              correction,
+              [],
+              request.signal,
+              { gradeBand: input.gradeBand },
+            );
+            break;
+          } catch (error) {
+            if (attempt === 2) throw error;
+            correction =
+              error instanceof Error ? error.message.slice(0, 180) : 'Output failed validation.';
           }
         }
-        return Response.json(response, {
-          status: 201,
-          headers: {
-            ...headers,
-            'Set-Cookie': stringifySetCookie({
-              name: cookieName,
-              value: `${id}.${secret}`,
-              httpOnly: true,
-              secure: secureCookies(request, env),
-              sameSite: 'lax',
-              path: '/',
-              maxAge: 4 * 60 * 60,
-            }),
-          },
-        });
+        // Validate content consistency strictly before returning
+        createContent(generated!.raw, difficulty, 'custom');
+        const lesson = buildLessonData(generated!.raw, input.gradeBand, difficulty, input.sampleId);
+        return Response.json(lesson, { headers: baseHeaders });
       }
-      const cookie = parseCookie(request.headers.get('cookie') ?? '')[cookieName];
-      requireCondition(
-        cookie && /^[0-9a-f-]{36}\.[0-9a-f]{64}$/.test(cookie),
-        401,
-        'SESSION_EXPIRED',
-        '请成人准备一节新课。',
-      );
-      const [id, secret] = cookie.split('.');
-      if (classVoice) {
-        requireCondition(write && !account, 403, 'CLASS_REQUIRED', '请使用免注册临时课堂。');
-        let charged = false;
-        const identity = {
-          cookieHash: await digest(secret!),
-          csrf: request.headers.get('x-csrf-token') ?? '',
-          runtime: '',
-          adultProof: await digest(request.headers.get('x-adult-code') ?? ''),
-        };
-        return await classSpeechHttp(request, env, async () => {
-          const checked = await env.COURSES.getByName(id!).handle('verify-asr', {}, identity, '');
-          if (!checked.ok) {
-            const { error } = await checked.json<{ error: { code: string; message: string } }>();
-            throw new HttpError(checked.status, error.code, error.message);
-          }
-          // 口令、来源和本课状态均通过后才消耗额度，转写后的二次检查不重复计数。
-          if (!charged) {
-            const retryAt = await env.QUOTAS.getByName('class-voice:' + id).reserveOrRetryAt(
-              'asr',
-              10,
-              3600000,
-              crypto.randomUUID(),
-            );
-            requireQuota(retryAt, '本课转写', '也可以继续使用文字输入。');
-            charged = true;
-          }
-        });
-      }
-      const action = audioId
-        ? 'play'
-        : assetId
-          ? 'media'
-          : pathname === '/api/v1/session'
-            ? 'session'
-            : pathname.startsWith('/api/v1/course/')
-              ? pathname.slice('/api/v1/course/'.length)
-              : '';
-      requireCondition(
-        action &&
-          (['session', 'review', 'report', 'media', 'play'].includes(action)
-            ? request.method === 'GET'
-            : write),
-        404,
-        'NOT_FOUND',
-        '找不到该操作。',
-      );
-      const response = await env.COURSES.getByName(id!).handle(
-        action,
-        audioId ?? assetId ?? input,
-        {
-          cookieHash: await digest(secret!),
-          csrf: request.headers.get('x-csrf-token') ?? '',
-          runtime: request.headers.get('x-runtime-token') ?? '',
-          ...(account && account.courseId === id
-            ? {
-                account: {
-                  sessionHash: account.sessionHash,
-                  mode: account.principal.mode,
-                  childId: account.childId,
-                },
-              }
-            : {}),
-          ...(action === 'unlock'
-            ? { adultProof: await digest(request.headers.get('x-adult-code') ?? '') }
-            : {}),
-        },
-        await digest(`${action}:${JSON.stringify(input)}`),
-      );
-      const secured = new Response(response.body, response);
-      for (const [key, value] of Object.entries(headers)) secured.headers.set(key, value);
-      if (action === 'close' && response.ok)
-        secured.headers.set(
-          'Set-Cookie',
-          stringifySetCookie({
-            name: cookieName,
-            value: '',
-            path: '/',
-            httpOnly: true,
-            secure: secureCookies(request, env),
-            sameSite: 'lax',
-            maxAge: 0,
-          }),
+
+      if (pathname === '/api/v1/lesson/plan' && request.method === 'POST') {
+        assertWriteOrigin(request);
+        const input = lessonPlanSchema.parse(await readJson(request));
+        requireCondition(
+          !hasPrivacyRisk(input.theme),
+          400,
+          'PERSONAL_INFORMATION',
+          '备课主题请不要包含联系方式或孩子隐私信息。',
         );
-      return secured;
+        const retryAt = await env.QUOTAS.getByName(`plan:${ipHash}`).reserveOrRetryAt(
+          'lesson-plan',
+          30,
+          60 * 60_000,
+          crypto.randomUUID(),
+        );
+        requireQuota(retryAt, '生成教案', '可关闭 AI 定制，立即使用内置模板。');
+        const plan = await generateLessonPlan(env.DEEPSEEK_API_KEY, input, request.signal);
+        return Response.json(plan, { headers: baseHeaders });
+      }
+
+      if (pathname === '/api/v1/lesson/image' && request.method === 'POST') {
+        assertWriteOrigin(request);
+        const input = lessonImageSchema.parse(await readJson(request));
+        requireCondition(
+          Boolean(env.OPENAI_API_KEY),
+          503,
+          'AI_IMAGE_DISABLED',
+          '当前未启用 AI 绘本生图，已继续使用本地插图或你的照片。',
+        );
+        requireCondition(
+          !hasPrivacyRisk(input.titleEn) && !hasPrivacyRisk(input.storyHint),
+          400,
+          'PERSONAL_INFORMATION',
+          '配图描述请不要包含个人联系方式。',
+        );
+        const retryAt = await env.QUOTAS.getByName(`img:${ipHash}`).reserveOrRetryAt(
+          'lesson-image',
+          6,
+          60 * 60_000,
+          crypto.randomUUID(),
+        );
+        requireQuota(retryAt, 'AI 配图', '可以继续使用本地插图或本机照片。');
+        const imageDataUrl = await generateSingleIllustrationDataUrl(
+          env.OPENAI_API_KEY!,
+          `${input.titleEn}. ${input.storyHint}`,
+          request.signal,
+        );
+        return Response.json({ imageDataUrl }, { headers: baseHeaders });
+      }
+
+      if (pathname === '/api/v1/speech/asr' && request.method === 'POST') {
+        assertWriteOrigin(request);
+        const retryAt = await env.QUOTAS.getByName(`asr:${ipHash}`).reserveOrRetryAt(
+          'asr',
+          20,
+          60 * 60_000,
+          crypto.randomUUID(),
+        );
+        requireQuota(retryAt, '语音转写', '也可以直接打字输入故事。');
+        return await handleAsr(request, env, baseHeaders);
+      }
+
+      if (pathname === '/api/v1/speech/tts' && request.method === 'POST') {
+        assertWriteOrigin(request);
+        const input = await readJson(request);
+        const retryAt = await env.QUOTAS.getByName(`tts:${ipHash}`).reserveOrRetryAt(
+          'tts',
+          60,
+          60 * 60_000,
+          crypto.randomUUID(),
+        );
+        requireQuota(retryAt, '云端朗读', '已自动切换为浏览器朗读。');
+        return await handleTts(input, env, baseHeaders, request.signal);
+      }
+
+      if (pathname === '/api/v1/impact/records' && request.method === 'POST') {
+        assertWriteOrigin(request);
+        const retryAt = await env.QUOTAS.getByName(`impact:${ipHash}`).reserveOrRetryAt(
+          'impact-write',
+          20,
+          60 * 60_000,
+          crypto.randomUUID(),
+        );
+        requireQuota(retryAt, '提交记录');
+        const input = pilotRecordSchema.parse(await readJson(request));
+        assertRecordCode(env, input.code);
+        const note = input.note ?? '';
+        requireCondition(
+          !hasPrivacyRisk(note),
+          400,
+          'PERSONAL_INFORMATION',
+          '课堂观察请勿填写孩子姓名、学校或联系方式。',
+        );
+        const summary = await env.IMPACT.getByName('pilot-v1').addRecord({
+          gradeBand: input.gradeBand,
+          childCount: input.childCount,
+          storyCount: input.storyCount,
+          preAvg: input.preAvg ?? null,
+          postAvg: input.postAvg ?? null,
+          note,
+        });
+        return Response.json(summary, { status: 201, headers: baseHeaders });
+      }
+
+      if (pathname === '/api/v1/impact/meta' && request.method === 'POST') {
+        assertWriteOrigin(request);
+        const retryAt = await env.QUOTAS.getByName(`impact:${ipHash}`).reserveOrRetryAt(
+          'impact-write',
+          20,
+          60 * 60_000,
+          crypto.randomUUID(),
+        );
+        requireQuota(retryAt, '更新记录');
+        const input = pilotMetaSchema.parse(await readJson(request));
+        assertRecordCode(env, input.code);
+        requireCondition(
+          input.trainedVolunteers !== undefined || input.iteration !== undefined,
+          400,
+          'INPUT_INVALID',
+          '请至少填写志愿者人数或一条改版记录。',
+        );
+        if (input.iteration) {
+          requireCondition(
+            !hasPrivacyRisk(input.iteration.feedback) &&
+              !hasPrivacyRisk(input.iteration.changeSummary),
+            400,
+            'PERSONAL_INFORMATION',
+            '改版记录请勿包含个人联系方式或孩子隐私信息。',
+          );
+        }
+        const summary = await env.IMPACT.getByName('pilot-v1').updateMeta({
+          trainedVolunteers: input.trainedVolunteers,
+          iteration: input.iteration,
+        });
+        return Response.json(summary, { headers: baseHeaders });
+      }
+
+      return Response.json(
+        { error: { code: 'NOT_FOUND', message: '找不到该接口。' } },
+        { status: 404, headers: baseHeaders },
+      );
     } catch (error) {
-      if (error instanceof HttpError) return error.toResponse(headers);
-      if (error instanceof z.ZodError)
+      if (error instanceof HttpError) return error.toResponse(baseHeaders);
+      if (error instanceof z.ZodError) {
         return Response.json(
           { error: { code: 'INPUT_INVALID', message: '填写内容不符合要求，请检查后重试。' } },
-          { status: 400, headers },
+          { status: 400, headers: baseHeaders },
         );
-      throw error;
+      }
+      if (error instanceof ProviderError) {
+        return Response.json(
+          {
+            error: {
+              code: error.code,
+              message:
+                error.code === 'IMAGE_FLAGGED'
+                  ? '配图未通过安全检查，请调整描述或继续使用本地插图。'
+                  : 'AI 服务暂时不可用，请稍后重试或改用示范故事。',
+            },
+          },
+          { status: 502, headers: baseHeaders },
+        );
+      }
+      console.error(JSON.stringify({ stage: 'worker', errorCode: 'INTERNAL_ERROR' }));
+      return Response.json(
+        { error: { code: 'INTERNAL_ERROR', message: '服务开小差了，请稍后再试。' } },
+        { status: 500, headers: baseHeaders },
+      );
     }
   },
 } satisfies ExportedHandler<IllustrationEnvironment>;
