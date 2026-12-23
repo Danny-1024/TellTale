@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
 // 兼容性测试须用原 Wrangler 路径创建真实数据库，使用独立的工作目录和测试环境文件。
-export async function serve(root, port, envPath) {
+export async function serve(root, port, envPath, extraVars = []) {
   const origin = 'http://127.0.0.1:' + port;
   const app = spawn(
     process.execPath,
@@ -16,6 +16,7 @@ export async function serve(root, port, envPath) {
       // AI 绑定在本地也可能远程执行。隔离测试禁止模型请求，保持未配置时的拒绝断言。
       '--var',
       'SPEECH_PROVIDER:disabled',
+      ...extraVars.flatMap((pair) => ['--var', pair]),
       '--ip',
       '127.0.0.1',
       '--port',

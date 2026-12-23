@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { sampleBook } from '@telltale/contracts';
-import { splitSentence, rolesFor, rounds } from '../src/pages/teach/reader/rounds';
-import { createNarrator, trustedClip } from '../src/pages/teach/reader/narration';
+import { splitSentence, rolesFor, rounds } from '../src/classroom/rounds';
+import { createNarrator, trustedClip } from '../src/classroom/narration';
 
 test('传入的本课音频优先，慢放沿用同一地址，翻页停止并清理播放对象', () => {
   const players: Player[] = [];

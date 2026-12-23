@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { localImage, paginate, wrap } from '../src/pages/teach/print/book';
-import { a4Pdf } from '../src/pages/teach/print/pdf';
+import { localImage, paginate, wrap } from '../src/course/book-export';
+import { a4Pdf } from '../src/course/pdf';
 
 test('长句保留中文标点、英文单词和超长词尾，折行宽度受控', () => {
   const size = (s: string) =>
@@ -19,6 +19,7 @@ test('长句保留中文标点、英文单词和超长词尾，折行宽度受�
   assert.deepEqual(wrap('我去公园。', 8, size), ['我去公', '园。']);
   assert.deepEqual(wrap('one two.', 7, size), ['one', 'two.']);
 });
+
 test('分段分页不会拆开同一句双语或丢失末尾词表', () => {
   const items = [300, 500, 600, 400, 300].map((height) => ({ height }));
   const sheets = paginate(items, 800);
@@ -29,21 +30,27 @@ test('分段分页不会拆开同一句双语或丢失末尾词表', () => {
   assert.deepEqual(sheets.flat(), items);
   assert.throws(() => paginate([{ height: 801 }], 800));
 });
-test('拒绝跨域插图与外来 blob，只允许本机已审图源', () => {
+
+test('允许同源图、本机 blob 和 base64 data URL，拒绝跨域和脚本 URL', () => {
   const origin = 'http://127.0.0.1:8797';
   assert.equal(localImage('/valley.svg', origin), origin + '/valley.svg');
   assert.equal(localImage('blob:' + origin + '/abc', origin), 'blob:' + origin + '/abc');
+  assert.equal(
+    localImage('data:image/svg+xml;base64,PHN2Zz4=', origin),
+    'data:image/svg+xml;base64,PHN2Zz4=',
+  );
   for (const src of [
     '',
     '//other.test/p.png',
     'https://example.org',
     'blob:https://example.org/x',
     'javascript:alert(1)',
-    'data:image/svg+xml,abc',
+    'data:text/html;base64,abc',
   ]) {
     assert.throws(() => localImage(src, origin));
   }
 });
+
 test('A4 打印件包含独立的页面资源，二进制偏移可回读，无外部链接', async () => {
   const image = new Blob([new Uint8Array([255, 216, 255, 0, 2, 254, 255, 217])], {
     type: 'image/jpeg',

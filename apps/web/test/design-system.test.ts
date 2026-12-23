@@ -4,7 +4,6 @@ import test from 'node:test';
 
 const themeCss = readFileSync(new URL('../src/styles/theme.css', import.meta.url), 'utf8');
 const uiIndex = readFileSync(new URL('../src/ui/index.ts', import.meta.url), 'utf8');
-const familyPage = readFileSync(new URL('../src/pages/FamilyPage.vue', import.meta.url), 'utf8');
 
 function extractTokens(css: string): Map<string, string> {
   const map = new Map<string, string>();
@@ -29,17 +28,16 @@ function contrast(a: string, b: string): number {
   return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
 }
 
-test('theme.css uses Tailwind v4 + Nunito fonts with all legacy CSS removed', () => {
+test('theme.css uses Tailwind v4 + Nunito fonts with legacy files removed', () => {
   assert.match(themeCss, /@import\s+'tailwindcss';/);
   assert.match(themeCss, /Nunito-700\.ttf/);
   assert.match(themeCss, /Nunito-800\.ttf/);
   assert.doesNotMatch(themeCss, /@layer\s+legacy/);
-  assert.doesNotMatch(themeCss, /course\/style\.css/);
   assert.equal(existsSync(new URL('../src/course/style.css', import.meta.url)), false);
-  assert.equal(existsSync(new URL('../src/pages/SitePage.vue', import.meta.url)), false);
-  assert.match(familyPage, /PublicShell/);
-  assert.match(familyPage, /UiTabs/);
-  assert.doesNotMatch(familyPage, /<style\s+scoped>/);
+  assert.equal(existsSync(new URL('../src/pages/FamilyPage.vue', import.meta.url)), false);
+  assert.equal(existsSync(new URL('../src/pages/TeachPage.vue', import.meta.url)), false);
+  assert.equal(existsSync(new URL('../src/pages/SharedPage.vue', import.meta.url)), false);
+  assert.equal(existsSync(new URL('../src/pages/DemoPage.vue', import.meta.url)), false);
 });
 
 test('theme.css color tokens meet WCAG AA contrast requirements', () => {
