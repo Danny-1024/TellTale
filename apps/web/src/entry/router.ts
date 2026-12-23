@@ -12,33 +12,28 @@ export const router = createRouter({
     if (savedPosition) return savedPosition;
     if (
       to.name === 'home' &&
-      ['#impact', '#origin', '#classic-stories', '#growth', '#story-lens', '#page-main'].includes(
-        to.hash,
-      )
+      ['#origin', '#flow', '#classic-stories', '#page-main'].includes(to.hash)
     ) {
       return { el: to.hash };
     }
-    if (
-      from.path !== to.path &&
-      (from.name === 'home' || to.name === 'home' || to.name === 'demo')
-    ) {
+    if (from.path !== to.path) {
       return { top: 0 };
     }
     return false;
   },
   routes: [
     { path: '/', alias: ['/zh', '/en'], name: 'home', component: HomePage },
-    { path: '/demo', name: 'demo', component: () => import('../pages/DemoPage.vue') },
-    { path: '/teach', name: 'teach', component: () => import('../pages/TeachPage.vue') },
     { path: '/course', name: 'course', component: CourseView },
+    { path: '/impact', name: 'impact', component: () => import('../pages/ImpactPage.vue') },
     { path: '/guide', name: 'guide', component: GuidePage },
     { path: '/privacy', name: 'privacy', component: PrivacyPage },
     { path: '/about', name: 'about', component: AboutPage },
-    { path: '/shared', name: 'shared', component: () => import('../pages/SharedPage.vue') },
-    { path: '/family', name: 'family', component: () => import('../pages/FamilyPage.vue') },
+    { path: '/demo', redirect: '/course?demo=1' },
+    { path: '/teach', redirect: '/course' },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
 });
+
 router.afterEach((to, _, failure) => {
   if (!failure) document.documentElement.lang = english(to.path, to.query) ? 'en' : 'zh-CN';
 });

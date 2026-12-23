@@ -28,17 +28,28 @@ const menuOpen = ref(false);
 
 const navItems = computed(() => [
   {
-    id: 'demo',
-    label: tr('体验绘本', 'Try a story'),
-    to: link('/demo'),
-    active: route.path === '/demo',
+    id: 'course',
+    label: tr('开始上课', 'Start Class'),
+    to: '/course',
+    active: route.path === '/course',
   },
-  { id: 'teach', label: tr('进入教学', 'Teach'), to: '/teach', active: route.path === '/teach' },
+  {
+    id: 'impact',
+    label: tr('公益数据', 'Impact'),
+    to: '/impact',
+    active: route.path === '/impact',
+  },
+  {
+    id: 'guide',
+    label: tr('使用指南', 'Guide'),
+    to: link('/guide'),
+    active: route.path === '/guide',
+  },
   {
     id: 'about',
-    label: tr('项目介绍', 'About'),
+    label: tr('关于项目', 'About'),
     to: link('/about'),
-    active: ['/about', '/guide', '/privacy'].includes(route.path),
+    active: ['/about', '/privacy'].includes(route.path),
   },
 ]);
 </script>
@@ -125,6 +136,7 @@ const navItems = computed(() => [
           v-for="item in navItems"
           :key="item.id"
           :to="item.to"
+          :aria-current="item.active ? 'page' : undefined"
           :class="[
             'flex min-h-12 items-center rounded-xl px-4 text-base font-semibold no-underline transition-colors',
             item.active ? 'bg-mint text-forest' : 'text-ink hover:bg-surface-subtle',
@@ -133,92 +145,85 @@ const navItems = computed(() => [
         >
           {{ item.label }}
         </RouterLink>
-        <div class="my-2 border-t border-border" />
-        <RouterLink
-          :to="link('/guide')"
-          class="flex min-h-11 items-center rounded-xl px-4 text-sm font-medium text-ink-muted no-underline hover:bg-surface-subtle hover:text-ink"
-          @click="menuOpen = false"
-        >
-          {{ tr('使用指南', 'Guide') }}
-        </RouterLink>
+        <div class="my-2 h-px bg-border" />
         <a
           href="/offline/"
           class="flex min-h-11 items-center rounded-xl px-4 text-sm font-medium text-ink-muted no-underline hover:bg-surface-subtle hover:text-ink"
         >
-          {{ tr('离线教学包', 'Offline kit (中文)') }}
+          {{ tr('离线教学包（24 套）', 'Offline lessons') }}
         </a>
         <RouterLink
-          to="/family"
+          :to="link('/privacy')"
           class="flex min-h-11 items-center rounded-xl px-4 text-sm font-medium text-ink-muted no-underline hover:bg-surface-subtle hover:text-ink"
           @click="menuOpen = false"
         >
-          {{ tr('家庭档案', 'Families (中文)') }}
+          {{ tr('隐私与儿童保护', 'Privacy & safety') }}
         </RouterLink>
       </nav>
     </UiDrawer>
 
-    <StatusBanner />
+    <main
+      id="page-main"
+      tabindex="-1"
+      class="mx-auto w-full flex-1 px-4 py-8 sm:px-6 sm:py-10"
+      :class="props.narrow ? 'max-w-3xl' : 'max-w-6xl'"
+    >
+      <StatusBanner />
 
-    <main id="page-main" class="flex-1">
       <div
         v-if="props.showPageHeader && props.title"
-        :class="[
-          'mx-auto w-full px-4 pt-8 pb-4 sm:px-6 sm:pt-12',
-          props.narrow ? 'max-w-3xl' : 'max-w-6xl',
-        ]"
+        class="mb-8 space-y-2 border-b border-border pb-6"
       >
-        <h1
-          data-title
-          tabindex="-1"
-          class="font-serif text-3xl font-bold tracking-tight text-ink sm:text-4xl"
-        >
+        <h1 class="font-serif text-3xl font-bold tracking-tight text-ink sm:text-4xl">
           {{ props.title }}
         </h1>
-        <p v-if="props.subtitle" class="mt-2 max-w-2xl text-base text-ink-muted">
+        <p v-if="props.subtitle" class="max-w-2xl text-base text-ink-muted">
           {{ props.subtitle }}
         </p>
       </div>
+
       <slot />
     </main>
 
-    <footer v-if="!props.hideFooter" class="mt-auto border-t border-border bg-surface/70">
+    <footer v-if="!props.hideFooter" class="mt-auto border-t border-border bg-surface-subtle/60">
       <div
-        class="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 py-8 text-sm sm:flex-row sm:items-center sm:justify-between sm:px-6"
+        class="mx-auto flex w-full max-w-6xl flex-col gap-5 px-4 py-8 sm:flex-row sm:items-center sm:justify-between sm:px-6"
       >
         <div class="space-y-1">
-          <span class="font-serif text-base font-bold text-ink" lang="en">TellTale English</span>
-          <p class="text-xs text-ink-muted">
+          <p class="font-serif text-base font-bold text-ink" lang="en">TellTale English</p>
+          <p class="text-sm text-ink-muted">
             {{
               tr(
-                '公益英语故事课堂 · 体验课与家庭学习不计入公益统计',
-                'Community English story lessons · Demos and family lessons are excluded from pilot data',
+                '说来听听英语 · 零登录、零广告、不采集孩子个人信息的公益英语故事课堂。',
+                'A zero-login, ad-free community English storytelling classroom.',
               )
             }}
           </p>
         </div>
-        <div
-          class="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs font-semibold text-ink-muted"
+
+        <nav
+          class="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm font-medium text-ink-muted"
+          :aria-label="tr('页脚导航', 'Footer navigation')"
         >
-          <RouterLink :to="link('/guide')" class="no-underline hover:text-forest hover:underline">
-            {{ tr('使用指南', 'Guide') }}
+          <RouterLink to="/course" class="no-underline hover:text-forest">
+            {{ tr('开始上课', 'Start Class') }}
           </RouterLink>
-          <RouterLink :to="link('/privacy')" class="no-underline hover:text-forest hover:underline">
-            {{ tr('隐私说明', 'Privacy') }}
+          <RouterLink to="/impact" class="no-underline hover:text-forest">
+            {{ tr('公益数据', 'Impact') }}
           </RouterLink>
-          <RouterLink :to="link('/about')" class="no-underline hover:text-forest hover:underline">
-            {{ tr('关于与联系', 'About and contact') }}
-          </RouterLink>
-          <a href="/offline/" class="no-underline hover:text-forest hover:underline">
+          <a href="/offline/" class="no-underline hover:text-forest">
             {{ tr('离线教学包', 'Offline kit') }}
           </a>
-          <span class="hidden h-3.5 w-px bg-border sm:inline-block" aria-hidden="true" />
-          <RouterLink
-            to="/family"
-            class="text-ink-muted/85 no-underline hover:text-forest hover:underline"
-          >
-            {{ tr('家庭档案', 'Families (中文)') }}
+          <RouterLink :to="link('/guide')" class="no-underline hover:text-forest">
+            {{ tr('使用指南', 'Guide') }}
           </RouterLink>
-        </div>
+          <RouterLink :to="link('/privacy')" class="no-underline hover:text-forest">
+            {{ tr('隐私说明', 'Privacy') }}
+          </RouterLink>
+          <RouterLink :to="link('/about')" class="no-underline hover:text-forest">
+            {{ tr('关于我们', 'About') }}
+          </RouterLink>
+        </nav>
       </div>
     </footer>
   </div>

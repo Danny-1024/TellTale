@@ -1,15 +1,15 @@
 import type { StoryBook } from '@telltale/contracts';
 import { a4Pdf } from './pdf';
 
-const width = 1440,
-  height = 2037,
-  margin = 86;
+const width = 1440;
+const height = 2037;
+const margin = 86;
 const inner = width - margin * 2;
-const top = 172,
-  bottom = height - 144;
-const forest = '#164f43',
-  ink = '#183e36',
-  brown = '#96481e';
+const top = 172;
+const bottom = height - 144;
+const forest = '#164f43';
+const ink = '#183e36';
+const brown = '#96481e';
 const body = '"PingFang SC", "Microsoft YaHei", sans-serif';
 const heading = 'Georgia, "Songti SC", serif';
 
@@ -21,6 +21,7 @@ export type ArtworkBook = {
 };
 
 export function localImage(src: string, origin: string) {
+  if (/^data:image\/(?:png|jpeg|webp|svg\+xml);base64,/i.test(src)) return src;
   const url = new URL(src, origin);
   if (
     !src ||
@@ -70,7 +71,7 @@ export function paginate<T extends { height: number }>(blocks: T[], limit: numbe
   const pages: T[][] = [];
   let remaining = 0;
   for (const block of blocks) {
-    if (block.height > limit) throw new Error('单段文字过长，请缩短后重新审核。');
+    if (block.height > limit) throw new Error('单段文字过长，请缩短后重试。');
     if (block.height > remaining) {
       pages.push([]);
       remaining = limit;
@@ -109,8 +110,8 @@ export async function renderBook(input: ArtworkBook, alias: string, format: 'pdf
   }
   function image(img: HTMLImageElement, x: number, y: number, w: number, h: number) {
     const scale = Math.min(w / img.naturalWidth, h / img.naturalHeight);
-    const sw = img.naturalWidth * scale,
-      sh = img.naturalHeight * scale;
+    const sw = img.naturalWidth * scale;
+    const sh = img.naturalHeight * scale;
     c.drawImage(img, x + (w - sw) / 2, y + (h - sh) / 2, sw, sh);
   }
   function text(
@@ -223,7 +224,6 @@ export async function renderBook(input: ArtworkBook, alias: string, format: 'pdf
   });
 
   const sheets = paginate(blocks, bottom - top);
-  // The PNG stacks identical print sheets so a page break never splits a translation pair.
   if (format === 'png') canvas.height = height * sheets.length;
   const images: Blob[] = [];
   for (const [index, sheet] of sheets.entries()) {

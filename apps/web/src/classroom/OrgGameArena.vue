@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import type { StoryBook } from '@telltale/contracts';
-import { rolesFor, rounds } from '../pages/teach/reader/rounds';
+import { rolesFor, rounds } from './rounds';
 import { UiAlert, UiBadge, UiButton, UiCard } from '../ui';
 
 const props = defineProps<{

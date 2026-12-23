@@ -7,7 +7,6 @@ export function a4Pdf(images: Blob[], width: number, height: number) {
   const offsets: number[] = [];
   let size = 0;
   function write(data: string | Blob) {
-    // All control records are ASCII. Keep image bytes out of string conversions.
     chunks.push(data);
     size += typeof data === 'string' ? data.length : data.size;
   }

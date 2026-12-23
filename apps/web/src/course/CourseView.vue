@@ -1,310 +1,232 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, watch } from 'vue';
-import { CLASSIC_STORIES } from '@telltale/contracts';
-import { StageTopBar } from '../classroom';
-import AdultProof from '../family/AdultProof.vue';
-import { UiAlert, UiButton, UiModal } from '../ui';
-import CourseChildStage from './CourseChildStage.vue';
-import CoursePrepareView from './CoursePrepareView.vue';
-import CourseSummaryView from './CourseSummaryView.vue';
-import { adjacentSentence } from './experience';
-import { useCourse } from './useCourse';
+import { computed, onMounted, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+import type { CapabilitiesResponse, GradeBand, LessonData } from '@telltale/contracts';
+import { StoryStage } from '../classroom';
+import PublicShell from '../layouts/PublicShell.vue';
+import { UiSegmented } from '../ui';
+import { fetchCapabilities, generateAiCover, generateLesson } from './api';
+import LessonPlanPanel from './LessonPlanPanel.vue';
+import LessonPreviewPanel from './LessonPreviewPanel.vue';
+import LessonSetupPanel from './LessonSetupPanel.vue';
+import { buildSampleLesson, sampleById, type SampleId } from './sampleCatalog';
 
-const course = useCourse();
-const {
-  proof,
-  stage,
-  session,
-  review,
-  busy,
-  error,
-  loading,
-  playback,
-  settings,
-  sentenceIndex,
-  exerciseIndex,
-  exerciseDone,
-  dialog,
-  lesson,
-  progress,
-  isChild,
-  instruction,
-  helpNotice,
-  endDialog,
-  readInstruction,
-  visitSentence,
-  showHint,
-  adultHelp,
-  rest,
-  finish,
-  unlockAdult,
-  prepareNextLesson,
-  close,
-} = course;
+const route = useRoute();
+const router = useRouter();
 
-const title = computed(
-  () =>
-    ({
-      home: '让故事陪伴英语学习',
-      setup: '先由成人准备',
-      choose: '选择本课故事',
-      input: '把故事讲给我们',
-      waiting:
-        session.value?.job?.kind === 'audio'
-          ? '正在准备英语朗读'
-          : session.value?.job?.kind === 'images'
-            ? '正在准备配图'
-            : '故事正在准备',
-      review: '把关每一句话',
-      report: '本课练习报告',
-      cover: '今天的故事',
-      listen: '听读故事',
-      practice: '一起做练习',
-      rest: '休息一下',
-      summary: '把今天的收获带回家',
-      book: '我的故事书',
-      recover: '重新打开本课',
-      expired: '这一课已结束',
-      'generation-error': '故事还没有准备好',
-    })[stage.value] ?? 'TellTale English',
-);
+type TabMode = 'class' | 'plan';
+type ClassStep = 'setup' | 'preview' | 'stage';
 
-const sourceLabel = computed(() => {
-  const id = (review.value?.lesson ?? lesson.value)?.classicStoryId;
-  if (id && CLASSIC_STORIES[id]) return '示例故事 · 经典故事 · 伊索寓言';
-  if (lesson.value?.source === 'sample') return '示例故事';
-  if (lesson.value?.source !== 'custom') return '英语故事课';
-  return lesson.value.sentences.some((item) => item.imageUrl)
-    ? lesson.value.illustrationSource === 'local'
-      ? '我的故事 · AI 生成文字 · 素材配图'
-      : '我的故事 · AI 生成文字和配图'
-    : '我的故事 · AI 生成文字';
+const tab = ref<TabMode>(route.query.tab === 'plan' ? 'plan' : 'class');
+const step = ref<ClassStep>('setup');
+const gradeBand = ref<GradeBand>('1-2');
+const storyText = ref('');
+const selectedCover = ref('');
+const selectedCoverCredit = ref('自动生成本地插图');
+const currentLesson = ref<LessonData | null>(null);
+const busy = ref(false);
+const error = ref('');
+const aiImageBusy = ref(false);
+const aiImageError = ref('');
+
+const capabilities = ref<CapabilitiesResponse>({
+  generation: true,
+  speech: false,
+  aiImage: false,
+  recordProtected: true,
+  version: '',
 });
 
-const dialogTitle = computed(
-  () =>
-    ({
-      adult: '进入课程设置',
-      help: '我们一步一步来',
-      end: '今天先到这里？',
-      close: '结束并清理本课',
-      next: '准备下一课',
-      guide: '如何开始一节故事课',
-      privacy: '本课的数据怎样使用',
-    })[dialog.value ?? 'guide'],
+const tabOptions = [
+  { value: 'class', label: '上故事课' },
+  { value: 'plan', label: '20 分钟备课' },
+];
+
+const effectiveCover = computed(
+  () => selectedCover.value || currentLesson.value?.coverIllustration || '/valley.svg',
 );
 
-const isPrepStage = computed(() =>
-  ['home', 'setup', 'input', 'waiting', 'generation-error', 'review'].includes(stage.value),
-);
-const isChildStage = computed(() =>
-  ['choose', 'cover', 'listen', 'practice', 'rest'].includes(stage.value),
-);
+const highlightSamples = computed(() => route.query.demo === '1');
 
-function focusTitle() {
-  document.querySelector<HTMLElement>('main [data-title]')?.focus();
+function onSelectCover(url: string, credit: string) {
+  selectedCover.value = url;
+  selectedCoverCredit.value = credit;
 }
 
-function onCourseKey(event: KeyboardEvent) {
-  if (dialog.value || document.querySelector('dialog[open]') || stage.value !== 'listen') return;
-  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-  const target = event.target;
-  if (
-    target instanceof HTMLInputElement ||
-    target instanceof HTMLTextAreaElement ||
-    target instanceof HTMLSelectElement
-  ) {
+function openSample(id: SampleId) {
+  const sample = sampleById(id);
+  const lesson = buildSampleLesson(id, gradeBand.value);
+  currentLesson.value = lesson;
+  selectedCover.value = lesson.coverIllustration;
+  selectedCoverCredit.value =
+    sample?.theme === '经典故事' ? 'Milo Winter · 1919 公共领域插图' : 'TellTale 内置示例插图';
+  error.value = '';
+  aiImageError.value = '';
+  step.value = 'preview';
+}
+
+async function handleGenerate() {
+  error.value = '';
+  aiImageError.value = '';
+  busy.value = true;
+  try {
+    const lesson = await generateLesson({
+      story: storyText.value,
+      gradeBand: gradeBand.value,
+    });
+    currentLesson.value = lesson;
+    if (!selectedCover.value) {
+      selectedCoverCredit.value = '本地免费插图';
+    }
+    step.value = 'preview';
+  } catch (cause) {
+    error.value =
+      cause instanceof Error ? cause.message : '生成故事失败，可以先点击下方示范故事立刻开始上课。';
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function handleAiImage() {
+  if (!currentLesson.value) return;
+  aiImageBusy.value = true;
+  aiImageError.value = '';
+  try {
+    const { imageDataUrl } = await generateAiCover({
+      titleEn: currentLesson.value.titleEn,
+      storyHint: currentLesson.value.sentences[0]?.en ?? currentLesson.value.titleEn,
+    });
+    selectedCover.value = imageDataUrl;
+    selectedCoverCredit.value = 'AI 生成绘本配图';
+  } catch (cause) {
+    aiImageError.value =
+      cause instanceof Error ? cause.message : '生成 AI 配图失败，已保留当前插图。';
+  } finally {
+    aiImageBusy.value = false;
+  }
+}
+
+function startNewStory() {
+  currentLesson.value = null;
+  storyText.value = '';
+  selectedCover.value = '';
+  selectedCoverCredit.value = '自动生成本地插图';
+  error.value = '';
+  aiImageError.value = '';
+  step.value = 'setup';
+}
+
+function goToImpact() {
+  void router.push({
+    path: '/impact',
+    query: {
+      grade: currentLesson.value?.gradeBand ?? gradeBand.value,
+      stories: '1',
+    },
+  });
+}
+
+function syncFromRoute() {
+  if (route.query.tab === 'plan') {
+    tab.value = 'plan';
     return;
   }
-  event.preventDefault();
-  const next = adjacentSentence(
-    sentenceIndex.value,
-    lesson.value?.sentences.length ?? 0,
-    event.key === 'ArrowLeft' ? -1 : 1,
-  );
-  if (next !== null) void visitSentence(next);
+  const sampleId = typeof route.query.sample === 'string' ? route.query.sample : '';
+  if (sampleId && sampleById(sampleId)) {
+    tab.value = 'class';
+    openSample(sampleId as SampleId);
+  }
 }
 
-onMounted(() => document.addEventListener('keydown', onCourseKey));
-onUnmounted(() => document.removeEventListener('keydown', onCourseKey));
+watch(
+  () => [route.query.tab, route.query.sample],
+  () => syncFromRoute(),
+);
 
-watch([stage, sentenceIndex, exerciseIndex], async () => {
-  await nextTick();
-  document.title = `${title.value} · TellTale English`;
-  if (!dialog.value) focusTitle();
+onMounted(async () => {
+  syncFromRoute();
+  try {
+    capabilities.value = await fetchCapabilities();
+  } catch {
+    capabilities.value = {
+      generation: false,
+      speech: false,
+      aiImage: false,
+      recordProtected: true,
+      version: '',
+    };
+  }
 });
 </script>
 
 <template>
-  <div
-    class="tt-root flex min-h-dvh flex-col bg-paper text-ink"
-    :class="{ 'reduce-motion': settings.reduceMotion, 'tt-child-stage': isChild }"
+  <!-- Full-screen zero-PIN storybook stage -->
+  <StoryStage
+    v-if="tab === 'class' && step === 'stage' && currentLesson"
+    :lesson="currentLesson"
+    :cover-image="effectiveCover"
+    :cover-credit="selectedCoverCredit"
+    :speech-enabled="capabilities.speech"
+    @back-to-edit="step = 'preview'"
+    @new-story="startNewStory"
+    @go-impact="goToImpact"
+  />
+
+  <PublicShell
+    v-else
+    title="故事课堂 & 备课"
+    subtitle="零登录、零口令、零邀请码：直接选年级讲故事，或一键生成 20 分钟教案。"
+    show-page-header
   >
-    <AdultProof ref="proof" />
-    <a class="tt-skip-link" href="#course-main" @click.prevent="focusTitle">跳到当前任务</a>
-
-    <StageTopBar
-      v-if="session && isChild"
-      :progress-text="`${title} · ${progress}`"
-      show-help
-      :show-rest="stage !== 'rest'"
-      lock-label="成人设置"
-      :busy="busy"
-      @brand-click="dialog = 'close'"
-      @open-help="dialog = 'help'"
-      @open-rest="rest"
-      @open-lock="dialog = 'adult'"
-    />
-
-    <header v-else class="border-b border-border bg-surface">
-      <div
-        class="mx-auto flex w-full max-w-5xl items-center justify-between gap-4 px-4 py-3 sm:px-6"
-      >
-        <a
-          href="/"
-          class="inline-flex min-h-10 items-center gap-2 no-underline text-ink"
-          @click="session ? ($event.preventDefault(), (dialog = 'close')) : undefined"
+    <div class="space-y-6">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <UiSegmented
+          :model-value="tab"
+          :options="tabOptions"
+          label="切换上课或备课"
+          @update:model-value="(val) => (tab = val as TabMode)"
+        />
+        <RouterLink
+          to="/impact"
+          class="text-sm font-semibold text-forest no-underline hover:underline"
         >
-          <img src="/telli.svg" width="36" height="36" alt="" />
-          <span class="font-serif text-lg font-bold tracking-tight" lang="en"
-            >TellTale English</span
-          >
-        </a>
-        <nav class="flex items-center gap-4 text-sm font-semibold text-ink-muted" aria-label="页面">
-          <RouterLink to="/guide" class="no-underline hover:text-forest">使用指南</RouterLink>
-          <RouterLink to="/privacy" class="no-underline hover:text-forest">隐私说明</RouterLink>
-          <RouterLink to="/about" class="no-underline hover:text-forest">关于</RouterLink>
-        </nav>
+          课后 1 分钟登记 &amp; 查看公益数据 →
+        </RouterLink>
       </div>
-    </header>
 
-    <main
-      id="course-main"
-      class="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-5 px-4 py-6 sm:px-6 sm:py-8"
-      :aria-busy="busy"
-    >
-      <UiAlert v-if="error" tone="danger" dismissible @dismiss="error = ''">{{ error }}</UiAlert>
-      <UiAlert v-if="helpNotice && !dialog" tone="info">{{ helpNotice }}</UiAlert>
+      <LessonPlanPanel v-if="tab === 'plan'" :generation-enabled="capabilities.generation" />
 
-      <p v-if="loading" class="py-12 text-center text-sm text-ink-muted" role="status">
-        正在打开 TellTale…
-      </p>
-      <CoursePrepareView v-else-if="isPrepStage" :course="course" :title="title" />
-      <CourseChildStage
-        v-else-if="isChildStage"
-        :course="course"
-        :title="title"
-        :source-label="sourceLabel"
+      <LessonPreviewPanel
+        v-else-if="step === 'preview' && currentLesson"
+        :lesson="currentLesson"
+        :cover-image="effectiveCover"
+        :cover-credit="selectedCoverCredit"
+        :ai-image-enabled="capabilities.aiImage"
+        :ai-image-busy="aiImageBusy"
+        :ai-image-error="aiImageError"
+        @update:lesson="(val) => (currentLesson = val)"
+        @generate-ai-image="handleAiImage"
+        @back="step = 'setup'"
+        @start="step = 'stage'"
       />
-      <CourseSummaryView v-else :course="course" :title="title" :source-label="sourceLabel" />
-    </main>
 
-    <UiModal :open="Boolean(dialog)" :title="dialogTitle" @close="dialog = null">
-      <template v-if="dialog === 'adult'">
-        <p class="text-sm text-ink-muted">
-          {{
-            session?.phase === 'prepare'
-              ? '请成人陪同调整本课设置。'
-              : '学习中的课程会在进入设置后结束，已提交的练习仍可查看。'
-          }}
-        </p>
-        <UiAlert v-if="error" tone="danger" class="mt-3">{{ error }}</UiAlert>
-      </template>
-
-      <template v-else-if="dialog === 'help'">
-        <div class="space-y-3 text-sm text-ink-muted">
-          <p>{{ instruction }}</p>
-          <UiAlert v-if="helpNotice" tone="info">{{ helpNotice }}</UiAlert>
-          <UiAlert v-if="error" tone="danger">{{ error }}</UiAlert>
-          <p class="text-xs">步骤由 AI 朗读</p>
-          <div class="flex flex-wrap gap-2">
-            <UiButton variant="secondary" size="sm" @click="readInstruction">
-              {{ playback === 'instruction' ? '停止朗读' : '重听步骤' }}
-            </UiButton>
-            <UiButton
-              v-if="stage === 'practice' && !exerciseDone"
-              variant="secondary"
-              size="sm"
-              :disabled="busy"
-              @click="showHint"
-            >
-              查看本题提示
-            </UiButton>
-            <UiButton variant="secondary" size="sm" :disabled="busy" @click="adultHelp">
-              请成人陪我看一看
-            </UiButton>
-            <UiButton
-              v-if="stage !== 'rest'"
-              variant="secondary"
-              size="sm"
-              :disabled="busy"
-              @click="rest"
-            >
-              休息一下
-            </UiButton>
-            <UiButton variant="danger" size="sm" :disabled="busy" @click="dialog = endDialog">
-              结束本课
-            </UiButton>
-          </div>
-        </div>
-      </template>
-
-      <template v-else-if="dialog === 'end'">
-        <p class="text-sm text-ink-muted">
-          本课已经提交的练习会出现在结果页。还没有选择的题目不会算作答错。
-        </p>
-      </template>
-
-      <template v-else-if="dialog === 'next'">
-        <div class="space-y-2 text-sm text-ink-muted">
-          <p v-if="session?.kind === 'family'">
-            请成人确认采用本课建议。已保存的学习记录和审核版本会保留，返回原档案后可以调整下一课设置。
-          </p>
-          <p v-else>
-            请成人确认。当前课堂的故事、配图、收藏和练习记录将清理，已下载的作品由设备保管。
-          </p>
-          <p>下一课将继承本课难度和显示设置，并显示已采用的陪伴建议。</p>
-        </div>
-      </template>
-
-      <template v-else-if="dialog === 'close'">
-        <p class="text-sm text-ink-muted">
-          {{
-            session?.kind === 'family'
-              ? '将关闭本课，已保存的家庭学习记录仍可由成人验证查看。'
-              : '本课故事、练习和记录将关闭访问并从在线课堂清理。请先下载需要保留的作品。共享设备上的下载文件请自行移走或删除。'
-          }}
-        </p>
-      </template>
-
-      <template #actions>
-        <template v-if="dialog === 'adult'">
-          <UiButton variant="secondary" @click="dialog = null">取消</UiButton>
-          <UiButton variant="primary" :loading="busy" @click="unlockAdult">确认进入</UiButton>
-        </template>
-        <template v-else-if="dialog === 'help'">
-          <UiButton variant="primary" @click="dialog = null">我知道了</UiButton>
-        </template>
-        <template v-else-if="dialog === 'end'">
-          <UiButton variant="secondary" @click="dialog = null">继续学习</UiButton>
-          <UiButton variant="primary" :loading="busy" @click="finish('early')">
-            结束并看看收获
-          </UiButton>
-        </template>
-        <template v-else-if="dialog === 'next'">
-          <UiButton variant="secondary" :disabled="busy" @click="dialog = null">留在本课</UiButton>
-          <UiButton variant="primary" :loading="busy" @click="prepareNextLesson">
-            清理本课并准备下一课
-          </UiButton>
-        </template>
-        <template v-else-if="dialog === 'close'">
-          <UiButton variant="secondary" @click="dialog = null">留在本课</UiButton>
-          <UiButton variant="danger" :loading="busy" @click="close">确认结束本课</UiButton>
-        </template>
-        <template v-else>
-          <UiButton variant="primary" @click="dialog = null">知道了</UiButton>
-        </template>
-      </template>
-    </UiModal>
-  </div>
+      <LessonSetupPanel
+        v-else
+        :grade-band="gradeBand"
+        :story-text="storyText"
+        :selected-cover="selectedCover"
+        :selected-cover-credit="selectedCoverCredit"
+        :busy="busy"
+        :error="error"
+        :speech-enabled="capabilities.speech"
+        :generation-enabled="capabilities.generation"
+        :highlight-samples="highlightSamples"
+        @update:grade-band="(val) => (gradeBand = val)"
+        @update:story-text="(val) => (storyText = val)"
+        @select-cover="onSelectCover"
+        @generate="handleGenerate"
+        @open-sample="openSample"
+      />
+    </div>
+  </PublicShell>
 </template>

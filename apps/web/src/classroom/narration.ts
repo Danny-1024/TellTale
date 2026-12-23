@@ -5,12 +5,12 @@ export function trustedClip(url: string, origin: string) {
   );
 }
 
-// Every request owns one playback cycle. A cancelled clip cannot turn the page later.
 export function createNarrator() {
   let sequence = 0;
   let audio: HTMLAudioElement | undefined;
   let utterance: SpeechSynthesisUtterance | undefined;
   let watchdog: number | undefined;
+
   function stop() {
     sequence++;
     window.clearTimeout(watchdog);
@@ -25,10 +25,33 @@ export function createNarrator() {
     if (utterance) {
       utterance.onend = null;
       utterance.onerror = null;
-      window.speechSynthesis.cancel();
+      window.speechSynthesis?.cancel();
       utterance = undefined;
     }
   }
+
+  function speakBrowser(sentence: string, slow: boolean, settle: (ok: boolean) => void) {
+    if (typeof window === 'undefined' || !window.speechSynthesis) {
+      settle(false);
+      return;
+    }
+    const voice = window.speechSynthesis
+      .getVoices()
+      .find((v) => v.localService && /^en(-|$)/i.test(v.lang));
+    if (!voice) {
+      settle(false);
+      return;
+    }
+    const item = new SpeechSynthesisUtterance(sentence);
+    item.voice = voice;
+    item.lang = voice.lang;
+    item.rate = slow ? 0.72 : 1;
+    item.onend = () => settle(true);
+    item.onerror = () => settle(false);
+    utterance = item;
+    window.speechSynthesis.speak(item);
+  }
+
   function play(
     sentence: string,
     url: string | undefined,
@@ -44,30 +67,25 @@ export function createNarrator() {
     }
     watchdog = window.setTimeout(() => settle(false), 30000);
     try {
-      if (url) {
-        if (!trustedClip(url, window.location.origin)) return settle(false);
+      if (url && trustedClip(url, window.location.origin)) {
         audio = new Audio(url);
         audio.playbackRate = slow ? 0.72 : 1;
         audio.onended = () => settle(true);
-        audio.onerror = () => settle(false);
-        void audio.play().catch(() => settle(false));
+        audio.onerror = () => {
+          if (sequence !== id) return;
+          speakBrowser(sentence, slow, settle);
+        };
+        void audio.play().catch(() => {
+          if (sequence !== id) return;
+          speakBrowser(sentence, slow, settle);
+        });
         return;
       }
-      const voice = window.speechSynthesis
-        ?.getVoices()
-        .find((v) => v.localService && /^en(-|$)/i.test(v.lang));
-      if (!voice) return settle(false);
-      const item = new SpeechSynthesisUtterance(sentence);
-      item.voice = voice;
-      item.lang = voice.lang;
-      item.rate = slow ? 0.72 : 1;
-      item.onend = () => settle(true);
-      item.onerror = () => settle(false);
-      utterance = item;
-      window.speechSynthesis.speak(item);
+      speakBrowser(sentence, slow, settle);
     } catch {
       settle(false);
     }
   }
+
   return { stop, play };
 }
