@@ -12,7 +12,10 @@
   },
   "durable_objects": {
     "bindings": [
+      { "name": "COURSES", "class_name": "CourseRoom" },
       { "name": "QUOTAS", "class_name": "TrafficQuota" },
+      { "name": "FAMILIES", "class_name": "FamilyStore" },
+      { "name": "ORGANIZATIONS", "class_name": "OrgStore" },
       { "name": "IMPACT", "class_name": "ImpactStore" },
     ],
   },
@@ -20,11 +23,7 @@
     { "tag": "v1-courses", "new_sqlite_classes": ["CourseRoom", "TrafficQuota"] },
     { "tag": "v2-families", "new_sqlite_classes": ["FamilyStore"] },
     { "tag": "v3-organizations", "new_sqlite_classes": ["OrgStore"] },
-    {
-      "tag": "v4-simplify",
-      "new_sqlite_classes": ["ImpactStore"],
-      "deleted_classes": ["CourseRoom", "FamilyStore", "OrgStore"],
-    },
+    { "tag": "v4-impact", "new_sqlite_classes": ["ImpactStore"] },
   ],
   "assets": {
     "directory": "./apps/web/dist",

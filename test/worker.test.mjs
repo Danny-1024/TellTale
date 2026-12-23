@@ -2,10 +2,31 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
+import { unstable_readConfig as readConfig } from 'wrangler';
 import { serve } from './isolated-workerd.mjs';
 import workspace from '../package.json' with { type: 'json' };
 import webPackage from '../apps/web/package.json' with { type: 'json' };
 import workerPackage from '../apps/worker/package.json' with { type: 'json' };
+
+test('The lesson upgrade preserves existing SQLite namespaces and only adds ImpactStore', () => {
+  const config = readConfig({ config: 'wrangler.jsonc' });
+  assert.deepEqual(config.migrations, [
+    { tag: 'v1-courses', new_sqlite_classes: ['CourseRoom', 'TrafficQuota'] },
+    { tag: 'v2-families', new_sqlite_classes: ['FamilyStore'] },
+    { tag: 'v3-organizations', new_sqlite_classes: ['OrgStore'] },
+    { tag: 'v4-impact', new_sqlite_classes: ['ImpactStore'] },
+  ]);
+  assert.deepEqual(
+    Object.fromEntries(config.durable_objects.bindings.map((b) => [b.name, b.class_name])),
+    {
+      COURSES: 'CourseRoom',
+      QUOTAS: 'TrafficQuota',
+      FAMILIES: 'FamilyStore',
+      ORGANIZATIONS: 'OrgStore',
+      IMPACT: 'ImpactStore',
+    },
+  );
+});
 
 test('Worker serves SPA, health endpoints, capabilities, and rejects missing CSRF origin', async (t) => {
   const runtime = path.resolve('.work-dev/runtime');

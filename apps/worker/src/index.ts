@@ -26,6 +26,7 @@ import { handleAsr, handleTts } from './speech-http';
 
 export { TrafficQuota } from './quota';
 export { ImpactStore } from './impact-store';
+export { CourseRoom, FamilyStore, OrgStore } from './archived-stores';
 
 const baseHeaders = {
   'Cache-Control': 'no-store',
