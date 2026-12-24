@@ -29,7 +29,7 @@ test('每档课时的教学手卡与实际轮数一致，小班、单人和分�
         const plan = templatePlan({ ...input, minutes, gradeBand, groupSize });
         assert(validPlan(plan));
         assert.equal(
-          plan.steps.reduce((n, s) => n + s.minutes, 0),
+          plan.steps.slice(0, 6).reduce((n, s) => n + s.minutes, 0),
           minutes,
         );
         assert.match(
@@ -37,19 +37,23 @@ test('每档课时的教学手卡与实际轮数一致，小班、单人和分�
           groupSize < 3 ? /老师和孩子/ : groupSize > 5 ? /分小组/ : /每轮换/,
         );
         const games = gamePlan(minutes, gradeBand);
-        assert(plan.steps[3]!.action.includes('零一二三四五'[games.length] + '轮'));
+        assert.equal(games.length, 3);
+        assert.match(plan.steps[4]!.action, /三题/);
+        assert.equal(plan.steps.length, 7);
+        assert.equal(plan.steps[6]!.minutes, 1);
       }
     }
   }
 });
-test('故事标题和中英文主题匹配书架，陌生主题仍有完整示范可用', () => {
+test('故事标题和中英文主题匹配书架，陌生主题留给小组共创', () => {
   for (const item of SAMPLE_CATALOG) {
     assert.equal(suggestStory(item.title), item.id);
     assert.equal(suggestStory(item.titleEn), item.id);
   }
   assert.equal(suggestStory('雨天的彩虹'), 'after-rain');
   assert.equal(suggestStory('My Pet'), 'small-pet');
-  assert.equal(suggestStory('从未见过的星球'), 'red-ball');
+  assert.equal(suggestStory('从未见过的星球'), undefined);
+  assert.equal(suggestStory('会发光的纸船'), undefined);
 });
 test('草稿覆盖书架所有年级，保留教师改写和分支，排除图片与录音', () => {
   for (const gradeBand of ['1-2', '3-4', '5-6'] as const) {

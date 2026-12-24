@@ -2,6 +2,7 @@ import { english } from './public-language';
 import { createRouter, createWebHistory } from 'vue-router';
 import CourseView from '../course/CourseView.vue';
 import HomePage from '../pages/HomePage.vue';
+import ImpactPage from '../pages/ImpactPage.vue';
 import GuidePage from '../pages/GuidePage.vue';
 import PrivacyPage from '../pages/PrivacyPage.vue';
 import AboutPage from '../pages/AboutPage.vue';
@@ -24,7 +25,7 @@ export const router = createRouter({
   routes: [
     { path: '/', alias: ['/zh', '/en'], name: 'home', component: HomePage },
     { path: '/course', name: 'course', component: CourseView },
-    { path: '/impact', name: 'impact', component: () => import('../pages/ImpactPage.vue') },
+    { path: '/impact', name: 'impact', component: ImpactPage },
     { path: '/guide', name: 'guide', component: GuidePage },
     { path: '/privacy', name: 'privacy', component: PrivacyPage },
     { path: '/about', name: 'about', component: AboutPage },

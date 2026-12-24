@@ -1,21 +1,14 @@
 import type { GradeBand, PlanDuration } from '@telltale/contracts';
-export const phases = ['warm', 'create', 'read', 'games', 'theatre', 'wrap'] as const;
+import type { QuizStats } from './gameDeck';
+export const phases = ['grade', 'story', 'generate', 'read', 'games', 'wrap'] as const;
 export type Phase = (typeof phases)[number];
 export const labels: Record<Phase, string> = {
-  warm: '猜图',
-  create: '共创',
-  read: '共读',
-  games: '闯关',
-  theatre: '剧场',
-  wrap: '回顾',
-};
-export const challenge: Record<Phase, string> = {
-  warm: '请两位伙伴分别说一个看得见、一个只能猜到的细节，让全组辨一辨。',
-  create: '再想一个相反的开头。两位伙伴各说一个理由，大家用手势投票。',
-  read: '先隐藏中文，换一个角色来复述。其他人听到本课的词时拍一下手。',
-  games: '再来一轮，换伙伴出题。',
-  theatre: '让观众闭上眼睛，只听语气猜角色。交换角色再来一次。',
-  wrap: '把喜欢的一句话换一个词，说给右边的伙伴听。',
+  grade: '选年级',
+  story: '讲故事',
+  generate: '生成',
+  read: '听读',
+  games: '三题',
+  wrap: '绘本',
 };
 export interface ClassReport {
   theme: string;
@@ -23,7 +16,9 @@ export interface ClassReport {
   groupSize: number;
   minutes: PlanDuration;
   seconds: number;
-  parts: Phase[];
+  reading: { pages: number; listened: number; shared: number; acted: boolean };
+  stats: QuizStats;
+  speakers: number;
   games: string[];
 }
 export function formatClock(seconds: number) {
@@ -34,10 +29,10 @@ export function timing(durations: number[], index: number, elapsed: number[], mi
   const used = elapsed.reduce((a, b) => a + b, 0);
   const totalLeft = minutes * 60 - used;
   const phaseLeft = (durations[index] ?? 0) * 60 - (elapsed[index] ?? 0);
-  const after = durations.slice(index + 1).reduce((a, b) => a + b, 0) * 60;
+  const after = durations.slice(index + 1, 6).reduce((a, b) => a + b, 0) * 60;
   const cue =
     index < 5 && totalLeft <= 120
-      ? '留两分钟回顾，可以直接进入最后一环。'
+      ? '留两分钟回顾，精简演读，测验可以跳题。'
       : phaseLeft <= 0
         ? '本环节已到建议时间，方便时进入下一步。'
         : totalLeft < after + phaseLeft - 60
@@ -61,8 +56,10 @@ export function reportNote(data: ClassReport) {
   return [
     '主题 ' + data.theme,
     '实上 ' + formatClock(data.seconds) + ' / 计划 ' + data.minutes + ' 分钟',
-    '完成 ' + (data.parts.map((p) => labels[p]).join('、') || '尚未确认'),
-    '游戏 ' + (data.games.join('、') || '未完成'),
+    `听读翻页 ${data.reading.listened}/${data.reading.pages} · 轮读翻页 ${data.reading.shared}/${data.reading.pages}${data.reading.acted ? ' · 已演读' : ''}`,
+    `小组首答正确 ${data.stats.firstCorrect}/3 · 完成 ${data.stats.completed} · 跳过 ${data.stats.skipped} · 提示 ${data.stats.hints} · 重试 ${data.stats.retries} · 加练 ${data.stats.extras}`,
+    ...(data.speakers ? [`已标记表达 ${data.speakers} 人`] : []),
+    ...(data.games.length ? [data.games.join('、')] : []),
   ]
     .join(' · ')
     .slice(0, 210);

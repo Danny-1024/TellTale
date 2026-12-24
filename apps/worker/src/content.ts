@@ -15,19 +15,20 @@ import { CLASSIC_LESSONS } from './classic-stories';
 
 const text = z.string().trim().min(1).max(300);
 const index = z.number().int().min(0).max(4);
+const sentenceIndex = z.number().int().min(0).max(11);
 export const generatedSchema = z.strictObject({
   title: text,
   titleEn: text,
   sentences: z
     .array(z.strictObject({ en: text, zh: text }))
     .min(3)
-    .max(5),
+    .max(12),
   words: z
     .array(
       z.strictObject({
         word: z.string().regex(/^[a-zA-Z]+(?:[-'][a-zA-Z]+)*$/),
         meaning: text,
-        sentenceIndex: index,
+        sentenceIndex,
       }),
     )
     .length(5),
@@ -40,7 +41,7 @@ export const generatedSchema = z.strictObject({
   }),
   match: z.strictObject({ wordIndices: z.array(index).min(2).max(3), hint: text }),
   cloze: z.strictObject({
-    sentenceIndex: index,
+    sentenceIndex,
     wordIndex: index,
     sentence: text,
     options: z.array(text).min(2).max(3),

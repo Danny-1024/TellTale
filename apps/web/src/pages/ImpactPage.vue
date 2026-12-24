@@ -2,7 +2,13 @@
 import { computed, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import { GRADE_BAND_OPTIONS, type GradeBand, type PilotImpactSummary } from '@telltale/contracts';
-import { fetchImpactSummary, submitImpactMeta, submitImpactRecord } from '../course/api';
+import SevenSteps from '../classroom/SevenSteps.vue';
+import {
+  fetchCapabilities,
+  fetchImpactSummary,
+  submitImpactMeta,
+  submitImpactRecord,
+} from '../course/api';
 import PublicShell from '../layouts/PublicShell.vue';
 import { UiAlert, UiBadge, UiButton, UiCard, UiIcon } from '../ui';
 
@@ -33,6 +39,11 @@ const storyCount = ref(route.query.stories === '1' ? 1 : 1);
 const preAvg = ref('');
 const postAvg = ref('');
 const note = ref(report ? reportNote(report) : '');
+const available = ref<boolean | null>(null);
+const involvement = ref('');
+const combinedNote = computed(() =>
+  [note.value.trim(), involvement.value].filter(Boolean).join(' · '),
+);
 const code = ref('');
 const submitting = ref(false);
 const submitSuccess = ref('');
@@ -96,6 +107,7 @@ async function handleRecordSubmit() {
     submitError.value = '前测 / 后测平均掌握词数请在 0–5 之间填写，或留空。';
     return;
   }
+  if (available.value === false || combinedNote.value.length > 240) return;
   if (!code.value.trim()) {
     submitError.value = '请输入试点活动暗号，以免测试提交混入正式数据。';
     return;
@@ -109,10 +121,11 @@ async function handleRecordSubmit() {
       storyCount: storyCount.value,
       preAvg: pre,
       postAvg: post,
-      note: note.value.trim(),
+      note: combinedNote.value,
     });
     volunteersInput.value = summary.value.trainedVolunteers;
     note.value = '';
+    involvement.value = '';
     code.value = '';
     preAvg.value = '';
     postAvg.value = '';
@@ -226,6 +239,13 @@ function exportJson() {
 }
 
 onMounted(() => {
+  void fetchCapabilities()
+    .then((data) => {
+      available.value = data.recordProtected;
+    })
+    .catch(() => {
+      available.value = null;
+    });
   void loadSummary();
 });
 </script>
@@ -236,7 +256,8 @@ onMounted(() => {
     subtitle="公开只读展示 4 项真实试点指标；课后登记仅需输入试点活动暗号，不保存任何孩子个人信息。"
     show-page-header
   >
-    <div class="space-y-8">
+    <div class="flex flex-col gap-6">
+      <SevenSteps v-if="report" :step="7" class="order-first" />
       <UiAlert v-if="loadError" tone="warning">{{ loadError }}</UiAlert>
 
       <!-- 4 core application-material metrics -->
@@ -306,20 +327,40 @@ onMounted(() => {
       </div>
 
       <!-- 2-column workspace: 1-min form + records & iteration log -->
-      <div class="grid grid-cols-1 gap-6 lg:grid-cols-12">
+      <div class="grid grid-cols-1 gap-6 lg:grid-cols-12" :class="{ 'order-first': !!report }">
         <UiCard variant="elevated" padding="lg" class="space-y-5 lg:col-span-5">
           <div class="space-y-1">
             <UiBadge tone="warm" dot>课后 1 分钟登记</UiBadge>
             <UiAlert v-if="report && !submitSuccess" tone="info"
-              >已从刚才的课带入人数、年级、用时、完成环节和游戏。请核对下方观察栏，删掉任何身份线索，再补充反馈。提交后内容将公开展示，未提交不会写入。</UiAlert
+              >已带入人数、年级、用时、翻页和三题汇总。小组首答按全组第一次选择统计，不代表个人成绩。确认前请删除身份线索，提交后内容会公开。</UiAlert
             >
             <h2 class="font-serif text-xl font-bold text-ink">记录一节真实试点课</h2>
-            <p class="text-xs text-ink-muted">
-              上课本身无需暗号；只有写入正式申请统计时，需要输入简单活动暗号以防测试数据混入。
-            </p>
+            <p class="text-xs text-ink-muted">上课无需暗号。记录真实课次前请核对下方数据。</p>
           </div>
 
           <form class="space-y-4" @submit.prevent="handleRecordSubmit">
+            <UiAlert v-if="available === false" tone="info"
+              >本站尚未启用试点登记。可核对并复制汇总，不会提交数据。</UiAlert
+            >
+            <div v-if="report" class="space-y-2 rounded-xl bg-mint/40 p-4 text-sm">
+              <b
+                >本节小组记录 ·
+                {{ new Date().toLocaleDateString('zh-CN', { timeZone: 'Asia/Shanghai' }) }}</b
+              >
+              <p>{{ combinedNote }}</p>
+            </div>
+            <label class="block space-y-1"
+              ><span class="text-sm font-bold">参与情况（选填）</span
+              ><select
+                v-model="involvement"
+                class="block w-full rounded-xl border border-border px-3 py-2"
+              >
+                <option value="">暂不填写</option>
+                <option>每位伙伴都有表达</option>
+                <option>部分伙伴需要引导</option>
+                <option>以观察和动作参与为主</option>
+              </select></label
+            >
             <label class="block space-y-1">
               <span class="text-sm font-bold text-ink">年级段</span>
               <select
@@ -385,7 +426,7 @@ onMounted(() => {
               <textarea
                 v-model="note"
                 rows="2"
-                maxlength="240"
+                :maxlength="involvement ? 220 : 240"
                 placeholder="例如：配对游戏最受欢迎，建议慢速朗读再慢一点。（勿填孩子姓名）"
                 class="w-full rounded-xl border border-border bg-surface px-3.5 py-2 text-sm text-ink focus:border-forest focus:outline-none"
               />
@@ -402,10 +443,19 @@ onMounted(() => {
               />
             </label>
 
+            <UiAlert v-if="combinedNote.length > 240" tone="warning"
+              >请将观察和参与情况缩短到 240 字以内。</UiAlert
+            >
             <UiAlert v-if="submitSuccess" tone="success">{{ submitSuccess }}</UiAlert>
             <UiAlert v-if="submitError" tone="danger">{{ submitError }}</UiAlert>
 
-            <UiButton variant="primary" size="lg" block type="submit" :disabled="submitting">
+            <UiButton
+              variant="primary"
+              size="lg"
+              block
+              type="submit"
+              :disabled="submitting || available === false || combinedNote.length > 240"
+            >
               <span>{{ submitting ? '正在提交…' : '提交本节课记录' }}</span>
             </UiButton>
           </form>

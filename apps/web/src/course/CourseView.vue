@@ -11,6 +11,7 @@ import type {
 import { enrichLesson } from '../classroom/storyPath';
 import { templatePlan } from './planning';
 import { stageReport, type ClassReport } from '../classroom/session';
+import SevenSteps from '../classroom/SevenSteps.vue';
 import { StoryStage } from '../classroom';
 import PublicShell from '../layouts/PublicShell.vue';
 import { UiSegmented } from '../ui';
@@ -28,7 +29,79 @@ type ClassStep = 'setup' | 'preview' | 'stage';
 
 const tab = ref<TabMode>(route.query.tab === 'plan' ? 'plan' : 'class');
 const step = ref<ClassStep>('setup');
-const gradeBand = ref<GradeBand>('1-2');
+const gradeBand = ref<GradeBand>('3-4');
+const setupStep = ref<1 | 2>(1);
+const preset = ref<LessonData | null>(null);
+const prediction = ref('');
+const checkingPlan = ref(false);
+const busy = ref(false);
+const activeStep = computed(() =>
+  step.value === 'stage' ? 4 : step.value === 'preview' || busy.value ? 3 : setupStep.value,
+);
+const elapsed = ref([0, 0, 0]);
+let mark = performance.now();
+let away = document.hidden;
+function timeIn(index: number) {
+  const now = performance.now();
+  if (index <= 3 && !away) elapsed.value[index - 1]! += now - mark;
+  mark = now;
+}
+function visibility() {
+  if (tab.value === 'class') timeIn(activeStep.value);
+  away = document.hidden;
+  mark = performance.now();
+}
+watch(
+  [activeStep, tab],
+  ([n], [last, previous]) => {
+    if (previous === 'class') timeIn(last);
+    else mark = performance.now();
+    if (n !== last) window.scrollTo(0, 0);
+  },
+  { flush: 'sync' },
+);
+function leavePreset() {
+  cancelPending();
+  preset.value = null;
+  prepared.value = null;
+  checkingPlan.value = false;
+  currentLesson.value = null;
+  prediction.value = '';
+  onSelectCover('', '');
+  error.value = '';
+  aiImageError.value = '';
+}
+function usePreset(result: string) {
+  checkingPlan.value = false;
+  if (!preset.value) return;
+  prediction.value = result;
+  currentLesson.value = preset.value;
+  step.value = 'preview';
+}
+function chooseGrade(grade: GradeBand) {
+  gradeBand.value = grade;
+  if (preset.value && preset.value.gradeBand !== grade) {
+    const id = sampleById(preset.value.sampleId)?.id;
+    if (id) openSample(id, true);
+    else leavePreset();
+  }
+}
+function stopForSetup() {
+  cancelPending();
+  checkingPlan.value = false;
+  step.value = 'setup';
+  setupStep.value = 2;
+}
+function beginReading() {
+  if (checkingPlan.value) {
+    checkingPlan.value = false;
+    stopForSetup();
+    return;
+  }
+  cancelPending();
+  step.value = 'stage';
+}
+
 const minutes = ref<PlanDuration>(25);
 const groupSize = ref(4);
 const prepared = ref<LessonPlanResponse | null>(null);
@@ -51,6 +124,20 @@ function cancelPending() {
   busy.value = false;
   aiImageBusy.value = false;
 }
+function composePlan(value: LessonPlanResponse) {
+  leavePreset();
+  prepared.value = value;
+  gradeBand.value = value.gradeBand;
+  minutes.value = value.minutes;
+  groupSize.value = value.groupSize;
+  storyText.value = '今天，我们一起讲一个关于「' + value.theme + '」的故事。';
+  elapsed.value = [0, 0, 0];
+  mark = performance.now();
+  setupStep.value = 2;
+  step.value = 'setup';
+  tab.value = 'class';
+  window.scrollTo(0, 0);
+}
 function fromPlan(value: LessonPlanResponse, lesson: LessonData, start: boolean) {
   cancelPending();
   const same =
@@ -62,16 +149,31 @@ function fromPlan(value: LessonPlanResponse, lesson: LessonData, start: boolean)
   minutes.value = value.minutes;
   groupSize.value = value.groupSize;
   currentLesson.value = lesson;
+  storyText.value = '';
   if (!same) onSelectCover(lesson.coverIllustration, '本课插图');
   aiImageError.value = '';
   tab.value = 'class';
-  step.value = start ? 'stage' : 'preview';
+  preset.value = lesson;
+  prediction.value = '';
+  setupStep.value = 2;
+  elapsed.value = [0, 0, 0];
+  mark = performance.now();
+  checkingPlan.value = !start;
+  step.value = start ? 'setup' : 'preview';
   window.scrollTo(0, 0);
 }
 function updatePreview(lesson: LessonData) {
   currentLesson.value = lesson;
+  if (preset.value) preset.value = lesson;
   if (prepared.value) panel.value?.syncLesson(lesson);
 }
+watch([minutes, groupSize], () => {
+  if (
+    prepared.value &&
+    (minutes.value !== prepared.value.minutes || groupSize.value !== prepared.value.groupSize)
+  )
+    prepared.value = null;
+});
 function editPlan() {
   if (prepared.value) {
     tab.value = 'plan';
@@ -82,7 +184,7 @@ const storyText = ref('');
 const selectedCover = ref('');
 const selectedCoverCredit = ref('自动生成本地插图');
 const currentLesson = ref<LessonData | null>(null);
-const busy = ref(false);
+
 const error = ref('');
 const aiImageBusy = ref(false);
 const aiImageError = ref('');
@@ -113,7 +215,7 @@ function onSelectCover(url: string, credit: string) {
   selectedCoverCredit.value = credit;
 }
 
-function openSample(id: SampleId) {
+function openSample(id: SampleId, pickGrade = false) {
   cancelPending();
   prepared.value = null;
   const sample = sampleById(id);
@@ -124,10 +226,17 @@ function openSample(id: SampleId) {
     sample?.theme === '经典故事' ? 'Milo Winter · 1919 公共领域插图' : 'TellTale 内置示例插图';
   error.value = '';
   aiImageError.value = '';
-  step.value = 'preview';
+  preset.value = currentLesson.value;
+  prediction.value = '';
+  setupStep.value = pickGrade ? 1 : 2;
+  step.value = 'setup';
+  window.scrollTo(0, 0);
 }
 
 async function handleGenerate() {
+  if (busy.value) return;
+  checkingPlan.value = false;
+  if (preset.value) leavePreset();
   error.value = '';
   aiImageError.value = '';
   cancelPending();
@@ -142,8 +251,8 @@ async function handleGenerate() {
       req.signal,
     );
     if (req.signal.aborted) return;
-    prepared.value = null;
     currentLesson.value = enrichLesson(lesson);
+    if (prepared.value) panel.value?.syncLesson(currentLesson.value);
     if (!selectedCover.value) {
       selectedCoverCredit.value = '本地免费插图';
     }
@@ -184,6 +293,11 @@ async function handleAiImage() {
 }
 
 function startNewStory() {
+  elapsed.value = [0, 0, 0];
+  mark = performance.now();
+  preset.value = null;
+  prediction.value = '';
+  setupStep.value = 1;
   currentLesson.value = null;
   storyText.value = '';
   prepared.value = null;
@@ -200,6 +314,7 @@ function goToImpact(report: ClassReport) {
   void router.push('/impact');
 }
 onBeforeUnmount(() => {
+  document.removeEventListener('visibilitychange', visibility);
   cancelPending();
   onSelectCover('', '');
 });
@@ -213,7 +328,7 @@ function syncFromRoute() {
   const sampleId = typeof route.query.sample === 'string' ? route.query.sample : '';
   if (sampleId && sampleById(sampleId)) {
     tab.value = 'class';
-    openSample(sampleId as SampleId);
+    openSample(sampleId as SampleId, true);
   }
 }
 
@@ -223,6 +338,7 @@ watch(
 );
 
 onMounted(async () => {
+  document.addEventListener('visibilitychange', visibility);
   syncFromRoute();
   try {
     capabilities.value = await fetchCapabilities();
@@ -243,6 +359,8 @@ onMounted(async () => {
   <StoryStage
     v-if="tab === 'class' && step === 'stage' && currentLesson"
     :lesson="currentLesson"
+    :prediction="prediction"
+    :elapsed-before="elapsed"
     :plan="plan"
     :cover-image="effectiveCover"
     :cover-credit="selectedCoverCredit"
@@ -266,18 +384,25 @@ onMounted(async () => {
           label="切换上课或备课"
           @update:model-value="(val) => (tab = val as TabMode)"
         />
-        <RouterLink
-          to="/impact"
-          class="text-sm font-semibold text-forest no-underline hover:underline"
-        >
-          课后 1 分钟登记 &amp; 查看公益数据 →
-        </RouterLink>
       </div>
 
+      <SevenSteps v-if="tab === 'class'" :step="activeStep" />
+      <details v-if="tab === 'class' && step !== 'stage'" class="text-sm text-ink-muted">
+        <summary class="cursor-pointer text-forest font-bold">
+          教师助手 · {{ plan.steps[activeStep - 1]?.title }} · 建议
+          {{ plan.steps[activeStep - 1]?.minutes }} 分钟
+        </summary>
+        <div class="rounded-2xl p-4 bg-mint/40 space-y-2 mt-2">
+          <p>{{ plan.steps[activeStep - 1]?.action }}</p>
+          <p class="font-bold">{{ plan.steps[activeStep - 1]?.prompt }}</p>
+          <p>备选 · {{ plan.steps[activeStep - 1]?.backup }}</p>
+        </div>
+      </details>
       <div v-show="tab === 'plan'">
         <LessonPlanPanel
           ref="panel"
           :generation-enabled="capabilities.generation"
+          @compose="composePlan"
           @start="(p, l) => fromPlan(p, l, true)"
           @preview="(p, l) => fromPlan(p, l, false)"
         />
@@ -288,7 +413,7 @@ onMounted(async () => {
       >
         <span>{{ plan.theme }} · {{ plan.groupSize }} 人 · {{ plan.minutes }} 分钟</span>
         <button v-if="prepared" class="cursor-pointer underline" @click="editPlan">返回备课</button>
-        <span class="text-sm">猜图 → 共创 → 共读 → 闯关 → 剧场 → 绘本</span>
+        <span v-if="prediction" class="text-sm">{{ prediction }}</span>
       </div>
 
       <LessonPreviewPanel
@@ -296,22 +421,22 @@ onMounted(async () => {
         :lesson="currentLesson"
         :cover-image="effectiveCover"
         :cover-credit="selectedCoverCredit"
+        :checking-plan="checkingPlan"
         :ai-image-enabled="capabilities.aiImage"
         :ai-image-busy="aiImageBusy"
         :ai-image-error="aiImageError"
         @update:lesson="updatePreview"
         @generate-ai-image="handleAiImage"
-        @back="editPlan"
-        @start="
-          cancelPending();
-          step = 'stage';
-        "
+        @back="stopForSetup"
+        @start="beginReading"
       />
 
       <LessonSetupPanel
         v-if="tab === 'class' && step === 'setup'"
         v-model:minutes="minutes"
         v-model:group-size="groupSize"
+        :step="setupStep"
+        :preset="preset"
         :grade-band="gradeBand"
         :story-text="storyText"
         :selected-cover="selectedCover"
@@ -321,11 +446,19 @@ onMounted(async () => {
         :speech-enabled="capabilities.speech"
         :generation-enabled="capabilities.generation"
         :highlight-samples="highlightSamples"
-        @update:grade-band="(val) => (gradeBand = val)"
+        @step="
+          (n) => {
+            cancelPending();
+            setupStep = n;
+          }
+        "
+        @leave-preset="leavePreset"
+        @use-preset="usePreset"
+        @update:grade-band="chooseGrade"
         @update:story-text="(val) => (storyText = val)"
         @select-cover="onSelectCover"
         @generate="handleGenerate"
-        @open-sample="openSample"
+        @open-sample="(id) => openSample(id)"
       />
     </div>
   </PublicShell>

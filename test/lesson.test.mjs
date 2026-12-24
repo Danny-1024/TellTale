@@ -28,11 +28,11 @@ test('Lesson endpoints handle zero-login plan templates, PII rejection, and disa
     rmSync(dir, { recursive: true, force: true });
   });
 
-  // Every duration gets an actionable six-stage route with no AI key or login.
+  // Every duration gets an actionable seven-step route with no AI key or login.
   for (const [minutes, expected, groupSize, gradeBand] of [
-    [20, [2, 3, 6, 4, 3, 2], 1, '1-2'],
-    [25, [3, 4, 7, 5, 4, 2], 4, '3-4'],
-    [30, [3, 5, 8, 6, 5, 3], 20, '5-6'],
+    [20, [1, 4, 1, 7, 5, 2, 1], 1, '1-2'],
+    [25, [1, 5, 2, 9, 5, 3, 1], 4, '3-4'],
+    [30, [1, 6, 2, 11, 6, 4, 1], 20, '5-6'],
   ]) {
     const input = { theme: '春天的小鸟', gradeBand, groupSize, minutes };
     const response = await postJson(server.origin, '/api/v1/lesson/plan', {
@@ -49,10 +49,10 @@ test('Lesson endpoints handle zero-login plan templates, PII rejection, and disa
     );
     assert.deepEqual(
       steps.map((s) => s.title),
-      ['看图猜一猜', '一起编开头', '跟着线索读', '合作闯关', '小小剧场', '带走一句话'],
+      ['选年级', '讲故事', '生成', '听读', '3 题测验', '存绘本图', '1 分钟记录'],
     );
     assert.equal(
-      steps.reduce((sum, s) => sum + s.minutes, 0),
+      steps.slice(0, 6).reduce((sum, s) => sum + s.minutes, 0),
       minutes,
     );
     assert(steps.every((s) => s.action && s.prompt && s.backup));

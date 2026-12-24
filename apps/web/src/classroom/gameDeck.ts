@@ -1,5 +1,6 @@
 import type { GradeBand, LessonData, PlanDuration, StoryBook } from '@telltale/contracts';
 import { shuffled, splitSentence } from './rounds';
+import { buildSampleLesson, sampleById } from '../course/sampleCatalog';
 
 export const titles = {
   hunt: '图片寻宝',
@@ -21,14 +22,24 @@ export interface Round {
   kind: Game;
   count: number;
 }
-const sequences: Record<GradeBand, Game[]> = {
-  '1-2': ['hunt', 'command', 'pair', 'memory', 'mime'],
-  '3-4': ['listen', 'order', 'gap', 'mime', 'relay'],
-  '5-6': ['clue', 'spell', 'truth', 'order', 'relay'],
-};
-export function gamePlan(minutes: PlanDuration, grade: GradeBand): Round[] {
-  const counts = { 20: [2, 2, 2], 25: [2, 3, 2, 2], 30: [3, 3, 2, 2, 2] }[minutes];
-  return counts.map((count, i) => ({ kind: sequences[grade][i]!, count }));
+// Duration changes how long we discuss an answer, never the number of formal questions.
+export const gamePlan: (minutes: PlanDuration, grade: GradeBand) => Round[] = () => [
+  { kind: 'listen', count: 1 },
+  { kind: 'pair', count: 3 },
+  { kind: 'gap', count: 1 },
+];
+
+export interface QuizStats {
+  firstCorrect: number;
+  completed: number;
+  hints: number;
+  retries: number;
+  skipped: number;
+  extras: number;
+}
+
+export function emptyQuiz(): QuizStats {
+  return { firstCorrect: 0, completed: 0, hints: 0, retries: 0, skipped: 0, extras: 0 };
 }
 
 const actions = [
@@ -41,21 +52,24 @@ const actions = [
 
 export function gameWords(book: StoryBook, lesson?: LessonData) {
   const used = new Set<string>();
+  const sample = sampleById(lesson?.sampleId);
+  const originals = sample && buildSampleLesson(sample.id).words;
   return book.words.flatMap((w) => {
     const en = w.en.trim(),
       zh = w.zh.trim(),
       key = en.toLowerCase();
     if (!en || !zh || used.has(key)) return [];
     used.add(key);
-    const media = lesson?.words.find((x) => x.word.toLowerCase() === key);
-    const matches = (s: string) => splitSentence(s, book.words).some((part) => part.card === w);
+    const media = lesson?.words.find((x) => x.word.trim().toLowerCase() === key);
+    // A teacher can edit a word independently of its old sentence and media.
+    const authentic = originals?.find((x) => x.word.toLowerCase() === key && x.meaning === zh);
+    const matches = (sentence: string) => splitSentence(sentence, [w]).some((p) => p.card === w);
     const source = book.lines[w.line];
     const line = source && matches(source.en) ? source : book.lines.find((s) => matches(s.en));
     const text = line?.en ?? en;
-    const parts = splitSentence(text, book.words);
-    const blank = parts.some((p) => p.card === w)
-      ? parts.map((p) => (p.card === w ? '____' : p.text)).join('')
-      : '____';
+    const parts = splitSentence(text, [w]);
+    const slot = parts.find((p) => p.card === w);
+    const blank = parts.map((p) => (p === slot ? '____' : p.text)).join('');
     return [
       {
         en,
@@ -63,8 +77,10 @@ export function gameWords(book: StoryBook, lesson?: LessonData) {
         blank,
         example: text,
         translation: line?.zh ?? zh,
-        audio: media?.audioUrl,
-        image: media?.illustration,
+        inStory: !!line,
+        audio: originals ? authentic?.audioUrl : media?.audioUrl,
+        image:
+          authentic?.illustration === media?.illustration ? authentic?.illustration : undefined,
       },
     ];
   });
@@ -96,13 +112,54 @@ export function makeGame(
   const rotated = cycle(byFocus, turn);
   // Repeated meanings would make matching and guessing ambiguous.
   const words = rotated.filter((w, i) => rotated.findIndex((c) => c.zh === w.zh) === i);
-  const word = words[0]!;
-  const incorrect = shuffled(words.slice(1));
+  const target = (index?: number) =>
+    byFocus.find((w) => w.en.toLowerCase() === lesson?.words[index ?? -1]?.word.toLowerCase());
+  const vocab = target(lesson?.choice.wordIndex) ?? byFocus[0]!;
+  const cloze = target(lesson?.cloze.wordIndex);
+  const contextual = byFocus.filter((w) => w.inStory);
+  const gap =
+    cloze?.inStory && cloze.en !== vocab.en
+      ? cloze
+      : (contextual.find((w) => w.en !== vocab.en) ?? contextual[0]);
+  let word =
+    round.kind === 'gap'
+      ? (gap ?? words[0]!)
+      : round.kind === 'listen' && turn === 0
+        ? vocab
+        : words[0]!;
+  // Do not use a word outside the current page as the key to a sentence.
+  if (round.kind === 'gap' && !gap) {
+    const sentence = book.lines.find((s) => /[a-zA-Z]+/.test(s.en));
+    if (!sentence) return null;
+    const token = [...sentence.en.matchAll(/[a-zA-Z]+(?:[-'][a-zA-Z]+)*/g)].sort(
+      (a, b) => b[0].length - a[0].length,
+    )[0]!;
+    const answer = token[0];
+    word = {
+      en: answer,
+      zh: sentence.zh,
+      example: sentence.en,
+      translation: sentence.zh,
+      blank:
+        sentence.en.slice(0, token.index) +
+        '____' +
+        sentence.en.slice(token.index! + answer.length),
+      audio: undefined,
+      image: undefined,
+      inStory: true,
+    };
+  }
+  const incorrect = shuffled(
+    words.filter((w) => w.en.toLowerCase() !== word.en.toLowerCase() && w.zh !== word.zh),
+  );
   const choices = shuffled([
     word,
     ...incorrect.slice(0, grade === '1-2' ? 1 : grade === '3-4' ? 2 : 3),
   ]);
-  const pairs = words.slice(0, round.count);
+  const priority = (w: Word) => Number(w.en === vocab.en || w.en === gap?.en);
+  const pairs = (
+    round.kind === 'pair' ? [...words].sort((a, b) => priority(a) - priority(b)) : words
+  ).slice(0, round.count);
   const deck = shuffled(
     pairs.flatMap((card, i) => [
       { pair: i, lang: 'en', text: card.en },
@@ -126,7 +183,7 @@ export function makeGame(
     choices,
     pairs,
     deck,
-    meanings: shuffled(pairs),
+    meanings: shuffledAwayFromAnswer(pairs),
     frames: shuffledAwayFromAnswer(frames),
     letters: shuffledAwayFromAnswer(letters),
     tokens,

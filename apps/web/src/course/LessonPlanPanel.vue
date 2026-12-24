@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { lessonObjective } from '../classroom/storyScenes';
 import { computed, ref, onBeforeUnmount, onMounted, watch } from 'vue';
 import {
   GRADE_BAND_OPTIONS,
@@ -20,6 +21,7 @@ import {
   lessonWarning,
   suggestStory,
   serializeDraft,
+  serializePlanOnly,
   parseDraft,
   draftKey,
 } from './planning';
@@ -30,6 +32,7 @@ const props = defineProps<{
   initialLesson?: LessonData | null;
 }>();
 const emit = defineEmits<{
+  compose: [plan: LessonPlanResponse];
   start: [plan: LessonPlanResponse, lesson: LessonData];
   preview: [plan: LessonPlanResponse, lesson: LessonData];
 }>();
@@ -51,7 +54,7 @@ const hasDraft = ref(false);
 let request: AbortController | undefined;
 
 const previewIssue = computed(() => (lesson.value ? lessonWarning(lesson.value) : ''));
-const ready = computed(() => !!plan.value && !!lesson.value && validPlan(plan.value));
+const ready = computed(() => !!plan.value && validPlan(plan.value));
 const invalidTheme = computed(
   () =>
     hasContactInformation(theme.value) ||
@@ -63,17 +66,7 @@ const games = computed(() =>
 const questions = computed(
   () => lesson.value?.sentences.map((_, i) => readingPrompt(lesson.value!, i)) ?? [],
 );
-const objective = computed(() => {
-  const l = lesson.value;
-  if (!l) return '';
-  if (l.sampleId === 'red-ball')
-    return '和同伴一问一答，找到球的位置。Where is the ball? It’s under the bench!';
-  return {
-    '1-2': '能指图说出 3 个词，再用手势演一个词。',
-    '3-4': '能用英语问答一次，再按顺序讲两件事。',
-    '5-6': '能引用线索、用 because 解释原因，改写一句结局。',
-  }[l.gradeBand];
-});
+const objective = computed(() => (lesson.value ? lessonObjective(lesson.value) : ''));
 
 const sample = (id: SampleId, band: GradeBand) => enrichLesson(buildSampleLesson(id, band));
 function cancel() {
@@ -103,18 +96,22 @@ function changeStory(e: Event) {
   const card = sampleById(id);
   const next = card ? sample(card.id, plan.value.gradeBand) : custom.value;
   if (next) syncLesson(next);
-  notice.value = '故事已切换，已保留六个环节的引导语。';
+  notice.value = '故事已切换，已保留七步的引导语。';
 }
 
 function acceptPlan() {
-  if (!plan.value || !lesson.value || !ready.value) return;
+  if (!plan.value || !ready.value) return;
   cancel();
   confirmSave.value = false;
 }
 function launch(mode: 'start' | 'preview') {
-  if (!plan.value || !lesson.value || !ready.value) return;
+  if (!plan.value || !ready.value) return;
   acceptPlan();
   notice.value = '';
+  if (!lesson.value) {
+    emit('compose', plan.value);
+    return;
+  }
   if (mode === 'start' && previewIssue.value) return;
   if (mode === 'start') emit('start', plan.value, lesson.value);
   else emit('preview', plan.value, lesson.value);
@@ -137,7 +134,8 @@ async function createPlan() {
     useAI: !!props.generationEnabled && useAI.value,
   };
   plan.value = localTemplate(input);
-  lesson.value = sample(suggestStory(input.theme), input.gradeBand);
+  const suggested = suggestStory(input.theme);
+  lesson.value = suggested ? sample(suggested, input.gradeBand) : null;
   custom.value = null;
   choosing.value = false;
   confirmSave.value = false;
@@ -194,7 +192,7 @@ async function createPlan() {
           lesson.value = custom.value;
         })
         .catch(() => {
-          errors.push('已保留书架故事，可在下方换一本');
+          errors.push('可以从主题共创，或在下方选择书架故事');
         }),
     );
   await Promise.all(jobs);
@@ -215,11 +213,14 @@ function inspectDraft() {
 }
 onMounted(inspectDraft);
 function save() {
-  if (!ready.value || !plan.value || !lesson.value) return;
+  if (!ready.value || !plan.value) return;
   acceptPlan();
   notice.value = warning.value = '';
   try {
-    sessionStorage.setItem(draftKey, serializeDraft(plan.value, lesson.value));
+    sessionStorage.setItem(
+      draftKey,
+      lesson.value ? serializeDraft(plan.value, lesson.value) : serializePlanOnly(plan.value),
+    );
     hasDraft.value = true;
     notice.value = '文字草稿已保存在本标签页，刷新后可继续。';
   } catch {
@@ -240,10 +241,18 @@ function restore() {
   cancel();
   notice.value = warning.value = '';
   try {
-    const saved = parseDraft(sessionStorage.getItem(draftKey) ?? '', sample);
+    const raw = sessionStorage.getItem(draftKey) ?? '';
+    const data = JSON.parse(raw);
+    const saved =
+      data?.planOnly === true && validPlan(data.plan)
+        ? {
+            plan: JSON.parse(serializePlanOnly(data.plan)).plan as LessonPlanResponse,
+            lesson: null,
+          }
+        : parseDraft(raw, sample);
     plan.value = saved.plan;
     lesson.value = saved.lesson;
-    custom.value = saved.lesson.source === 'custom' ? saved.lesson : null;
+    custom.value = saved.lesson?.source === 'custom' ? saved.lesson : null;
     theme.value = saved.plan.theme;
     gradeBand.value = saved.plan.gradeBand;
     minutes.value = saved.plan.minutes;
@@ -256,7 +265,7 @@ function restore() {
   }
 }
 async function copyPlan() {
-  if (!plan.value || !lesson.value) return;
+  if (!plan.value) return;
   const text = [
     'TellTale English · ' +
       plan.value.theme +
@@ -265,13 +274,17 @@ async function copyPlan() {
       ' 分钟 / ' +
       plan.value.groupSize +
       ' 人',
-    lesson.value.title + ' · ' + lesson.value.titleEn,
-    objective.value,
-    lesson.value.words.map((w) => w.word + ' ' + w.meaning).join(' · '),
-    ...lesson.value.sentences.map((s, i) =>
-      [s.en, s.zh, questions.value[i]].filter(Boolean).join(' '),
-    ),
-    games.value.join(' → '),
+    ...(lesson.value
+      ? [
+          lesson.value.title + ' · ' + lesson.value.titleEn,
+          objective.value,
+          lesson.value.words.map((w) => w.word + ' ' + w.meaning).join(' · '),
+          ...lesson.value.sentences.map((s, i) =>
+            [s.en, s.zh, questions.value[i]].filter(Boolean).join(' '),
+          ),
+          games.value.join(' → '),
+        ]
+      : ['按主题共同创作故事']),
     ...plan.value.steps.map((s, i) =>
       [
         i + 1 + '. ' + s.title + '（' + s.minutes + ' 分钟）',
@@ -305,7 +318,7 @@ function printPlan() {
         <UiBadge tone="forest" dot>志愿者备课</UiBadge>
         <h2 class="font-serif text-2xl font-bold text-ink">准备一节故事课</h2>
         <p class="text-sm text-ink-muted">
-          先配好故事、词卡和六个教学环节。可换故事、改话术或直接带课。
+          先配好故事、词卡和七步课堂，最后 1 分钟记录在课后进行。可换故事、改话术或直接带课。
         </p>
       </div>
       <form class="space-y-4" @submit.prevent="createPlan">
@@ -361,7 +374,7 @@ function printPlan() {
     </UiCard>
     <UiAlert v-if="notice" class="print:hidden" tone="success">{{ notice }}</UiAlert>
     <UiAlert v-if="warning" class="print:hidden" tone="warning">{{ warning }}</UiAlert>
-    <template v-if="plan && lesson && !choosing">
+    <template v-if="plan && !choosing">
       <UiCard variant="elevated" class="space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -390,6 +403,9 @@ function printPlan() {
           >正在准备 AI 内容。可以直接用当前教案开课，稍后的结果不会替换课堂。
           <template #actions><UiButton size="sm" @click="cancel">用当前内容</UiButton></template>
         </UiAlert>
+        <p class="text-sm text-ink-muted">
+          已选好年级。开课从第 2 步讲故事开始，预览可提前检查和编辑。课后登记另计 1 分钟。
+        </p>
         <div class="flex flex-wrap gap-2 print:hidden">
           <UiButton
             size="lg"
@@ -398,7 +414,7 @@ function printPlan() {
             @click="launch('start')"
             >按此教案开课<UiIcon name="arrow-right" :size="18"
           /></UiButton>
-          <UiButton :disabled="!ready" @click="launch('preview')">预览课堂</UiButton>
+          <UiButton v-if="lesson" :disabled="!ready" @click="launch('preview')">预览课堂</UiButton>
           <UiButton
             :disabled="!ready"
             @click="
@@ -434,50 +450,69 @@ function printPlan() {
           >
         </UiAlert>
         <UiAlert v-if="!ready" tone="warning">请补全各环节的引导语和做法，并移除联系方式。</UiAlert>
-        <div class="flex flex-wrap items-start gap-4 rounded-2xl bg-mint p-4">
-          <img
-            class="h-24 w-24 object-contain rounded-xl print:hidden"
-            :src="lesson.coverIllustration"
-            :alt="lesson.title"
-          />
-          <div class="min-w-0 flex-1 basis-56 space-y-2">
-            <label class="field print:hidden">
-              <span>本课故事 · {{ lesson.sentences.length }} 句，可切换</span>
-              <select :value="lesson.sampleId ?? 'custom'" @change="changeStory">
-                <option v-if="custom" value="custom">原创 · {{ custom.title }}</option>
-                <option v-for="s in SAMPLE_CATALOG" :key="s.id" :value="s.id">
-                  {{ s.title }} · {{ s.titleEn }}
-                </option>
-              </select>
-            </label>
-            <h3 class="hidden font-bold print:block">{{ lesson.title }} · {{ lesson.titleEn }}</h3>
-            <p>{{ objective }}</p>
-            <div class="flex flex-wrap gap-2">
-              <span
-                v-for="(w, i) in lesson.words"
-                :key="i"
-                class="rounded-lg bg-surface px-2 py-1 text-sm"
-                >{{ w.word }} · {{ w.meaning }}</span
-              >
-            </div>
-            <p class="text-sm text-forest font-semibold">合作挑战 {{ games.join(' → ') }}</p>
-          </div>
+        <div v-if="!lesson" class="rounded-xl bg-mint p-4">
+          <b>以「{{ plan.theme }}」为题一起编故事</b>
+          <p>主角是谁？碰到了什么事？你们想让故事怎么结束？开课后一起补充。也可以改用书架故事。</p>
+          <select
+            class="my-2 w-full rounded-xl bg-white p-3"
+            aria-label="改用书架故事"
+            @change="changeStory"
+          >
+            <option value="">保留本组主题</option>
+            <option v-for="s in SAMPLE_CATALOG" :key="s.id" :value="s.id">{{ s.title }}</option>
+          </select>
         </div>
-        <details class="print:hidden">
-          <summary class="cursor-pointer font-bold text-forest">查看故事与提问</summary>
-          <ol class="mt-2 space-y-2">
+        <template v-else
+          ><div class="flex flex-wrap items-start gap-4 rounded-2xl bg-mint p-4">
+            <img
+              class="h-24 w-24 object-contain rounded-xl print:hidden"
+              :src="lesson.coverIllustration"
+              :alt="lesson.title"
+            />
+            <div class="min-w-0 flex-1 basis-56 space-y-2">
+              <label class="field print:hidden">
+                <span>本课故事 · {{ lesson.sentences.length }} 句，可切换</span>
+                <select :value="lesson.sampleId ?? 'custom'" @change="changeStory">
+                  <option v-if="custom" value="custom">原创 · {{ custom.title }}</option>
+                  <option v-for="s in SAMPLE_CATALOG" :key="s.id" :value="s.id">
+                    {{ s.title }} · {{ s.titleEn }}
+                  </option>
+                </select>
+              </label>
+              <h3 class="hidden font-bold print:block">
+                {{ lesson.title }} · {{ lesson.titleEn }}
+              </h3>
+              <p>{{ objective }}</p>
+              <div class="flex flex-wrap gap-2">
+                <span
+                  v-for="(w, i) in lesson.words"
+                  :key="i"
+                  class="rounded-lg bg-surface px-2 py-1 text-sm"
+                  >{{ w.word }} · {{ w.meaning }}</span
+                >
+              </div>
+              <p class="text-sm text-forest font-semibold">
+                三题测验 · {{ games.join(' → ') }}（无合适词图时改用中选英）
+              </p>
+            </div>
+          </div>
+          <details class="print:hidden">
+            <summary class="cursor-pointer font-bold text-forest">查看故事与提问</summary>
+            <ol class="mt-2 space-y-2">
+              <li v-for="(s, i) in lesson.sentences" :key="i">
+                <span class="text-ink-muted">{{ i + 1 }}. </span
+                ><strong lang="en">{{ s.en }}</strong>
+                {{ s.zh }}
+                <p v-if="questions[i]" class="text-sm text-forest">{{ questions[i] }}</p>
+              </li>
+            </ol>
+          </details>
+          <ol class="hidden print:block">
             <li v-for="(s, i) in lesson.sentences" :key="i">
-              <span class="text-ink-muted">{{ i + 1 }}. </span><strong lang="en">{{ s.en }}</strong>
-              {{ s.zh }}
-              <p v-if="questions[i]" class="text-sm text-forest">{{ questions[i] }}</p>
+              {{ i + 1 }}. {{ s.en }} {{ s.zh }} {{ questions[i] }}
             </li>
-          </ol>
-        </details>
-        <ol class="hidden print:block">
-          <li v-for="(s, i) in lesson.sentences" :key="i">
-            {{ i + 1 }}. {{ s.en }} {{ s.zh }} {{ questions[i] }}
-          </li>
-        </ol>
+          </ol></template
+        >
       </UiCard>
       <div class="grid gap-4 md:grid-cols-2 print:block">
         <UiCard
@@ -487,7 +522,7 @@ function printPlan() {
         >
           <div class="flex items-center justify-between gap-2">
             <h3 class="font-serif text-lg font-bold text-ink">{{ idx + 1 }}. {{ step.title }}</h3>
-            <UiBadge tone="warm">{{ step.minutes }} 分钟</UiBadge>
+            <UiBadge tone="warm">{{ idx === 6 ? '课后 +' : '' }}{{ step.minutes }} 分钟</UiBadge>
           </div>
           <label class="field print:hidden"
             ><span>怎么做</span>
@@ -510,7 +545,7 @@ function printPlan() {
           size="lg"
           :disabled="!ready || !!previewIssue"
           @click="launch('start')"
-          >准备好了，开始上课</UiButton
+          >准备好了，去讲故事</UiButton
         >
       </div>
     </template>

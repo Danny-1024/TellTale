@@ -10,13 +10,13 @@ import {
   readingPrompt,
   writtenEnding,
 } from '../src/classroom/storyPath';
-import { adventure } from '../src/classroom/storyScenes';
+import { adventure, lessonObjective, readingFocus } from '../src/classroom/storyScenes';
 import { stageScript } from '../src/classroom/stageScript';
 
 const grades = ['1-2', '3-4', '5-6'] as const;
 function verify(book: LessonData, grade: GradeBand) {
   const [min, max] =
-    grade === '1-2' ? ([4, 6] as const) : grade === '3-4' ? ([6, 8] as const) : ([8, 12] as const);
+    grade === '1-2' ? ([5, 6] as const) : grade === '3-4' ? ([7, 8] as const) : ([9, 12] as const);
   assert(book.sentences.length >= min && book.sentences.length <= max);
   assert.equal(book.words.length, 5);
   for (const w of book.words)
@@ -42,7 +42,21 @@ test('Sample paths retain media, original links, quiz words and graded reading s
       const a = enrichLesson(raw);
       const b = choosePath(a, 1, 1);
       for (const book of [a, b, choosePath(b, 0, 2)]) verify(book, grade);
-      assert.notDeepEqual(a.sentences, b.sentences);
+      if (sample.id === 'red-ball') assert.notDeepEqual(a.sentences, b.sentences);
+      else {
+        assert.deepEqual(a.sentences, b.sentences);
+        assert.notDeepEqual(stageScript(a, 4, 0), stageScript(b, 4, 0));
+      }
+      for (const s of b.sentences)
+        assert(s.en.split(/\s+/).length <= { '1-2': 8, '3-4': 12, '5-6': 16 }[grade], s.en);
+      assert.equal(b.sentences.at(-1)?.en, raw.sentences.at(-1)?.en);
+      for (const t of [a, b])
+        for (const row of stageScript(t, 4, 0))
+          assert(
+            row.text.en.split(/\s+/).length <= { '1-2': 8, '3-4': 12, '5-6': 16 }[grade],
+            row.text.en,
+          );
+      assert(lessonObjective(b).length > 10);
       for (const row of raw.sentences)
         if (row.audioUrl)
           assert(
@@ -77,7 +91,8 @@ test('Three-line custom stories get distinct grade-appropriate scenes without ov
     const v = choosePath(input, 1, 2);
     verify(v, grade);
     assert(input.sentences.every((s) => v.sentences.includes(s)));
-    assert(v.sentences[pathOf(v)!.pivot]?.en.includes('Jo'));
+    assert.equal(v.sentences[pathOf(v)!.pivot], input.sentences[1]);
+    assert.doesNotMatch(JSON.stringify(v.sentences), /Mia|Pip|Jo|红球/);
   }
 });
 test('Alternate red ball story carries a different clue, actor and ending into a single group page', () => {
@@ -122,4 +137,93 @@ test('Custom ending rejects identity clues and long or non-bilingual content', (
   ])
     assert.throws(() => writtenEnding('We play.', zh, l));
   assert.throws(() => writtenEnding('I can make a much better story with a friend.', '你好。', l));
+});
+test('Four fables keep their narrated finale, distinct roles and discussion grounded in the plot', () => {
+  for (const [id, role, topic] of [
+    ['hare-tortoise', '乌龟', '野兔'],
+    ['lion-mouse', '老鼠', '狮子'],
+    ['crow-pitcher', '乌鸦', '水'],
+    ['fox-grapes', '狐狸', '葡萄'],
+  ] as const) {
+    for (const grade of grades) {
+      const lesson = choosePath(buildSampleLesson(id, grade), 1, 2);
+      const script = stageScript(lesson, 4, 0);
+      assert.ok(script.some((x) => x.name === role));
+      assert.equal(script.at(-1)?.text.en, lesson.sentences.at(-1)?.en);
+      assert.ok(lesson.sentences.some((_, i) => readingPrompt(lesson, i).includes(topic)));
+      assert.doesNotMatch(JSON.stringify([script, lesson.sentences]), /Mia|Pip|Jo:|小红球|米娅/);
+      const alt = groupEnding(lesson, adventure(lesson).endings[0]);
+      assert.equal(alt.sentences.at(-2)?.en, lesson.sentences.at(-1)?.en);
+      assert.match(alt.sentences.at(-1)!.zh, /^我们续写/);
+    }
+  }
+});
+test('Fresh stories retain all author lines, use actual words, ignore stale sample ids, and rotate speakers', () => {
+  const base = buildSampleLesson('red-ball');
+  for (const [language, topic] of [
+    ['river', '河流'],
+    ['robot', '机器人'],
+    ['volcano', '火山'],
+  ] as const) {
+    for (const grade of grades) {
+      const n = { '1-2': 5, '3-4': 8, '5-6': 12 }[grade];
+      const sentences = Array.from({ length: n }, (_, i) => ({
+        en: 'My ' + language + ' has a new color ' + i + '.',
+        zh: '我的' + topic + '有了新颜色' + i + '。',
+      }));
+      sentences[n - 1] = { en: 'I draw a map.', zh: '我画了一张地图。' };
+      const story: LessonData = {
+        ...base,
+        gradeBand: grade,
+        title: topic,
+        titleEn: language,
+        source: 'custom',
+        sentences,
+        words: [
+          { word: 'he', meaning: '他', sentenceIndex: 0 },
+          { word: language, meaning: topic, sentenceIndex: 0 },
+          { word: 'color', meaning: '颜色', sentenceIndex: 1 },
+          { word: 'draw', meaning: '画', sentenceIndex: n - 1 },
+          { word: 'map', meaning: '地图', sentenceIndex: n - 1 },
+        ],
+      };
+      const lesson = choosePath(story, 0, 1);
+      assert.deepEqual(lesson.sentences, sentences);
+      assert.equal(readingFocus(lesson, 0)?.word, language);
+      assert.ok(readingPrompt(lesson, 0).includes(language));
+      assert.ok(lessonObjective(lesson).includes(topic));
+      assert.ok(stageScript(lesson, 3, 0).some((entry) => entry.text.en.includes(language)));
+      assert.ok(adventure(lesson).endings[0].en.includes(language));
+      assert.doesNotMatch(
+        JSON.stringify([adventure(lesson), stageScript(lesson, 4, 1)]),
+        /Mia|Pip|小红球|ball|bench/,
+      );
+      assert.equal(stageScript(lesson, 4, 0).at(-1)?.text.en, 'I draw a map.');
+    }
+  }
+});
+test('A new dialogue uses the speakers named in the manuscript and keeps their seats', () => {
+  const source = buildSampleLesson('school-day', '1-2');
+  const lesson = enrichLesson({
+    ...source,
+    source: 'custom',
+    sampleId: undefined,
+    sentences: [
+      { en: 'Luna: Look!', zh: '露娜：“看！”' },
+      { en: 'The kite is stuck.', zh: '风筝卡住了。' },
+      { en: 'Bear says, “I can help!”', zh: '小熊说：“我来帮忙！”' },
+      { en: 'The kite flies away.', zh: '风筝飞走了。' },
+      { en: 'Luna: Thank you!', zh: '露娜：“谢谢你！”' },
+    ],
+    words: [
+      { word: 'kite', meaning: '风筝', sentenceIndex: 1 },
+      { word: 'stuck', meaning: '卡住', sentenceIndex: 1 },
+      { word: 'help', meaning: '帮忙', sentenceIndex: 2 },
+    ],
+  });
+  const script = stageScript(lesson, 4, 0);
+  assert.equal(script[0]?.name, '露娜');
+  assert.ok(script.some((l) => l.name === '小熊'));
+  assert.equal(script[0]?.seat, script.at(-1)?.seat);
+  assert.equal(script.at(-1)?.text.en, 'Luna: Thank you!');
 });

@@ -1,13 +1,34 @@
 import type { StoryBook } from '@telltale/contracts';
 
 export function splitSentence(sentence: string, words: StoryBook['words']) {
-  return sentence
-    .split(/([a-zA-Z]+(?:[-'][a-zA-Z]+)*)/)
-    .filter(Boolean)
-    .map((text) => ({
-      text,
-      card: words.find((w) => w.en.toLowerCase() === text.toLowerCase()),
-    }));
+  // Match whole words and phrases without changing punctuation or the displayed case.
+  const tokens = sentence.split(/([a-zA-Z]+(?:[-'’][a-zA-Z]+)*)/).filter(Boolean);
+  const key = (text: string) => text.trim().replace(/\s+/g, ' ').replace(/’/g, "'").toLowerCase();
+  const lookup = new Map(words.map((word) => [key(word.en), word]));
+  const maxWords = Math.max(1, ...[...lookup.keys()].map((s) => s.split(' ').length));
+  const result: { text: string; card: StoryBook['words'][number] | undefined }[] = [];
+  for (let i = 0; i < tokens.length; i++) {
+    let text = tokens[i]!;
+    let card = lookup.get(key(text));
+    if (/^[a-z]/i.test(text)) {
+      let phrase = text,
+        end = i;
+      for (let j = 1; j < maxWords && i + 2 * j < tokens.length; j++) {
+        const join = tokens[i + 2 * j - 1]!;
+        if (!/^\s+$/.test(join)) break;
+        phrase += join + tokens[i + 2 * j]!;
+        const entry = lookup.get(key(phrase));
+        if (entry) {
+          end = i + 2 * j;
+          text = phrase;
+          card = entry;
+        }
+      }
+      i = end;
+    }
+    result.push({ text, card });
+  }
+  return result;
 }
 
 export function rolesFor(size: number, round: number) {

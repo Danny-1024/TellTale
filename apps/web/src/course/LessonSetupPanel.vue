@@ -1,13 +1,35 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref } from 'vue';
-import { GRADE_BAND_OPTIONS, type GradeBand, type PlanDuration } from '@telltale/contracts';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import {
+  GRADE_BAND_OPTIONS,
+  PLAN_TIMES,
+  inspectStoryInput,
+  type LessonData,
+  type GradeBand,
+  type PlanDuration,
+} from '@telltale/contracts';
 import { UiAlert, UiBadge, UiButton, UiCard, UiIcon } from '../ui';
 import { AdultRecording, browserRecordingEnvironment, type RecordingState } from './recording';
 import { BUILT_IN_PHOTOS, SAMPLE_CATALOG, type SampleId } from './sampleCatalog';
 import { transcribeVoice } from './voice';
 
+import StoryBallot from './StoryBallot.vue';
+import {
+  type Poll,
+  type Choice,
+  prediction,
+  prompts,
+  teamRoles,
+  drawInspiration,
+  storySeed,
+  combineLines,
+  tally,
+} from './storyIdeas';
+
 const props = withDefaults(
   defineProps<{
+    step: 1 | 2;
+    preset?: LessonData | null;
     gradeBand: GradeBand;
     minutes: PlanDuration;
     groupSize: number;
@@ -21,6 +43,7 @@ const props = withDefaults(
     highlightSamples?: boolean;
   }>(),
   {
+    preset: null,
     busy: false,
     error: '',
     speechEnabled: false,
@@ -35,6 +58,9 @@ const emit = defineEmits<{
   'update:gradeBand': [value: GradeBand];
   'update:storyText': [value: string];
   selectCover: [url: string, credit: string, isObjectUrl?: boolean];
+  step: [value: 1 | 2];
+  usePreset: [note: string];
+  leavePreset: [];
   generate: [];
   openSample: [id: SampleId];
 }>();
@@ -67,6 +93,7 @@ function ensureRecorder() {
 }
 
 function pickBuiltIn(url: string, credit: string) {
+  coverNotice.value = '';
   emit('selectCover', url, credit, false);
 }
 
@@ -83,15 +110,16 @@ function onPhotoSelected(event: Event) {
   const file = input.files?.[0];
   input.value = '';
   if (!file) return;
-  if (!file.type.startsWith('image/')) {
-    voiceError.value = '请选择常见的图片文件（JPG / PNG / WebP）。';
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+    coverNotice.value = '请选择常见的图片文件（JPG / PNG / WebP）。';
     return;
   }
   if (file.size > 10 * 1024 * 1024) {
-    voiceError.value = '图片请控制在 10 MB 以内。';
+    coverNotice.value = '图片请控制在 10 MB 以内。';
     return;
   }
 
+  coverNotice.value = '';
   const url = URL.createObjectURL(file);
 
   emit('selectCover', url, '本机临时照片（不上传服务器）', true);
@@ -109,18 +137,27 @@ async function toggleRecording() {
     const blob = instance.recording();
     if (!blob) return;
     transcribing.value = true;
+    const job = new AbortController();
+    abortController = job;
     try {
-      abortController = new AbortController();
-      const text = await transcribeVoice(blob, abortController.signal);
+      const text = await transcribeVoice(blob, job.signal);
+      if (job.signal.aborted) return;
       const next = props.storyText.trim() ? `${props.storyText.trim()} ${text}` : text;
-      emit('update:storyText', next.slice(0, 300));
+      if (Array.from(next).length > 300) {
+        voiceError.value = '合并后超过 300 字。请先缩短已有文字，或删除录音并重新录制一段。';
+        return;
+      }
+      emit('update:storyText', next);
       voiceNotice.value = '已把刚才的语音转成文字，可以直接修改后再生成。';
       instance.clear();
     } catch (cause) {
+      if (job.signal.aborted) return;
       voiceError.value = cause instanceof Error ? cause.message : '语音转写失败，请直接打字输入。';
     } finally {
-      transcribing.value = false;
-      abortController = null;
+      if (abortController === job) {
+        transcribing.value = false;
+        abortController = null;
+      }
     }
     return;
   }
@@ -131,19 +168,91 @@ onBeforeUnmount(() => {
   recorder?.dispose();
   abortController?.abort();
 });
+
+const ways = [
+  { key: 'say', label: '我来说', icon: 'mic' },
+  { key: 'write', label: '我来写', icon: 'book' },
+  { key: 'look', label: '看图讲故事', icon: 'camera' },
+  { key: 'ideas', label: '故事灵感盒', icon: 'sparkles' },
+] as const;
+type Way = (typeof ways)[number]['key'];
+const mode = ref<Way>('write');
+const roles = computed(() => teamRoles(props.groupSize));
+const inspection = computed(() => inspectStoryInput(props.storyText));
+const ballots = ref<Choice[]>([]);
+const presetPoll = computed(() => (props.preset ? prediction(props.preset) : undefined));
+const inspiration = ref(drawInspiration());
+const answers = ref(['', '', '']);
+const sidekick = ref(false);
+const boxPoll = computed<Poll>(() => ({
+  question: '还没有结局？全组投一票。',
+  choices: inspiration.value.surprise.endings,
+}));
+const proposed = computed(() => {
+  const seed = storySeed(inspiration.value, tally(ballots.value, boxPoll.value.choices).winner);
+  if (sidekick.value)
+    seed[0] = inspiration.value.hero + '和一只小鸟在' + inspiration.value.place + '散步。';
+  return seed;
+});
+const proposal = computed(() =>
+  combineLines(answers.value.map((item, i) => item.trim() || proposed.value[i] || '')),
+);
+const confirmDraft = ref(false);
+const coverNotice = ref('');
+const lastCopied = ref('');
+const shownPhoto = computed(() => BUILT_IN_PHOTOS.find((p) => p.url === props.selectedCover));
+function newIdea() {
+  inspiration.value = drawInspiration(inspiration.value);
+  ballots.value = [];
+  answers.value = ['', '', ''];
+  sidekick.value = false;
+}
+watch([proposal, () => props.storyText], () => {
+  confirmDraft.value = false;
+});
+watch([() => props.groupSize, () => props.preset], () => {
+  ballots.value = [];
+  confirmDraft.value = false;
+  cancelAudio();
+});
+watch(
+  () => props.step,
+  (step) => {
+    if (step === 1) cancelAudio();
+  },
+);
+
+function useIdea() {
+  if (props.storyText.trim() && props.storyText !== lastCopied.value && !confirmDraft.value) {
+    confirmDraft.value = true;
+    return;
+  }
+  emit('update:storyText', proposal.value);
+  lastCopied.value = proposal.value;
+  confirmDraft.value = false;
+}
+function cancelAudio() {
+  abortController?.abort();
+  abortController = null;
+  transcribing.value = false;
+  recorder?.clear();
+  voiceNotice.value = '';
+  voiceError.value = '';
+}
+function chooseWay(way: Way) {
+  if (mode.value === 'say' && way !== 'say') cancelAudio();
+  if (props.preset) emit('leavePreset');
+  mode.value = way;
+}
+function send() {
+  if (!props.busy && !transcribing.value && !inspection.value.issue && props.generationEnabled)
+    emit('generate');
+}
 </script>
-
 <template>
-  <div class="space-y-8">
-    <UiCard variant="elevated" padding="lg" class="space-y-6">
-      <div class="space-y-1.5">
-        <UiBadge tone="forest" dot>第 1–2 步 · 零登录立刻开讲</UiBadge>
-        <h2 class="font-serif text-2xl font-bold text-ink">选年级，让孩子讲一个中文小故事</h2>
-        <p class="text-sm text-ink-muted">
-          打字、录音或选图，从猜图到演出，带孩子一起完成六个环节。
-        </p>
-      </div>
-
+  <div class="space-y-6">
+    <UiCard v-if="step === 1" variant="elevated" padding="lg" class="space-y-6">
+      <h2 class="font-serif text-2xl font-bold text-ink">今天，谁来讲故事？</h2>
       <div class="flex flex-wrap items-center gap-3">
         <span class="text-sm font-bold">课时</span>
         <button
@@ -189,142 +298,340 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <!-- Story input -->
       <div class="space-y-2.5">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <label for="story-input" class="text-sm font-bold text-ink">
-            孩子讲的小故事（中文，5–300 字）
-          </label>
-          <span class="text-xs text-ink-muted tabular-nums">
-            {{ props.storyText.trim().length }} / 300
-          </span>
-        </div>
-        <textarea
-          id="story-input"
-          :value="props.storyText"
-          rows="4"
-          maxlength="300"
-          placeholder="例如：今天放学后，我在小区草地上看见一只棕色的小狗追着红球跑。我帮它捡起球，它开心地摇起了尾巴。（请不要写孩子姓名、学校或手机号）"
-          class="w-full rounded-xl border border-border bg-surface px-4 py-3 text-base leading-relaxed text-ink focus:border-forest focus:outline-none"
-          @input="emit('update:storyText', ($event.target as HTMLTextAreaElement).value)"
-        />
-        <div class="flex flex-wrap items-center gap-2.5">
-          <UiButton
-            v-if="props.speechEnabled || recState.phase !== 'idle' || transcribing"
-            :variant="recState.phase === 'recording' ? 'danger' : 'secondary'"
-            size="sm"
-            :disabled="transcribing || props.busy || recState.phase === 'stopping'"
-            @click="toggleRecording"
+        <p class="text-sm font-bold">讲故事分工 · 下一轮换人</p>
+        <div class="flex flex-wrap gap-2" aria-label="本轮分工">
+          <span
+            v-for="role in roles"
+            :key="role.seat"
+            class="rounded-full bg-mint/50 px-3 py-1.5 text-xs text-forest"
+            ><b>{{ role.seat }} 号</b> · {{ role.task }}</span
           >
-            <UiIcon :name="recState.phase === 'recording' ? 'stop' : 'mic'" :size="16" />
-            <span>
-              {{
-                transcribing
-                  ? '正在转写…'
-                  : recState.phase === 'recording'
-                    ? '停止录音'
-                    : recState.phase === 'ready'
-                      ? '把这段录音转成文字'
-                      : '录音转文字（选填）'
-              }}
-            </span>
-          </UiButton>
-          <UiButton
-            v-if="recState.phase === 'ready' && !transcribing"
-            variant="ghost"
-            size="sm"
-            @click="recorder?.clear()"
-          >
-            重录
-          </UiButton>
-          <span class="text-xs text-ink-muted">
-            小贴士：请略去孩子真实姓名、学校、住址和联系方式。
-          </span>
-        </div>
-        <UiAlert v-if="voiceNotice" tone="success">{{ voiceNotice }}</UiAlert>
-        <UiAlert v-if="voiceError" tone="warning">{{ voiceError }}</UiAlert>
-      </div>
-
-      <!-- Picture book cover selector -->
-      <div class="space-y-3 border-t border-border pt-5">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <p class="text-sm font-bold text-ink">绘本封面配图（选填）</p>
-            <p class="text-xs text-ink-muted">
-              默认自动配本地插图；也可以选内置照片看图讲故事，或从本机临时选一张照片（不上传云端）。
-            </p>
-          </div>
-          <div class="flex flex-wrap gap-2">
-            <UiButton variant="secondary" size="sm" @click="triggerPhotoUpload">
-              <UiIcon name="camera" :size="15" />
-              <span>选本机照片</span>
-            </UiButton>
-            <UiButton v-if="props.selectedCover" variant="ghost" size="sm" @click="clearCover">
-              恢复默认插图
-            </UiButton>
-          </div>
-          <input
-            ref="fileInput"
-            type="file"
-            accept="image/*"
-            class="hidden"
-            @change="onPhotoSelected"
-          />
-        </div>
-
-        <div class="flex flex-wrap items-center gap-2.5">
-          <button
-            v-for="photo in BUILT_IN_PHOTOS"
-            :key="photo.id"
-            type="button"
-            :aria-pressed="props.selectedCover === photo.url"
-            :class="[
-              'group relative h-16 w-16 overflow-hidden rounded-xl border-2 transition-all cursor-pointer',
-              props.selectedCover === photo.url
-                ? 'border-forest ring-2 ring-forest/20'
-                : 'border-border hover:border-border-strong',
-            ]"
-            :title="photo.label"
-            @click="pickBuiltIn(photo.url, photo.credit)"
-          >
-            <img :src="photo.url" :alt="photo.label" class="h-full w-full object-cover" />
-          </button>
-          <div
-            v-if="
-              props.selectedCover && !BUILT_IN_PHOTOS.some((p) => p.url === props.selectedCover)
-            "
-            class="flex items-center gap-2 rounded-xl border border-forest bg-mint/40 px-2.5 py-1.5"
-          >
-            <img
-              :src="props.selectedCover"
-              alt="已选本机照片"
-              class="h-12 w-12 rounded-lg object-cover"
-            />
-            <span class="text-xs font-semibold text-forest">{{ props.selectedCoverCredit }}</span>
-          </div>
         </div>
       </div>
-
-      <UiAlert v-if="!props.generationEnabled" tone="info">
-        当前未连接故事生成服务，你可以直接点击下方「示范故事」立刻开始上课。
-      </UiAlert>
-      <UiAlert v-if="props.error" tone="danger">{{ props.error }}</UiAlert>
-
-      <div class="flex flex-wrap items-center gap-3 pt-1">
-        <UiButton
-          variant="primary"
-          size="lg"
-          :disabled="props.busy || props.storyText.trim().length < 5"
-          @click="emit('generate')"
-        >
-          <UiIcon name="sparkles" :size="18" />
-          <span>{{ props.busy ? '正在生成故事和词卡…' : '生成英文故事和词卡' }}</span>
-        </UiButton>
-        <span class="text-xs text-ink-muted"> 生成后可直接微调文字，不需要勾选清单或输口令。 </span>
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <p class="text-sm text-ink-muted">
+          {{ preset ? '已选《' + preset.title + '》' : '可以自己编，也可以从书架挑选故事。' }}
+        </p>
+        <UiButton size="lg" variant="primary" @click="emit('step', 2)"
+          >下一步 · 讲故事<UiIcon name="arrow-right" :size="18"
+        /></UiButton>
       </div>
     </UiCard>
+    <UiCard v-else variant="elevated" padding="lg" class="space-y-5">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <UiButton size="sm" variant="ghost" :disabled="busy" @click="emit('step', 1)"
+          ><UiIcon name="chevron-left" :size="16" />调整年级和人数</UiButton
+        >
+        <span class="text-sm font-semibold text-forest"
+          >{{ gradeBand }} 年级 · {{ groupSize }} 人 · 讲故事约
+          {{ PLAN_TIMES[minutes][1] }} 分钟</span
+        >
+      </div>
+      <div class="flex flex-wrap gap-2" aria-label="本轮分工">
+        <span
+          v-for="role in roles"
+          :key="role.seat"
+          class="rounded-full bg-mint/50 px-3 py-1.5 text-xs text-forest"
+          ><b>{{ role.seat }} 号</b> · {{ role.task }}</span
+        >
+      </div>
+      <template v-if="preset && presetPoll">
+        <div class="grid items-center gap-6 md:grid-cols-2">
+          <div class="rounded-2xl bg-mint/30 p-4">
+            <img
+              :src="selectedCover || preset.coverIllustration"
+              :alt="preset.title + '封面'"
+              class="mx-auto h-56 w-full object-contain"
+            />
+            <h2 class="mt-3 text-center font-serif text-xl font-bold">{{ preset.title }}</h2>
+            <p class="mt-1 text-center text-sm text-forest">{{ preset.sentences[0]?.zh }}</p>
+          </div>
+          <div class="space-y-3">
+            <h3 class="font-serif text-xl font-bold">先看封面，一人接一句</h3>
+            <ul class="space-y-2 text-sm">
+              <li v-for="(item, i) in prompts[gradeBand]" :key="i">
+                <b class="mr-2 text-forest">{{ (i % groupSize) + 1 }} 号</b>{{ item }}
+              </li>
+            </ul>
+            <StoryBallot v-model="ballots" :size="groupSize" :poll="presetPoll" />
+            <p class="text-xs text-ink-muted">
+              先说理由，听读时再揭晓。投票只记录全组猜想，原故事不变。
+            </p>
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <UiButton variant="secondary" @click="chooseWay('write')">自己编故事</UiButton>
+          <UiButton
+            variant="primary"
+            size="lg"
+            :disabled="busy"
+            @click="emit('usePreset', tally(ballots, presetPoll.choices).note)"
+            >第 3 步 · 生成这本绘本<UiIcon name="arrow-right" :size="18"
+          /></UiButton>
+        </div>
+      </template>
+      <template v-else>
+        <div role="group" aria-label="讲故事的方式" class="grid grid-cols-2 gap-2 md:grid-cols-4">
+          <button
+            v-for="way in ways"
+            :key="way.key"
+            type="button"
+            :disabled="busy"
+            :aria-pressed="mode === way.key"
+            class="flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-xl border p-2 text-sm font-bold"
+            :class="
+              mode === way.key
+                ? 'border-forest bg-forest text-white'
+                : 'border-border bg-surface text-ink hover:bg-mint/40'
+            "
+            @click="chooseWay(way.key)"
+          >
+            <UiIcon :name="way.icon" :size="18" />{{ way.label }}
+          </button>
+        </div>
+        <div v-if="mode === 'ideas'" class="space-y-4 rounded-2xl bg-mint/35 p-4 sm:p-5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h3 class="font-serif text-xl font-bold">抽三张卡，合编一个故事</h3>
+            <div class="flex flex-wrap gap-2">
+              <UiButton size="sm" :pressed="sidekick" @click="sidekick = !sidekick">{{
+                sidekick ? '移除小鸟' : '再加一个角色'
+              }}</UiButton>
+              <UiButton size="sm" @click="newIdea"
+                ><UiIcon name="refresh" :size="15" />换一组</UiButton
+              >
+            </div>
+          </div>
+          <div class="grid gap-3 md:grid-cols-3">
+            <div
+              v-for="(part, i) in [
+                inspiration.hero + (sidekick ? '和一只小鸟' : ''),
+                inspiration.place,
+                inspiration.surprise.event,
+              ]"
+              :key="i"
+              class="rounded-xl border border-border bg-surface px-4 py-3"
+            >
+              <p class="text-xs text-ink-muted">{{ ['人物', '地点', '意外'][i] }}</p>
+              <p class="mt-1 text-lg font-bold text-forest">{{ part }}</p>
+            </div>
+          </div>
+          <div class="grid gap-3 md:grid-cols-3">
+            <label
+              v-for="(item, i) in prompts[gradeBand]"
+              :key="i"
+              class="flex flex-col justify-between gap-2 text-sm"
+            >
+              <span
+                ><b class="text-forest">{{ (i % groupSize) + 1 }} 号 · </b>{{ item }}</span
+              >
+              <textarea
+                v-model="answers[i]"
+                rows="2"
+                maxlength="95"
+                class="w-full rounded-xl border border-border bg-white px-3 py-2 text-base"
+                :placeholder="proposed[i] || '写下结局，或在下面投票'"
+              ></textarea>
+            </label>
+          </div>
+          <StoryBallot
+            v-if="!answers[2]?.trim()"
+            v-model="ballots"
+            :poll="boxPoll"
+            :size="groupSize"
+          />
+          <p class="text-sm leading-relaxed" aria-live="polite">
+            <b>合起来读一读 · </b>{{ proposal }}
+          </p>
+          <p v-if="confirmDraft" class="text-sm font-bold" role="alert">
+            将替换下方已有的故事，请确认。
+          </p>
+          <div class="flex flex-wrap gap-2">
+            <UiButton
+              variant="warm"
+              :disabled="busy || !proposal || proposal === storyText"
+              @click="useIdea"
+              >{{
+                confirmDraft
+                  ? '确认替换故事'
+                  : proposal === storyText
+                    ? '已放入下方故事'
+                    : '合成可修改的故事'
+              }}</UiButton
+            >
+            <UiButton v-if="confirmDraft" @click="confirmDraft = false">保留原文</UiButton>
+          </div>
+        </div>
+        <div v-else class="space-y-3 rounded-2xl bg-mint/35 p-4">
+          <h3 class="font-bold text-forest">
+            {{
+              mode === 'say'
+                ? '孩子轮流口述，志愿者代写或复述录音'
+                : mode === 'look'
+                  ? '请一位伙伴指图，再请下一位接着讲'
+                  : '一人补一句，志愿者帮忙串起来'
+            }}
+          </h3>
+          <div class="grid gap-2 text-sm sm:grid-cols-3">
+            <p v-for="(item, i) in prompts[gradeBand]" :key="i">
+              <b class="mr-1 text-forest">{{ (i % groupSize) + 1 }} 号</b>{{ item }}
+            </p>
+          </div>
+        </div>
+        <!-- Picture book cover selector -->
+        <div v-if="mode === 'look'" class="space-y-3 border-t border-border pt-5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p class="text-sm font-bold text-ink">绘本封面配图（选填）</p>
+              <p class="text-xs text-ink-muted">
+                点图后可用作封面。本机照片只留在当前设备，请避开人脸和地址。
+              </p>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <UiButton variant="secondary" size="sm" @click="triggerPhotoUpload">
+                <UiIcon name="camera" :size="15" />
+                <span>选本机照片</span>
+              </UiButton>
+              <UiButton v-if="props.selectedCover" variant="ghost" size="sm" @click="clearCover">
+                恢复默认插图
+              </UiButton>
+            </div>
+            <input
+              ref="fileInput"
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              class="hidden"
+              @change="onPhotoSelected"
+            />
+          </div>
 
-    <!-- One-click sample bookshelf -->
+          <div class="flex flex-wrap items-center gap-2.5">
+            <button
+              v-for="photo in BUILT_IN_PHOTOS"
+              :key="photo.id"
+              type="button"
+              :aria-pressed="props.selectedCover === photo.url"
+              :class="[
+                'group relative h-16 w-16 overflow-hidden rounded-xl border-2 transition-all cursor-pointer',
+                props.selectedCover === photo.url
+                  ? 'border-forest ring-2 ring-forest/20'
+                  : 'border-border hover:border-border-strong',
+              ]"
+              :title="photo.label"
+              @click="pickBuiltIn(photo.url, photo.credit)"
+            >
+              <img :src="photo.url" :alt="photo.label" class="h-full w-full object-cover" />
+            </button>
+          </div>
+          <UiAlert v-if="coverNotice" tone="warning">{{ coverNotice }}</UiAlert>
+          <div v-if="selectedCover" class="rounded-2xl bg-surface-subtle p-4">
+            <img
+              :src="selectedCover"
+              :alt="shownPhoto?.label || '自选封面'"
+              class="mx-auto h-56 w-full object-contain"
+            />
+            <p class="mt-2 text-center text-sm font-bold text-forest">
+              {{ shownPhoto?.label || selectedCoverCredit }} · 哪里有你刚才没发现的细节？
+            </p>
+          </div>
+        </div>
+
+        <div v-if="mode === 'say'" class="space-y-3">
+          <template v-if="speechEnabled">
+            <p class="text-sm text-ink-muted">
+              仅限成人复述虚构故事，最多录制 60 秒。请先在本机试听，点击确认后才发送给 Cloudflare
+              转写。离开此方式会清除录音。
+            </p>
+            <audio v-if="recState.url" :src="recState.url" controls class="max-w-full"></audio>
+            <div class="flex flex-wrap items-center gap-2">
+              <UiButton
+                :variant="recState.phase === 'recording' ? 'danger' : 'secondary'"
+                :disabled="
+                  busy ||
+                  transcribing ||
+                  recState.phase === 'requesting' ||
+                  recState.phase === 'stopping'
+                "
+                @click="toggleRecording"
+              >
+                <UiIcon :name="recState.phase === 'recording' ? 'stop' : 'mic'" :size="16" />
+                {{
+                  transcribing
+                    ? '正在转写…'
+                    : recState.phase === 'recording'
+                      ? '停止录音 · ' + Math.floor(recState.durationMs / 1000) + ' 秒'
+                      : recState.phase === 'ready'
+                        ? '确认发送并转写'
+                        : recState.phase === 'requesting'
+                          ? '等待麦克风权限…'
+                          : recState.phase === 'stopping'
+                            ? '正在停止…'
+                            : '我是成人，同意录音'
+                }}
+              </UiButton>
+              <UiButton v-if="recState.phase !== 'idle'" variant="ghost" @click="cancelAudio">{{
+                recState.phase === 'requesting' ? '取消等待' : '删除录音'
+              }}</UiButton>
+            </div>
+            <UiAlert v-if="voiceNotice" tone="success">{{ voiceNotice }}</UiAlert>
+            <UiAlert v-if="voiceError" tone="warning">{{ voiceError }}</UiAlert>
+          </template>
+          <p v-else class="text-sm text-ink-muted">语音转写暂未开启，请志愿者在下方代写。</p>
+        </div>
+        <div class="space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <label for="story-input" class="text-sm font-bold text-ink"
+              >我们的中文故事 · 5–300 字</label
+            >
+            <span class="text-xs text-ink-muted tabular-nums">{{ inspection.count }} / 300</span>
+          </div>
+          <textarea
+            id="story-input"
+            :value="storyText"
+            rows="4"
+            maxlength="300"
+            :disabled="busy || transcribing"
+            placeholder="例如，放学路上，一只小猫躲在树下避雨。我撑开伞，它跟着我慢慢走……"
+            class="w-full rounded-xl border border-border bg-surface px-4 py-3 text-base leading-relaxed text-ink focus:border-forest focus:outline-none"
+            @input="emit('update:storyText', ($event.target as HTMLTextAreaElement).value)"
+          ></textarea>
+          <p class="text-xs text-ink-muted">
+            只发送故事文字。请略去真实姓名、学校、住址和联系方式。
+          </p>
+          <p
+            v-if="inspection.issue && storyText.trim()"
+            role="alert"
+            class="text-sm font-bold text-danger"
+          >
+            {{ inspection.issue.message }}
+          </p>
+        </div>
+        <UiAlert v-if="!generationEnabled" tone="info"
+          >故事生成暂未连接，可以先选下方示范故事。</UiAlert
+        >
+        <UiAlert v-if="error" tone="danger">{{ error }}</UiAlert>
+        <div class="flex flex-wrap items-center gap-3">
+          <UiButton
+            variant="primary"
+            size="lg"
+            :disabled="
+              busy ||
+              !!inspection.issue ||
+              !generationEnabled ||
+              transcribing ||
+              ['requesting', 'recording', 'stopping'].includes(recState.phase)
+            "
+            @click="send"
+          >
+            <UiIcon name="sparkles" :size="18" />{{
+              busy ? '正在生成故事和词卡…' : '第 3 步 · 生成英文故事和词卡'
+            }}
+          </UiButton>
+          <span class="text-xs text-ink-muted">生成后可以修改双语故事与词卡。</span>
+        </div>
+      </template>
+    </UiCard>
+
     <section
       id="sample-shelf"
       :class="[
@@ -336,9 +643,9 @@ onBeforeUnmount(() => {
     >
       <div class="flex flex-wrap items-baseline justify-between gap-2">
         <div>
-          <h3 class="font-serif text-xl font-bold text-ink">示范故事书架 · 点一下立刻上课</h3>
+          <h3 class="font-serif text-xl font-bold text-ink">示范故事书架</h3>
           <p class="mt-0.5 text-sm text-ink-muted">
-            4 篇伊索寓言，6 篇生活故事，还有新课《小红球去哪了？》。选一篇预览后开课。
+            4 篇伊索寓言，6 篇生活故事，还有新课《小红球去哪了？》。选一篇，看封面猜故事。
           </p>
         </div>
       </div>
@@ -349,7 +656,11 @@ onBeforeUnmount(() => {
           :key="sample.id"
           type="button"
           class="flex items-center gap-3 rounded-xl border border-border bg-surface p-3 text-left transition-all hover:border-forest hover:shadow-sm cursor-pointer"
-          @click="emit('openSample', sample.id)"
+          :disabled="busy"
+          @click="
+            cancelAudio();
+            emit('openSample', sample.id);
+          "
         >
           <img
             :src="sample.coverUrl"

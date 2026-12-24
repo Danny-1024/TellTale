@@ -4,7 +4,9 @@ import {
   type LessonData,
   type LessonSentence,
 } from '@telltale/contracts';
-import { adventure, line } from './storyScenes';
+import { adventure, anchors, line, readingFocus } from './storyScenes';
+import { guideFor } from './readingGuide';
+export { readingFocus };
 
 export const friends = [
   { en: 'Mia', zh: '米娅' },
@@ -35,18 +37,47 @@ function rewrite(original: LessonSentence, text: LessonSentence): LessonSentence
   };
 }
 
-function spottedBy(who: (typeof friends)[number], cue: LessonSentence) {
-  return line(who.en + ': ' + cue.en, who.zh + '：' + cue.zh);
+/**
+ * Older cached stories have 3–5 lines. Insert short, grounded prompts as
+ * dialogue before the original ending without inventing events or characters.
+ * Current full-length generated stories pass through without additions.
+ */
+function shortStoryQuestions(lesson: LessonData): LessonSentence[] {
+  const [first, last] = anchors(lesson);
+  const middle = readingFocus(lesson, Math.floor(lesson.sentences.length / 2)) ?? last;
+  return [
+    line('Can you find “' + first.word + '”?', '你能找到“' + first.meaning + '”吗？'),
+    line(
+      'What happens before “' + last.word + '”?',
+      '在“' + last.meaning + '”出现之前，发生了什么？',
+    ),
+    line(
+      'How would you act out “' + middle.word + '”?',
+      '换成你，会怎样演出“' + middle.meaning + '”？',
+    ),
+    line(
+      'What does “' + first.word + '” make you think of?',
+      '“' + first.meaning + '”让你想到了什么？',
+    ),
+    line(
+      'Why might “' + middle.word + '” matter here?',
+      '为什么“' + middle.meaning + '”在这里可能很重要？',
+    ),
+    line(
+      'Will “' + last.word + '” be in the last picture?',
+      '最后一幅画里会有“' + last.meaning + '”吗？',
+    ),
+  ];
 }
 
 /** Keep all exercise and word links attached to the original illustrated lines. */
 export function enrichLesson(lesson: LessonData): LessonData {
   if (pathOf(lesson)) return lesson;
-  const spec = adventure(lesson);
+  const guide = guideFor(lesson);
   const difficulty = GRADE_BAND_DIFFICULTY[lesson.gradeBand];
   const low = difficulty === 'L',
     high = difficulty === 'H';
-  const ball = lesson.sampleId === 'red-ball';
+  const ball = lesson.source === 'sample' && lesson.sampleId === 'red-ball';
   const sentences: LessonSentence[] = [];
   const index: number[] = [];
   let pivot = 0;
@@ -60,8 +91,15 @@ export function enrichLesson(lesson: LessonData): LessonData {
         index[i] = sentences.length - 1;
         return;
       }
-      if (high && i === 2) insert(spec.response, 1);
-      if (high && i === 4) insert(spec.reflection, 3);
+      if (high && i === 2) insert(line('I see something red!', '我看到了红色的东西！'), 1);
+      if (high && i === 4)
+        insert(
+          line(
+            'A hat is red too, so we need another clue.',
+            '帽子也是红的，我们还需要另一条线索。',
+          ),
+          3,
+        );
       if (i === 2) pivot = sentences.length;
       index[i] = sentences.length;
       if (low && (i === 0 || i === 4)) {
@@ -73,30 +111,27 @@ export function enrichLesson(lesson: LessonData): LessonData {
         sentences.push(rewrite(i === 0 ? next : s, joined));
       } else sentences.push(s);
     });
-  } else {
-    const count = Math.max(
-      0,
-      Math.min((low ? 6 : high ? 12 : 8) - lines.length, low ? 1 : high ? 5 : 3),
-    );
-    const additions = [
-      spottedBy(friends[0], spec.clues[0]),
-      spec.response,
-      spec.reflection,
-      line('We listen carefully for a second clue.', '我们仔细听，寻找第二条线索。'),
-      line('Which part would you change if you could go back?', '如果能重来，你想改变哪一段？'),
-    ];
-    lines.forEach((s, i) => {
+  } else if (guide && lines.length === 5) {
+    lines.forEach((row, i) => {
       index[i] = sentences.length;
-      sentences.push(s);
-      if (i === spec.pivot - 1) {
-        pivot = sentences.length;
-        if (count > 0) insert(additions[0]!, i);
-        if (count > 1) insert(additions[1]!, i);
-        if (count > 3) insert(additions[3]!, i);
-      }
+      sentences.push(row);
+      if (i === 2) pivot = index[i]!;
+      // The first and third gaps are reserved for the oldest group.
+      if (i < 4 && (high || (!low && i % 2 === 1))) insert(guide.bridges[i]!, i);
     });
-    if (count > 2) insert(additions[2]!, lines.length - 1);
-    if (count > 4) insert(additions[4]!, lines.length - 1);
+  } else {
+    const needed = Math.max(0, (low ? 5 : high ? 9 : 7) - lines.length);
+    const prompts = needed ? shortStoryQuestions(lesson).slice(0, needed) : [];
+    const gaps = Math.max(1, lines.length - 1);
+    lines.forEach((row, i) => {
+      index[i] = sentences.length;
+      sentences.push(row);
+      if (i === Math.floor(lines.length / 2)) pivot = index[i]!;
+      if (i === lines.length - 1) return;
+      const start = Math.floor((i * prompts.length) / gaps);
+      const end = Math.floor(((i + 1) * prompts.length) / gaps);
+      for (const cue of prompts.slice(start, end)) insert(cue, i);
+    });
   }
   const remap = (i: number) => index[i] ?? i;
   const words = lesson.words.map((w) => ({ ...w, sentenceIndex: remap(w.sentenceIndex) }));
@@ -122,7 +157,7 @@ export function choosePath(input: LessonData, route: 0 | 1, friend: number): Les
   const sentences = lesson.sentences.slice();
   const before = sentences[path.pivot]!;
   const candidate = adventure(lesson).clues[route];
-  if (lesson.sampleId === 'red-ball') {
+  if (lesson.source === 'sample' && lesson.sampleId === 'red-ball') {
     const first = sentences[0]!;
     sentences[0] = rewrite(
       first,
@@ -144,11 +179,8 @@ export function choosePath(input: LessonData, route: 0 | 1, friend: number): Les
             },
       );
     }
-  } else {
-    // The children choose the storyteller who spots the clue.
-    sentences[path.pivot] = rewrite(before, spottedBy(name, candidate));
   }
-  // Both paths use the same target words on the same pages.
+  // Votes change the discussion and reader's theatre, never a fable's text.
   return update(lesson, sentences, { ...path, route, friend });
 }
 
@@ -179,29 +211,37 @@ export function readingPrompt(lesson: LessonData, page: number): string {
   const path = pathOf(lesson);
   const length = path?.count ?? lesson.sentences.length;
   if (page < 0 || page >= length) return '';
-  const ball = lesson.sampleId === 'red-ball';
   const low = lesson.gradeBand === '1-2',
     high = lesson.gradeBand === '5-6';
-  const pivot = path?.pivot ?? 1;
-  if (page === 0)
-    return ball
-      ? '用手比出一个球。猜猜它会往哪边滚？'
-      : '先不翻页。用动作表演这一幕，让伙伴猜出一个词。';
-  if (!low && page === pivot)
-    return ball
-      ? '先别看答案！用手把 behind 摆给同伴看。'
-      : '请伙伴找出这条新线索。它会让故事发生什么变化？';
-  if (high && page === pivot + 1)
+  const pivot = path?.pivot ?? Math.floor(length / 2);
+  const guide = guideFor(lesson);
+  const ball = lesson.source === 'sample' && lesson.sampleId === 'red-ball';
+  const focus = readingFocus(lesson, page);
+  const excerpt = focus?.word ?? lesson.sentences[page]!.en;
+  const picked = adventure(lesson).clues[path?.route ?? 0];
+  if (page === 0) {
+    if (ball) return '用手比出一个球。猜猜它会往哪边滚？';
+    return (
+      guide?.cues[0] ??
+      '读一读 “' + excerpt + '”。用一个动作演出《' + lesson.title + '》的开头，请伙伴来猜。'
+    );
+  }
+  if (page === pivot) {
+    if (ball) return '先别看答案！用手把 behind 摆给同伴看。';
+    const cue = guide?.cues[1] ?? '这一页的 “' + excerpt + '” 和开头有什么联系？请接着猜下一幕。';
+    return low ? cue : cue + ' 再看看“' + picked.en + '”，故事里有证据吗？';
+  }
+  if (high && page === pivot + 1) {
     return ball
       ? '只知道它是红色就足够了吗？用 because 说说理由。'
-      : '换一个角色说这句话。语气改变后，意思有什么变化？';
-  if (page === (length < 5 ? length - 2 : length - 3))
-    return ball
-      ? '球到底在哪里？用 It’s … 猜位置，再翻页验证。'
-      : '先停下来，让下一位伙伴猜一猜接下来会发生什么。';
-  if (!low && page === length - 1)
-    return high
-      ? '如果能回到第一幕，你会改变什么？请用 because 解释。'
-      : '合上书，用一句英文把结局讲给伙伴听。';
+      : '如果把 “' + excerpt + '” 这一幕删掉，后面的故事还说得通吗？请用 because 解释。';
+  }
+  if (ball && page === length - 3) return '球到底在哪里？用 It’s … 猜位置，再翻页验证。';
+  if (!low && page === length - 1) {
+    return (
+      guide?.cues[2] ??
+      '试着用 “' + anchors(lesson)[0].word + '” 和 “' + excerpt + '” 把开头和结局连起来。'
+    );
+  }
   return '';
 }

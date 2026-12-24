@@ -7,26 +7,13 @@ import { UiBadge, UiButton, UiCard, UiIcon } from '../ui';
 const { tr, link } = usePublicLanguage();
 
 const flowSteps = [
-  {
-    num: '1',
-    zh: '选年级、人数与时长，直接开课或先备课',
-    en: 'Choose grade, group size and time',
-  },
-  {
-    num: '2',
-    zh: '孩子讲一个小故事（打字、录音或选图）',
-    en: 'A child tells a short story (type, voice, or photo)',
-  },
-  {
-    num: '3',
-    zh: '看图猜一猜，投票选线索，轮流共读双语故事',
-    en: 'Guess, vote on clues and take turns reading',
-  },
-  {
-    num: '4',
-    zh: '合作闯关，演出新结局，带走小绘本',
-    en: 'Play together, act out an ending and save a book',
-  },
+  { num: '1', zh: '选年级、人数和课时', en: 'Pick a grade, group and time' },
+  { num: '2', zh: '讲故事，轮流出主意', en: 'Tell a story together' },
+  { num: '3', zh: '生成双语绘本和五个词', en: 'Make a bilingual book' },
+  { num: '4', zh: '听一遍、一起读、演一演', en: 'Listen, read, act' },
+  { num: '5', zh: '合作完成 3 题测验', en: 'Solve three questions' },
+  { num: '6', zh: '选封面，存绘本图', en: 'Save your book' },
+  { num: '7', zh: '课后 1 分钟记录', en: 'Log in one minute' },
 ];
 </script>
 
@@ -66,13 +53,13 @@ const flowSteps = [
             <RouterLink to="/course?tab=plan" class="no-underline">
               <UiButton variant="secondary" size="lg">
                 <UiIcon name="book" :size="18" />
-                <span>{{ tr('生成教案', 'Plan a lesson') }}</span>
+                <span>{{ tr('志愿者备课', 'Plan a lesson') }}</span>
               </UiButton>
             </RouterLink>
-            <RouterLink to="/impact" class="no-underline">
+            <RouterLink to="/course?demo=1" class="no-underline">
               <UiButton variant="ghost" size="lg">
-                <UiIcon name="chart" :size="18" />
-                <span>{{ tr('查看公益数据', 'View impact data') }}</span>
+                <UiIcon name="book" :size="18" />
+                <span>{{ tr('示范故事', 'Sample stories') }}</span>
               </UiButton>
             </RouterLink>
           </div>
@@ -113,7 +100,7 @@ const flowSteps = [
       <section id="flow" class="space-y-6">
         <div class="space-y-1.5">
           <h2 class="font-serif text-2xl font-bold text-ink sm:text-3xl">
-            {{ tr('从备课到带走绘本', 'From planning to picture book') }}
+            {{ tr('七步上好一节故事课', 'From planning to picture book') }}
           </h2>
           <p class="text-sm text-ink-muted sm:text-base">
             {{
@@ -124,7 +111,7 @@ const flowSteps = [
             }}
           </p>
         </div>
-        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-7">
           <UiCard v-for="step in flowSteps" :key="step.num" padding="md" class="space-y-2.5">
             <span
               class="inline-flex h-9 w-9 items-center justify-center rounded-full bg-forest font-display text-base font-extrabold text-white"
@@ -234,6 +221,11 @@ const flowSteps = [
           </a>
         </UiCard>
       </section>
+      <RouterLink
+        to="/impact"
+        class="block text-center text-sm font-semibold text-forest underline"
+        >{{ tr('志愿者课后记录与公益数据', 'Volunteer log and impact') }}</RouterLink
+      >
     </div>
   </PublicShell>
 </template>

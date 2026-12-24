@@ -14,6 +14,7 @@ const props = defineProps<{
   minutes: PlanDuration;
   paused?: boolean;
   speechEnabled?: boolean;
+  resolveAudio?: (line: LessonSentence) => Promise<string | undefined>;
 }>();
 const emit = defineEmits<{ finish: [result: LessonData] }>();
 const narrator = createNarrator();
@@ -23,7 +24,8 @@ const round = ref(0),
 const unavailable = ref(false);
 const bonus = pathOf(props.lesson)?.bonus;
 const options = computed(() => adventure(props.lesson).endings);
-const mode = ref<number>(bonus ? 3 : 0);
+const previous = options.value.findIndex((item) => item.en === bonus?.en && item.zh === bonus?.zh);
+const mode = ref<number>(bonus ? (previous < 0 ? 3 : previous + 1) : 0);
 const en = ref(bonus?.en ?? ''),
   zh = ref(bonus?.zh ?? '');
 const editingError = ref('');
@@ -57,8 +59,11 @@ async function play(text: LessonSentence, index: number, localOnly: boolean) {
   active = controller;
   unavailable.value = false;
   playing.value = index;
-  let url = text.audioUrl ?? cache.get(text.en);
-  if (!url && props.speechEnabled && !localOnly) {
+  let url = localOnly ? undefined : (text.audioUrl ?? cache.get(text.en));
+  if (!url && props.speechEnabled && !localOnly && props.resolveAudio) {
+    url = await props.resolveAudio(text);
+    if (controller.signal.aborted) return;
+  } else if (!url && props.speechEnabled && !localOnly) {
     const remote = await fetchTtsAudioUrl(text.en, false, controller.signal);
     if (controller.signal.aborted) {
       if (remote) URL.revokeObjectURL(remote);
@@ -147,6 +152,7 @@ onBeforeUnmount(() => {
           ><br />{{ item.name }}
         </div>
         <div class="min-w-32 flex-1">
+          <span v-if="item.final" class="text-xs font-bold">我们续写</span>
           <p class="break-words font-serif text-xl font-bold" lang="en">{{ item.text.en }}</p>
           <p v-if="translate" class="break-words text-sm text-ink-muted">{{ item.text.zh }}</p>
         </div>
@@ -164,7 +170,7 @@ onBeforeUnmount(() => {
     <div class="space-y-3 rounded-2xl border border-border p-4">
       <h3 class="text-lg font-bold">如果换个结局呢？</h3>
       <p class="text-sm text-ink-muted">
-        原故事会保留。选一句续写，就能把它演出来，并加在小绘本的最后。
+        先演原故事。选一句续写或自己写一句，把它演给伙伴看，绘本末页会单独标注小组续写。
       </p>
       <div class="flex flex-wrap gap-2">
         <UiButton
@@ -185,14 +191,14 @@ onBeforeUnmount(() => {
             v-model="en"
             maxlength="120"
             class="mt-1 block w-full rounded-xl border border-border bg-surface p-3"
-            placeholder="A puppy brings the ball back."
+            :placeholder="options[0].en"
         /></label>
         <label class="block text-sm"
           >中文意思<input
             v-model="zh"
             maxlength="50"
             class="mt-1 block w-full rounded-xl border border-border bg-surface p-3"
-            placeholder="小狗把球叼回来了。"
+            :placeholder="options[0].zh"
         /></label>
         <UiAlert v-if="editingError" tone="warning">{{ editingError }}</UiAlert>
       </template>
@@ -202,7 +208,7 @@ onBeforeUnmount(() => {
       </div>
     </div>
     <UiButton variant="primary" size="child" block :disabled="paused" @click="finish">{{
-      mode ? '把新结局带进绘本' : '完成表演，去复习'
+      mode ? '保留续写，进入三题测验' : '进入三题测验'
     }}</UiButton>
   </UiCard>
 </template>

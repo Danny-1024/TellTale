@@ -3,7 +3,17 @@ import { computed, ref, watch, onBeforeUnmount } from 'vue';
 import type { GradeBand, LessonData, PlanDuration, StoryBook } from '@telltale/contracts';
 import { rolesFor } from './rounds';
 import { createNarrator } from './narration';
-import { games, gamePlan, titles, makeGame, helpFor, type Game, type Word } from './gameDeck';
+import {
+  games,
+  gamePlan,
+  titles,
+  makeGame,
+  helpFor,
+  emptyQuiz,
+  type QuizStats,
+  type Game,
+  type Word,
+} from './gameDeck';
 import { UiAlert, UiButton, UiCard } from '../ui';
 
 const props = withDefaults(
@@ -11,23 +21,40 @@ const props = withDefaults(
     book: StoryBook;
     lesson?: LessonData | undefined;
     size: number;
+    coverImage?: string;
     startingTurn: number;
     minutes?: PlanDuration;
     gradeBand?: GradeBand;
     paused?: boolean;
   }>(),
-  { lesson: undefined, minutes: 25, gradeBand: '3-4', paused: false },
+  { lesson: undefined, coverImage: '', minutes: 25, gradeBand: '3-4', paused: false },
 );
-const emit = defineEmits<{ finish: []; progress: [value: number]; played: [name: string] }>();
+const emit = defineEmits<{
+  stats: [value: QuizStats];
+  finish: [];
+  progress: [value: number];
+  played: [name: string];
+}>();
 
-const queue = ref(gamePlan(props.minutes, props.gradeBand));
+const questions = gamePlan(props.minutes, props.gradeBand);
 const roundIndex = ref(0);
-const turn = ref(0);
-const attempt = ref(0);
-const round = computed(() => queue.value[roundIndex.value]!);
+const practice = ref<Game | null>(null);
+const stats = ref(emptyQuiz());
+const pieces = ref<number[]>([]);
+const round = computed(() =>
+  practice.value ? { kind: practice.value, count: 3 } : questions[roundIndex.value]!,
+);
 const kind = computed(() => round.value.kind);
-const done = ref(false);
+const skipped = ref(false);
 const correct = ref(false);
+const done = computed(() => correct.value || skipped.value);
+const last = computed(() => roundIndex.value === questions.length - 1);
+const failedCover = ref(false);
+const cover = computed(() =>
+  failedCover.value
+    ? '/valley.svg'
+    : props.coverImage || props.lesson?.coverIllustration || '/valley.svg',
+);
 const notice = ref('');
 const problem = ref(false);
 const hints = ref(false);
@@ -39,18 +66,27 @@ const heard = ref(false);
 const missingVoice = ref(false);
 const missingArt = ref<string[]>([]);
 const changing = ref(false);
-const completed = computed(() => roundIndex.value + Number(done.value));
-const group = computed(() => props.startingTurn + turn.value);
+const turn = computed(() => roundIndex.value + (practice.value ? stats.value.extras + 1 : 0));
+const group = computed(() => props.startingTurn + turn.value + solved.value.length);
 const seats = computed(() => rolesFor(props.size, group.value));
-// Keep the same shuffle during retries, pauses and role changes.
+// Keep the same card order during retries, pauses, and partial matches.
 const seed = ref(0);
 const puzzle = computed(() =>
   makeGame(props.book, props.lesson, round.value, props.gradeBand, seed.value),
 );
 const speaker = createNarrator();
 const picture = computed(() => kind.value === 'hunt' || kind.value === 'listen');
-const pictureReady = computed(() =>
-  puzzle.value?.choices.every((w) => w.image && !missingArt.value.includes(w.image)),
+const pictureReady = computed(
+  () =>
+    puzzle.value?.choices.every((w) => w.image && !missingArt.value.includes(w.image)) &&
+    new Set(puzzle.value.choices.map((w) => w.image)).size === puzzle.value.choices.length,
+);
+const title = computed(() =>
+  picture.value && !pictureReady.value
+    ? kind.value === 'listen'
+      ? '中选英'
+      : '英选中'
+    : titles[kind.value],
 );
 const multi = computed(() => ['pair', 'memory', 'order'].includes(kind.value));
 const count = computed(() => {
@@ -88,7 +124,21 @@ function play() {
   });
 }
 
+let wrong = false;
+let awaitingRetry = false;
+function updateStats() {
+  emit('stats', { ...stats.value });
+}
+function hint() {
+  hints.value = !hints.value;
+  if (!practice.value && hints.value) {
+    stats.value.hints++;
+    updateStats();
+  }
+}
 function clear() {
+  skipped.value = false;
+  wrong = awaitingRetry = false;
   stopVoice();
   picks.value = [];
   solved.value = [];
@@ -105,56 +155,90 @@ function clear() {
   seed.value = turn.value;
 }
 function next() {
-  if (!correct.value || props.paused) return;
-  if (done.value) {
-    if (roundIndex.value + 1 === queue.value.length) {
-      emit('finish');
-      return;
-    }
-    roundIndex.value++;
-    attempt.value = 0;
-    done.value = false;
-  } else attempt.value++;
+  if (!done.value || props.paused) return;
+  if (last.value) {
+    stopVoice();
+    emit('finish');
+    return;
+  }
+  roundIndex.value++;
   clear();
 }
 function extraRound() {
-  const nextGame =
-    games.find((g) => !queue.value.some((r) => r.kind === g)) ??
-    games[queue.value.length % games.length]!;
-  queue.value.push({ kind: nextGame, count: 2 });
-  changing.value = false;
-  notice.value = '已在最后加入「' + titles[nextGame] + '」。';
-  problem.value = false;
+  if (props.paused) return;
+  if (!last.value || !done.value) {
+    notice.value = practice.value
+      ? '完成当前加练后可以再选一项。'
+      : '三题结束后，可以自由选择加练。';
+    problem.value = false;
+    return;
+  }
+  changing.value = !changing.value;
 }
 defineExpose({ extraRound });
 
 function swap(to: Game) {
-  if (done.value || attempt.value || solved.value.length || correct.value) return;
-  queue.value[roundIndex.value] = { kind: to, count: round.value.count };
+  if (!last.value || !done.value || props.paused) return;
+  practice.value = to;
   clear();
 }
+function skip() {
+  if (done.value || props.paused) return;
+  stopVoice();
+  skipped.value = true;
+  problem.value = false;
+  if (!practice.value) {
+    stats.value.skipped++;
+    updateStats();
+    emit('progress', roundIndex.value + 1);
+  }
+  notice.value = practice.value ? '本次加练已跳过。' : '已跳过，稍后可以和伙伴复习。';
+}
+function skipAll() {
+  if (!practice.value) {
+    stats.value.skipped = questions.length - stats.value.completed;
+    updateStats();
+  }
+  emit('finish');
+}
+function attempt() {
+  if (awaitingRetry && !practice.value) {
+    stats.value.retries++;
+    updateStats();
+  }
+  awaitingRetry = false;
+}
 function retry(text: string) {
+  attempt();
+  wrong = awaitingRetry = true;
   problem.value = true;
   notice.value = text;
 }
 function accept() {
-  if (correct.value || props.paused) return;
+  if (done.value || props.paused) return;
+  attempt();
   problem.value = false;
-  if (!multi.value || solved.value.length === count.value) stopVoice();
-  turn.value++;
   if (multi.value && solved.value.length < count.value) {
     notice.value = '找到了，换下一位伙伴！';
     return;
   }
+  stopVoice();
   correct.value = true;
-  done.value = multi.value || attempt.value + 1 === count.value;
-  if (done.value) {
-    emit('played', titles[kind.value]);
+  if (practice.value) {
+    stats.value.extras++;
+    notice.value = '完成加练！这次练习单独记录。';
+  } else {
+    pieces.value.push(roundIndex.value + 1);
+    stats.value.completed++;
+    if (!wrong) stats.value.firstCorrect++;
+    emit('played', title.value);
     emit('progress', roundIndex.value + 1);
+    notice.value =
+      pieces.value.length === 3
+        ? '拼好了！这是我们今天一起读的故事。'
+        : '拼图 +1！和伙伴一起读一遍。';
   }
-  notice.value = done.value
-    ? '拼图 +1！我们一起完成了这一轮。'
-    : '答对啦！和伙伴一起把答案说一遍。';
+  updateStats();
 }
 function match(i: number) {
   const card = puzzle.value!.pairs[i]!;
@@ -191,7 +275,7 @@ function selectFrame(i: number) {
 }
 function letter(i: number) {
   const p = puzzle.value!;
-  if (p.letters[i] !== p.word.en.toLowerCase()[picks.value.length]) {
+  if (p.letters[i] !== [...p.word.en.toLowerCase()][picks.value.length]) {
     retry('试试另一个字母。');
     return;
   }
@@ -230,52 +314,43 @@ onBeforeUnmount(stopVoice);
   <UiCard variant="elevated" class="arena mx-auto w-full max-w-3xl text-center">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div class="flex items-center gap-2 text-sm font-bold text-forest">
-        <span>合作闯关 {{ roundIndex + 1 }} / {{ queue.length }}</span>
+        <span>{{ practice ? '自由加练 · 单独记录' : '第 ' + (roundIndex + 1) + ' 题 / 3' }}</span>
         <span
           class="puzzle"
           role="img"
-          :aria-label="'拼图已收集 ' + completed + ' 块，共 ' + queue.length + ' 块'"
+          :aria-label="'封面拼图已收集 ' + pieces.length + ' 块，共 3 块'"
         >
-          <span
-            v-for="i in queue.length"
-            :key="i"
-            :style="{
-              backgroundPosition: ((i - 1) * 100) / (queue.length - 1) + '% center',
-              backgroundSize: queue.length * 100 + '% 100%',
-            }"
-            :class="{ locked: i > completed }"
-          />
+          <img :src="cover" alt="" @error="failedCover = true" />
+          <span v-for="i in 3" :key="i" :class="{ locked: !pieces.includes(i) }" />
         </span>
       </div>
+      <UiButton v-if="!done && puzzle" :disabled="paused" variant="ghost" size="sm" @click="skip">{{
+        practice ? '结束加练' : '跳过本题'
+      }}</UiButton>
       <UiButton
-        v-if="!attempt && !correct && !solved.length"
+        v-if="last && done"
         size="sm"
         :pressed="changing"
         :disabled="paused"
-        @click="changing = !changing"
-        >{{ changing ? '收起玩法' : '换个玩法' }}</UiButton
+        @click="extraRound"
+        >{{ changing ? '收起玩法' : '自由加练' }}</UiButton
       >
     </div>
     <div v-if="changing && !paused" class="grid grid-cols-2 gap-2 py-4 sm:grid-cols-3">
-      <UiButton
-        v-for="g in games"
-        :key="g"
-        :pressed="kind === g"
-        :disabled="paused"
-        @click="swap(g)"
-        >{{ titles[g] }}</UiButton
-      >
+      <UiButton v-for="g in games" :key="g" :disabled="paused" @click="swap(g)">{{
+        titles[g]
+      }}</UiButton>
     </div>
     <template v-if="puzzle">
       <div v-if="paused" class="py-10">已暂停，等伙伴们准备好再继续。</div>
       <div v-else class="mt-3 flex flex-col items-center gap-4">
         <h2 aria-live="polite" class="font-serif text-2xl font-bold text-ink sm:text-3xl">
-          {{ titles[kind] }}
-          <span class="text-base text-ink-muted"
-            >{{ multi ? Math.min(count, solved.length + 1) : attempt + 1 }} / {{ count }}</span
-          >
+          {{ title }}
+          <span v-if="multi && !skipped" class="text-base text-ink-muted">
+            {{ solved.length }} / {{ count }} {{ kind === 'order' ? '幕' : '组' }}
+          </span>
         </h2>
-        <div v-if="!correct" class="flex flex-wrap justify-center gap-2">
+        <div v-if="!done" class="flex flex-wrap justify-center gap-2">
           <span
             v-for="(role, i) in seats"
             :key="i"
@@ -286,14 +361,22 @@ onBeforeUnmount(stopVoice);
             >{{ i + 1 }} 号 · {{ role }}</span
           >
         </div>
-        <p v-if="size > 5 && !correct" class="text-sm text-ink-muted">
+        <p v-if="size > 5 && !done" class="text-sm text-ink-muted">
           各组同时商量，请第 {{ (group % Math.ceil(size / 5)) + 1 }} 组的主讲操作屏幕。
         </p>
-        <p v-if="size < 3 && !correct" class="text-sm text-ink-muted">
+        <p v-if="size < 3 && !done" class="text-sm text-ink-muted">
           老师可以加入小队，和孩子轮流操作。
         </p>
-        <p v-if="!correct" class="text-base text-ink-muted">{{ prompts[kind] }}</p>
-        <template v-if="!correct">
+        <p v-if="!done" class="text-base text-ink-muted">
+          {{
+            picture && !pictureReady
+              ? kind === 'listen'
+                ? '读中文，选出对应的英文单词。'
+                : '读英文，选出对应的中文意思。'
+              : prompts[kind]
+          }}
+        </p>
+        <template v-if="!done">
           <div v-if="kind === 'pair'" class="grid w-full max-w-md grid-cols-2 gap-3">
             <div class="flex flex-col gap-2">
               <UiButton
@@ -435,15 +518,13 @@ onBeforeUnmount(stopVoice);
           </template>
           <template v-else>
             <p v-if="kind === 'hunt'" lang="en" class="prompt">Find “{{ puzzle.word.en }}”</p>
-            <template v-if="kind === 'listen' || kind === 'hunt'">
+            <p v-if="kind === 'listen' && !pictureReady" class="prompt">{{ puzzle.word.zh }}</p>
+            <template v-if="picture && pictureReady">
               <UiButton variant="warm" size="child" @click="play">{{
                 heard ? '再听一次' : '听听这个词'
               }}</UiButton>
               <p v-if="missingVoice">
                 请老师带读 <span lang="en">{{ puzzle.word.en }}</span>
-              </p>
-              <p v-if="!pictureReady" class="text-sm text-ink-muted">
-                这组没有完整词图，改用中文线索。
               </p>
             </template>
             <template v-if="kind === 'gap'">
@@ -478,7 +559,7 @@ onBeforeUnmount(stopVoice);
                 :key="w.en"
                 class="option"
                 :class="{ 'with-image': picture && pictureReady }"
-                :disabled="kind === 'listen' && !heard"
+                :disabled="kind === 'listen' && pictureReady && !heard"
                 @click="choose(w)"
               >
                 <template v-if="picture && pictureReady">
@@ -488,15 +569,15 @@ onBeforeUnmount(stopVoice);
                     class="mx-auto aspect-square w-full rounded-lg object-contain"
                     @error="miss(w.image!)"
                   />
-                  {{ hints ? w.zh : i + 1 + ' 号图' }}
+                  {{ hints || w.image?.startsWith('/playground/') ? w.zh : i + 1 + ' 号图' }}
                 </template>
-                <span v-else-if="picture">{{ w.zh }}</span>
+                <span v-else-if="kind === 'hunt'">{{ w.zh }}</span>
                 <span v-else lang="en">{{ w.en }}</span>
               </button>
             </div>
           </template>
           <template v-if="kind !== 'mime' || reveal">
-            <UiButton variant="ghost" size="sm" :pressed="hints" @click="hints = !hints">{{
+            <UiButton variant="ghost" size="sm" :pressed="hints" @click="hint">{{
               hints ? '收起提示' : '给我一点提示'
             }}</UiButton>
             <p v-if="hints" class="rounded-xl bg-mint p-3 text-base font-bold">
@@ -504,7 +585,7 @@ onBeforeUnmount(stopVoice);
             </p>
           </template>
         </template>
-        <template v-else>
+        <template v-else-if="correct">
           <p v-if="kind === 'order'" class="text-lg" lang="en">
             {{
               [...puzzle.frames]
@@ -518,34 +599,25 @@ onBeforeUnmount(stopVoice);
           </p>
           <p v-else-if="kind === 'relay'" class="prompt" lang="en">{{ puzzle.original }}</p>
           <p v-else class="prompt">{{ puzzle.word.en }} · {{ puzzle.word.zh }}</p>
-          <img
-            v-if="done && completed === queue.length"
-            src="/telli.svg"
-            alt="全组已拼出小伙伴"
-            width="110"
-            height="110"
-          />
+          <p v-if="kind === 'gap'" lang="en">{{ puzzle.word.example }}</p>
         </template>
+        <img
+          v-if="last && done && pieces.length === 3"
+          :src="cover"
+          :alt="book.titleZh + ' · 拼好的封面'"
+          class="max-h-44 w-full rounded-xl object-contain"
+        />
         <div aria-live="polite" class="max-w-lg">
           <UiAlert v-if="notice" :tone="problem ? 'warning' : 'success'">{{ notice }}</UiAlert>
         </div>
-        <div v-if="correct" class="flex flex-wrap justify-center gap-3">
-          <UiButton v-if="done && completed === queue.length" size="child" @click="extraRound"
-            >再玩一轮</UiButton
-          >
-          <UiButton variant="primary" size="child" @click="next">{{
-            done
-              ? completed === queue.length
-                ? '进入小小剧场'
-                : '下一轮 · 换角色'
-              : '下一题 · 换角色'
-          }}</UiButton>
-        </div>
+        <UiButton v-if="done" variant="primary" size="child" @click="next">{{
+          last ? '进入保存绘本' : '下一题 · 换角色'
+        }}</UiButton>
       </div>
     </template>
     <div v-else class="py-8">
       <p>这节课没有可用词卡，请伙伴们用动作演出最喜欢的情节。</p>
-      <UiButton :disabled="paused" @click="emit('finish')">进入小小剧场</UiButton>
+      <UiButton :disabled="paused" @click="skipAll">跳过测验，进入保存绘本</UiButton>
     </div>
   </UiCard>
 </template>
@@ -584,15 +656,22 @@ onBeforeUnmount(stopVoice);
 }
 .puzzle {
   display: inline-flex;
-  gap: 1px;
-  max-width: 155px;
-  width: 80px;
-  height: 48px;
+  position: relative;
+  width: 90px;
+  height: 54px;
+  border-radius: 8px;
+  overflow: hidden;
+}
+.puzzle img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 .puzzle span {
-  background: url(/telli.svg) no-repeat;
+  position: relative;
   flex: 1;
-  border-radius: 4px;
 }
 .puzzle .locked {
   background: var(--color-surface-subtle);

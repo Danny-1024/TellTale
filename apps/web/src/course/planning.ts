@@ -15,7 +15,7 @@ export function templatePlan(input: LessonPlanRequest): LessonPlanResponse {
   return makeTemplate(input);
 }
 
-export function suggestStory(theme: string): SampleId {
+export function suggestStory(theme: string): SampleId | undefined {
   const key = theme.trim().toLowerCase();
   const byTitle = SAMPLE_CATALOG.find(
     (c) => key.includes(c.title) || key.includes(c.titleEn.toLowerCase()),
@@ -34,7 +34,8 @@ export function suggestStory(theme: string): SampleId {
     [/宠物|动物|小猫|小狗|pet|cat|dog/, 'small-pet'],
     [/公园|树|自然|早晨|户外|春|小鸟|park|tree|bird/, 'park-morning'],
   ];
-  return matches.find(([pattern]) => pattern.test(key))?.[1] ?? 'red-ball';
+  if (/星球|地球|月球|气球|火星/.test(key)) return undefined;
+  return matches.find(([pattern]) => pattern.test(key))?.[1];
 }
 
 export function validPlan(plan: LessonPlanResponse) {
@@ -67,6 +68,27 @@ export function validPlan(plan: LessonPlanResponse) {
 // Only confirmed teaching text and indices may cross the session boundary.
 // Rebuild all media from bundled assets. A custom draft has a local fallback cover.
 export const draftKey = 'telltale.lesson.plan.v1';
+export function serializePlanOnly(plan: LessonPlanResponse) {
+  if (!validPlan(plan)) throw new Error('Invalid plan');
+  const { gradeBand, groupSize, minutes, source, theme, steps } = plan;
+  return JSON.stringify({
+    planOnly: true,
+    plan: {
+      gradeBand,
+      groupSize,
+      minutes,
+      source,
+      theme,
+      steps: steps.map(({ title, minutes, action, prompt, backup }) => ({
+        title,
+        minutes,
+        action,
+        prompt,
+        backup,
+      })),
+    },
+  });
+}
 export function serializeDraft(plan: LessonPlanResponse, lesson: LessonData) {
   if (!validPlan(plan) || lesson.gradeBand !== plan.gradeBand)
     throw new Error('Invalid lesson plan');

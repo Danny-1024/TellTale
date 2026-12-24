@@ -7,6 +7,7 @@ import { UiAlert, UiBadge, UiButton, UiCard, UiIcon } from '../ui';
 const props = withDefaults(
   defineProps<{
     lesson: LessonData;
+    checkingPlan?: boolean;
     coverImage: string;
     coverCredit: string;
     aiImageEnabled?: boolean;
@@ -14,6 +15,7 @@ const props = withDefaults(
     aiImageError?: string;
   }>(),
   {
+    checkingPlan: false,
     aiImageEnabled: false,
     aiImageBusy: false,
     aiImageError: '',
@@ -41,9 +43,7 @@ function updateSentence(index: number, field: 'en' | 'zh', value: string) {
 
 function updateWord(index: number, field: 'word' | 'meaning', value: string) {
   const words = props.lesson.words.map((w, i) =>
-    i === index
-      ? { ...w, [field]: value, ...(field === 'word' ? { audioUrl: undefined } : {}) }
-      : w,
+    i === index ? { ...w, [field]: value, audioUrl: undefined, illustration: undefined } : w,
   );
   emit('update:lesson', { ...props.lesson, words });
 }
@@ -53,10 +53,12 @@ function updateWord(index: number, field: 'word' | 'meaning', value: string) {
   <UiCard variant="elevated" padding="lg" class="space-y-6">
     <div class="flex flex-wrap items-start justify-between gap-4">
       <div class="space-y-1">
-        <UiBadge tone="warm" dot>课前预览 · 进入课堂前可修改</UiBadge>
-        <h2 class="font-serif text-2xl font-bold text-ink">微调故事和词卡（选填）</h2>
+        <UiBadge tone="warm" dot>第 3 步 · 绘本已生成</UiBadge>
+        <h2 class="font-serif text-2xl font-bold text-ink">我们的故事和五个词</h2>
         <p class="text-sm text-ink-muted">
-          如需调整措辞可直接修改输入框，满意后点「开始上课」从看图热身开始。
+          如需调整措辞可直接修改输入框，{{
+            checkingPlan ? '预览确认后，从讲故事开课。' : '满意后点「进入听读」开始听故事。'
+          }}
         </p>
       </div>
       <div class="flex flex-wrap gap-2.5">
@@ -65,7 +67,7 @@ function updateWord(index: number, field: 'word' | 'meaning', value: string) {
           <span>返回修改故事</span>
         </UiButton>
         <UiButton variant="primary" size="lg" :disabled="!!warning" @click="emit('start')">
-          <span>开始上课</span>
+          <span>{{ checkingPlan ? '从讲故事开课' : '进入听读' }}</span>
           <UiIcon name="arrow-right" :size="18" />
         </UiButton>
       </div>
@@ -188,7 +190,7 @@ function updateWord(index: number, field: 'word' | 'meaning', value: string) {
     <div class="flex flex-wrap items-center justify-end gap-3 border-t border-border pt-4">
       <UiButton variant="secondary" @click="emit('back')">返回修改</UiButton>
       <UiButton variant="primary" size="lg" :disabled="!!warning" @click="emit('start')">
-        <span>开始上课</span>
+        <span>{{ checkingPlan ? '从讲故事开课' : '进入听读' }}</span>
         <UiIcon name="arrow-right" :size="18" />
       </UiButton>
     </div>
