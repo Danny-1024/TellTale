@@ -6,7 +6,9 @@ import { fetchImpactSummary, submitImpactMeta, submitImpactRecord } from '../cou
 import PublicShell from '../layouts/PublicShell.vue';
 import { UiAlert, UiBadge, UiButton, UiCard, UiIcon } from '../ui';
 
+import { takeReport, reportNote } from '../classroom/session';
 const route = useRoute();
+const report = takeReport();
 
 const emptySummary: PilotImpactSummary = {
   totals: { children: 0, classes: 0, stories: 0 },
@@ -25,12 +27,12 @@ const initialGrade =
   typeof route.query.grade === 'string' && ['1-2', '3-4', '5-6'].includes(route.query.grade)
     ? (route.query.grade as GradeBand)
     : '1-2';
-const gradeBand = ref<GradeBand>(initialGrade);
-const childCount = ref(4);
+const gradeBand = ref<GradeBand>(report?.gradeBand ?? initialGrade);
+const childCount = ref(report?.groupSize ?? 4);
 const storyCount = ref(route.query.stories === '1' ? 1 : 1);
 const preAvg = ref('');
 const postAvg = ref('');
-const note = ref('');
+const note = ref(report ? reportNote(report) : '');
 const code = ref('');
 const submitting = ref(false);
 const submitSuccess = ref('');
@@ -111,6 +113,7 @@ async function handleRecordSubmit() {
     });
     volunteersInput.value = summary.value.trainedVolunteers;
     note.value = '';
+    code.value = '';
     preAvg.value = '';
     postAvg.value = '';
     submitSuccess.value = '已记录本节课数据，4 项统计已实时更新。';
@@ -307,6 +310,9 @@ onMounted(() => {
         <UiCard variant="elevated" padding="lg" class="space-y-5 lg:col-span-5">
           <div class="space-y-1">
             <UiBadge tone="warm" dot>课后 1 分钟登记</UiBadge>
+            <UiAlert v-if="report && !submitSuccess" tone="info"
+              >已从刚才的课带入人数、年级、用时、完成环节和游戏。请核对下方观察栏，删掉任何身份线索，再补充反馈。提交后内容将公开展示，未提交不会写入。</UiAlert
+            >
             <h2 class="font-serif text-xl font-bold text-ink">记录一节真实试点课</h2>
             <p class="text-xs text-ink-muted">
               上课本身无需暗号；只有写入正式申请统计时，需要输入简单活动暗号以防测试数据混入。

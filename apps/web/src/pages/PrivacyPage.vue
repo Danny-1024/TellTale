@@ -31,6 +31,14 @@ const { tr } = usePublicLanguage();
             )
           }}
         </p>
+        <p class="text-sm leading-relaxed text-ink-muted">
+          {{
+            tr(
+              '确认保存教案后，文字草稿会留在当前标签页，刷新可继续。请勿填入真实身份信息，交还设备前请清除草稿。座号标记只在当堂显示。课后登记仅预填汇总，确认提交后才写入。',
+              'Saving a plan keeps a text draft in this tab. Use fictional details and clear the draft before handing back the device. Seat marks stay in class. Totals are only submitted when you confirm.',
+            )
+          }}
+        </p>
       </UiCard>
 
       <UiCard padding="md" class="space-y-2">

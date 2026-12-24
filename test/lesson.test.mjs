@@ -28,22 +28,36 @@ test('Lesson endpoints handle zero-login plan templates, PII rejection, and disa
     rmSync(dir, { recursive: true, force: true });
   });
 
-  // 20-min template plan works without login or AI key
-  const planResp = await postJson(server.origin, '/api/v1/lesson/plan', {
-    theme: '春天的小鸟',
-    gradeBand: '1-2',
-    groupSize: 4,
-    minutes: 20,
-    useAI: true,
-  });
-  assert.equal(planResp.status, 200);
-  const plan = await planResp.json();
-  assert.equal(plan.source, 'template');
-  assert.equal(plan.steps.length, 4);
-  assert.equal(
-    plan.steps.reduce((sum, step) => sum + step.minutes, 0),
-    20,
-  );
+  // Every duration gets an actionable six-stage route with no AI key or login.
+  for (const [minutes, expected, groupSize, gradeBand] of [
+    [20, [2, 3, 6, 4, 3, 2], 1, '1-2'],
+    [25, [3, 4, 7, 5, 4, 2], 4, '3-4'],
+    [30, [3, 5, 8, 6, 5, 3], 20, '5-6'],
+  ]) {
+    const input = { theme: '春天的小鸟', gradeBand, groupSize, minutes };
+    const response = await postJson(server.origin, '/api/v1/lesson/plan', {
+      ...input,
+      useAI: minutes !== 25,
+    });
+    assert.equal(response.status, 200);
+    const { steps, source, ...plan } = await response.json();
+    assert.equal(source, 'template');
+    assert.deepEqual(plan, input);
+    assert.deepEqual(
+      steps.map((s) => s.minutes),
+      expected,
+    );
+    assert.deepEqual(
+      steps.map((s) => s.title),
+      ['看图猜一猜', '一起编开头', '跟着线索读', '合作闯关', '小小剧场', '带走一句话'],
+    );
+    assert.equal(
+      steps.reduce((sum, s) => sum + s.minutes, 0),
+      minutes,
+    );
+    assert(steps.every((s) => s.action && s.prompt && s.backup));
+    assert(steps[0].prompt.includes(input.theme));
+  }
 
   // Privacy check rejects phone numbers in lesson plan theme
   const piiPlan = await postJson(server.origin, '/api/v1/lesson/plan', {

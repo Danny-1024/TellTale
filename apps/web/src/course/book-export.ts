@@ -18,6 +18,7 @@ export type ArtworkBook = {
   artwork: string;
   pages?: string[] | undefined;
   credit: string;
+  takeaway?: string | undefined;
 };
 
 export function localImage(src: string, origin: string) {
@@ -169,13 +170,13 @@ export async function renderBook(input: ArtworkBook, alias: string, format: 'pdf
     const avail = inner - 106 - (art ? 242 : 0);
     const en = text(pair.en, margin + 106, avail, 43, ink, true, heading);
     const cn = text(pair.zh, margin + 106, avail, 34, forest);
-    const h = Math.max(en.height + cn.height + 60, art ? 220 : 166);
+    const h = Math.max(en.height + cn.height + 60, art ? 196 : 166);
     blocks.push({
       height: h,
       draw(y) {
         const y0 = y + (h - en.height - cn.height - 10) / 2;
         shape(margin, y0, 70, 60, '#e1efe6', 22);
-        text('0' + (i + 1), margin + 17, 55, 30, forest, true).draw(y0 + 9);
+        text(String(i + 1).padStart(2, '0'), margin + 17, 55, 30, forest, true).draw(y0 + 9);
         en.draw(y0);
         cn.draw(y0 + en.height + 10);
         if (art) image(art, width - margin - 218, y + 18, 218, h - 36);
@@ -183,7 +184,7 @@ export async function renderBook(input: ArtworkBook, alias: string, format: 'pdf
       },
     });
   });
-  const col = inner / 5;
+  const col = inner / Math.max(1, book.words.length);
   c.font = '700 35px ' + heading;
   const wide = book.words.some(
     (word) => c.measureText(word.en).width > col - 44 || word.zh.length > 12,
@@ -203,7 +204,7 @@ export async function renderBook(input: ArtworkBook, alias: string, format: 'pdf
   blocks.push({
     height: wordH + 146 + source.height,
     draw(y) {
-      text('我的五个词   /   MY FIVE WORDS', margin, inner, 28, brown, true).draw(y + 34);
+      text('本课词卡   /   OUR WORDS', margin, inner, 28, brown, true).draw(y + 34);
       let row = y + 88;
       words.forEach(({ en, zh }, i) => {
         const bg = i % 2 ? '#f9efd8' : '#e1efe6';
@@ -223,6 +224,31 @@ export async function renderBook(input: ArtworkBook, alias: string, format: 'pdf
     },
   });
 
+  if (input.takeaway) {
+    const takeaway = text(input.takeaway, margin + 36, inner - 72, 39, forest, true, heading);
+    blocks.push({
+      height: takeaway.height + 118,
+      draw(y) {
+        shape(margin, y, inner, takeaway.height + 118, '#e1efe6', 28);
+        text('带走一句话  /  TAKE IT HOME', margin + 36, inner - 72, 25, brown, true).draw(y + 21);
+        takeaway.draw(y + 70);
+      },
+    });
+  }
+  // Keep the takeaway with the word cards whenever they fit on one sheet.
+  if (input.takeaway) {
+    const summary = blocks[blocks.length - 2]!;
+    const favorite = blocks[blocks.length - 1]!;
+    const combined = summary.height + favorite.height + 24;
+    if (combined <= bottom - top)
+      blocks.splice(-2, 2, {
+        height: combined,
+        draw(y) {
+          summary.draw(y);
+          favorite.draw(y + summary.height + 24);
+        },
+      });
+  }
   const sheets = paginate(blocks, bottom - top);
   if (format === 'png') canvas.height = height * sheets.length;
   const images: Blob[] = [];

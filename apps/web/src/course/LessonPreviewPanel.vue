@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { lessonWarning } from './planning';
+import { computed } from 'vue';
 import type { LessonData } from '@telltale/contracts';
 import { UiAlert, UiBadge, UiButton, UiCard, UiIcon } from '../ui';
 
@@ -18,6 +20,7 @@ const props = withDefaults(
   },
 );
 
+const warning = computed(() => lessonWarning(props.lesson));
 const emit = defineEmits<{
   'update:lesson': [value: LessonData];
   generateAiImage: [];
@@ -31,13 +34,17 @@ function updateTitle(field: 'title' | 'titleEn', value: string) {
 
 function updateSentence(index: number, field: 'en' | 'zh', value: string) {
   const sentences = props.lesson.sentences.map((s, i) =>
-    i === index ? { ...s, [field]: value } : s,
+    i === index ? { ...s, [field]: value, ...(field === 'en' ? { audioUrl: undefined } : {}) } : s,
   );
   emit('update:lesson', { ...props.lesson, sentences });
 }
 
 function updateWord(index: number, field: 'word' | 'meaning', value: string) {
-  const words = props.lesson.words.map((w, i) => (i === index ? { ...w, [field]: value } : w));
+  const words = props.lesson.words.map((w, i) =>
+    i === index
+      ? { ...w, [field]: value, ...(field === 'word' ? { audioUrl: undefined } : {}) }
+      : w,
+  );
   emit('update:lesson', { ...props.lesson, words });
 }
 </script>
@@ -46,10 +53,10 @@ function updateWord(index: number, field: 'word' | 'meaning', value: string) {
   <UiCard variant="elevated" padding="lg" class="space-y-6">
     <div class="flex flex-wrap items-start justify-between gap-4">
       <div class="space-y-1">
-        <UiBadge tone="warm" dot>第 3 步 · 扫一眼，直接开始读</UiBadge>
+        <UiBadge tone="warm" dot>课前预览 · 进入课堂前可修改</UiBadge>
         <h2 class="font-serif text-2xl font-bold text-ink">微调故事和词卡（选填）</h2>
         <p class="text-sm text-ink-muted">
-          如需调整措辞可直接修改输入框，满意后点「开始一起读」立即进入全屏绘本舞台。
+          如需调整措辞可直接修改输入框，满意后点「开始上课」从看图热身开始。
         </p>
       </div>
       <div class="flex flex-wrap gap-2.5">
@@ -57,13 +64,14 @@ function updateWord(index: number, field: 'word' | 'meaning', value: string) {
           <UiIcon name="chevron-left" :size="16" />
           <span>返回修改故事</span>
         </UiButton>
-        <UiButton variant="primary" size="lg" @click="emit('start')">
-          <span>开始一起读</span>
+        <UiButton variant="primary" size="lg" :disabled="!!warning" @click="emit('start')">
+          <span>开始上课</span>
           <UiIcon name="arrow-right" :size="18" />
         </UiButton>
       </div>
     </div>
 
+    <p v-if="warning" role="alert" class="text-sm font-bold text-ink">{{ warning }}</p>
     <div class="grid grid-cols-1 gap-6 md:grid-cols-12">
       <!-- Cover preview + optional AI image button -->
       <div class="space-y-3 md:col-span-4">
@@ -151,7 +159,7 @@ function updateWord(index: number, field: 'word' | 'meaning', value: string) {
 
     <!-- 5 editable word cards -->
     <div class="space-y-2.5 border-t border-border pt-5">
-      <p class="text-xs font-bold text-ink-muted">5 张核心词卡</p>
+      <p class="text-xs font-bold text-ink-muted">{{ lesson.words.length }} 张核心词卡</p>
       <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-5">
         <div
           v-for="(w, idx) in props.lesson.words"
@@ -179,8 +187,8 @@ function updateWord(index: number, field: 'word' | 'meaning', value: string) {
 
     <div class="flex flex-wrap items-center justify-end gap-3 border-t border-border pt-4">
       <UiButton variant="secondary" @click="emit('back')">返回修改</UiButton>
-      <UiButton variant="primary" size="lg" @click="emit('start')">
-        <span>开始一起读</span>
+      <UiButton variant="primary" size="lg" :disabled="!!warning" @click="emit('start')">
+        <span>开始上课</span>
         <UiIcon name="arrow-right" :size="18" />
       </UiButton>
     </div>

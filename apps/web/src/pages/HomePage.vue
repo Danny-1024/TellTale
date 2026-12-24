@@ -9,8 +9,8 @@ const { tr, link } = usePublicLanguage();
 const flowSteps = [
   {
     num: '1',
-    zh: '打开链接，选低 / 中 / 高年级',
-    en: 'Open the link and pick a grade band',
+    zh: '选年级、人数与时长，直接开课或先备课',
+    en: 'Choose grade, group size and time',
   },
   {
     num: '2',
@@ -19,13 +19,13 @@ const flowSteps = [
   },
   {
     num: '3',
-    zh: '生成 3–5 句双语故事、5 张词卡与 3 个小游戏',
-    en: 'Generate 3–5 bilingual lines, 5 words, and 3 games',
+    zh: '看图猜一猜，投票选线索，轮流共读双语故事',
+    en: 'Guess, vote on clues and take turns reading',
   },
   {
     num: '4',
-    zh: '逐句听读 → 玩游戏 → 保存「我的小绘本」→ 1 分钟登记',
-    en: 'Read aloud → play → save picture book → 1-min log',
+    zh: '合作闯关，演出新结局，带走小绘本',
+    en: 'Play together, act out an ending and save a book',
   },
 ];
 </script>
@@ -45,7 +45,7 @@ const flowSteps = [
             {{ tr('把孩子的故事，', 'Turn children’s stories') }}
             <br />
             <span class="text-forest">{{
-              tr('变成一节 20 分钟的英语绘本课', 'into a 20-minute English lesson')
+              tr('变成一节 20–30 分钟的英语绘本课', 'into a 20–30 minute English lesson')
             }}</span>
           </h1>
           <p class="max-w-xl text-base leading-relaxed text-ink-muted sm:text-lg">
@@ -66,7 +66,7 @@ const flowSteps = [
             <RouterLink to="/course?tab=plan" class="no-underline">
               <UiButton variant="secondary" size="lg">
                 <UiIcon name="book" :size="18" />
-                <span>{{ tr('20 分钟备课', '20-min lesson prep') }}</span>
+                <span>{{ tr('生成教案', 'Plan a lesson') }}</span>
               </UiButton>
             </RouterLink>
             <RouterLink to="/impact" class="no-underline">
@@ -109,11 +109,11 @@ const flowSteps = [
         </div>
       </section>
 
-      <!-- 2. How one 20-min class works -->
+      <!-- 2. How one group class works -->
       <section id="flow" class="space-y-6">
         <div class="space-y-1.5">
           <h2 class="font-serif text-2xl font-bold text-ink sm:text-3xl">
-            {{ tr('小而真：一节课 4 步走完', 'Small and real: 4 simple steps') }}
+            {{ tr('从备课到带走绘本', 'From planning to picture book') }}
           </h2>
           <p class="text-sm text-ink-muted sm:text-base">
             {{
@@ -158,7 +158,7 @@ const flowSteps = [
             to="/course?demo=1"
             class="text-sm font-semibold text-forest no-underline hover:underline"
           >
-            {{ tr('查看全部 10 篇示范 →', 'See all 10 samples →') }}
+            {{ tr('查看全部 11 篇示范 →', 'See all 11 samples →') }}
           </RouterLink>
         </div>
         <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">

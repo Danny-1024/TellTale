@@ -1,243 +1,544 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { computed, ref, onBeforeUnmount, onMounted, watch } from 'vue';
 import {
   GRADE_BAND_OPTIONS,
+  hasContactInformation,
   type GradeBand,
   type LessonPlanResponse,
+  type LessonPlanRequest,
+  type LessonData,
   type PlanDuration,
 } from '@telltale/contracts';
 import { UiAlert, UiBadge, UiButton, UiCard, UiIcon } from '../ui';
-import { generatePlan } from './api';
+import { gamePlan, titles } from '../classroom/gameDeck';
+import { enrichLesson, readingPrompt } from '../classroom/storyPath';
+import { generatePlan, generateLesson } from './api';
+import { SAMPLE_CATALOG, buildSampleLesson, sampleById, type SampleId } from './sampleCatalog';
+import {
+  templatePlan as localTemplate,
+  validPlan,
+  lessonWarning,
+  suggestStory,
+  serializeDraft,
+  parseDraft,
+  draftKey,
+} from './planning';
 
-const props = withDefaults(
-  defineProps<{
-    generationEnabled?: boolean;
-  }>(),
-  { generationEnabled: false },
+const props = defineProps<{
+  generationEnabled?: boolean;
+  initialPlan?: LessonPlanResponse | null;
+  initialLesson?: LessonData | null;
+}>();
+const emit = defineEmits<{
+  start: [plan: LessonPlanResponse, lesson: LessonData];
+  preview: [plan: LessonPlanResponse, lesson: LessonData];
+}>();
+const theme = ref(props.initialPlan?.theme ?? '小红球去哪了？');
+const gradeBand = ref<GradeBand>(props.initialPlan?.gradeBand ?? '3-4');
+const groupSize = ref(props.initialPlan?.groupSize ?? 4);
+const minutes = ref<PlanDuration>(props.initialPlan?.minutes ?? 25);
+const useAI = ref(false);
+const writeStory = ref(false);
+const plan = ref<LessonPlanResponse | null>(props.initialPlan ?? null);
+const lesson = ref<LessonData | null>(props.initialLesson ?? null);
+const custom = ref<LessonData | null>(null);
+const choosing = ref(!plan.value);
+const notice = ref('');
+const warning = ref('');
+const busy = ref(false);
+const confirmSave = ref(false);
+const hasDraft = ref(false);
+let request: AbortController | undefined;
+
+const previewIssue = computed(() => (lesson.value ? lessonWarning(lesson.value) : ''));
+const ready = computed(() => !!plan.value && !!lesson.value && validPlan(plan.value));
+const invalidTheme = computed(
+  () =>
+    hasContactInformation(theme.value) ||
+    /[<>]|微信号|身份证|就读于|家庭住址|手机号码|学校名/u.test(theme.value),
+);
+const games = computed(() =>
+  plan.value ? gamePlan(plan.value.minutes, plan.value.gradeBand).map((r) => titles[r.kind]) : [],
+);
+const questions = computed(
+  () => lesson.value?.sentences.map((_, i) => readingPrompt(lesson.value!, i)) ?? [],
+);
+const objective = computed(() => {
+  const l = lesson.value;
+  if (!l) return '';
+  if (l.sampleId === 'red-ball')
+    return '和同伴一问一答，找到球的位置。Where is the ball? It’s under the bench!';
+  return {
+    '1-2': '能指图说出 3 个词，再用手势演一个词。',
+    '3-4': '能用英语问答一次，再按顺序讲两件事。',
+    '5-6': '能引用线索、用 because 解释原因，改写一句结局。',
+  }[l.gradeBand];
+});
+
+const sample = (id: SampleId, band: GradeBand) => enrichLesson(buildSampleLesson(id, band));
+function cancel() {
+  request?.abort();
+  request = undefined;
+  busy.value = false;
+}
+onBeforeUnmount(cancel);
+
+function syncLesson(next: LessonData) {
+  if (!plan.value || next.gradeBand !== plan.value.gradeBand) return;
+  cancel();
+  lesson.value = enrichLesson(next);
+  if (next.source === 'custom') custom.value = lesson.value;
+}
+defineExpose({ syncLesson });
+watch(
+  () => props.initialLesson,
+  (next) => {
+    if (next) syncLesson(next);
+  },
 );
 
-const theme = ref('春天与小动物');
-const gradeBand = ref<GradeBand>('1-2');
-const groupSize = ref(4);
-const minutes = ref<PlanDuration>(20);
-const useAI = ref(props.generationEnabled);
-const busy = ref(false);
-const notice = ref('');
-const plan = ref<LessonPlanResponse | null>(null);
+function changeStory(e: Event) {
+  const id = (e.target as HTMLSelectElement).value;
+  if (!plan.value) return;
+  const card = sampleById(id);
+  const next = card ? sample(card.id, plan.value.gradeBand) : custom.value;
+  if (next) syncLesson(next);
+  notice.value = '故事已切换，已保留六个环节的引导语。';
+}
 
-function localTemplate(): LessonPlanResponse {
-  const durations: Record<PlanDuration, readonly [number, number, number, number]> = {
-    20: [3, 7, 5, 5],
-    25: [3, 9, 6, 7],
-    30: [4, 10, 8, 8],
-  };
-  const d = durations[minutes.value];
-  const gradeLabel =
-    GRADE_BAND_OPTIONS.find((item) => item.value === gradeBand.value)?.label ?? gradeBand.value;
-  return {
+function acceptPlan() {
+  if (!plan.value || !lesson.value || !ready.value) return;
+  cancel();
+  confirmSave.value = false;
+}
+function launch(mode: 'start' | 'preview') {
+  if (!plan.value || !lesson.value || !ready.value) return;
+  acceptPlan();
+  notice.value = '';
+  if (mode === 'start' && previewIssue.value) return;
+  if (mode === 'start') emit('start', plan.value, lesson.value);
+  else emit('preview', plan.value, lesson.value);
+}
+
+async function createPlan() {
+  if (
+    invalidTheme.value ||
+    !Number.isInteger(groupSize.value) ||
+    groupSize.value < 1 ||
+    groupSize.value > 20
+  )
+    return;
+  cancel();
+  const input: LessonPlanRequest = {
     theme: theme.value.trim() || '我们的故事',
     gradeBand: gradeBand.value,
     groupSize: groupSize.value,
     minutes: minutes.value,
-    source: 'template',
-    steps: [
-      {
-        title: '热身开场',
-        minutes: d[0],
-        action: `${gradeLabel}（${groupSize.value} 人小组）：用「${theme.value}」聊天破冰。`,
-        prompt: `提到「${theme.value}」，你最先想到什么？`,
-        backup: '孩子害羞时，由志愿者先说一件自己喜欢的小事。',
-      },
-      {
-        title: '讲故事与词卡',
-        minutes: d[1],
-        action: '让孩子轮流说 1–2 句中文故事，生成 3–5 句英文故事和 5 张词卡。',
-        prompt: '今天的故事主角是谁？发生了什么好玩的事？',
-        backup: '可直接点开内置经典示范故事，不卡在编故事。',
-      },
-      {
-        title: '逐句听读',
-        minutes: d[2],
-        action: '点击播放逐句听读（可慢速重听），鼓励大家开口跟读，不打分纠音。',
-        prompt: '哪一句听起来最有趣？我们慢速一起读两遍。',
-        backup: '设备没声音时，由志愿者慢速领读并用纸卡指读。',
-      },
-      {
-        title: '小游戏与小绘本',
-        minutes: d[3],
-        action: '完成 3 个小游戏（选择、配对、填空），保存「我的小绘本」并做 1 分钟课后登记。',
-        prompt: '今天你最想记住哪一个词？想把绘本带给谁看？',
-        backup: '时间不够时跳过填空，直接保存小绘本合影。',
-      },
-    ],
+    useAI: !!props.generationEnabled && useAI.value,
   };
+  plan.value = localTemplate(input);
+  lesson.value = sample(suggestStory(input.theme), input.gradeBand);
+  custom.value = null;
+  choosing.value = false;
+  confirmSave.value = false;
+  warning.value = '';
+  notice.value = '';
+  const wantsStory = !!props.generationEnabled && writeStory.value;
+  if (!input.useAI && !wantsStory) return;
+  const run = new AbortController();
+  request = run;
+  busy.value = true;
+  const jobs: Promise<void>[] = [];
+  const errors: string[] = [];
+  const timeout = window.setTimeout(() => {
+    if (request === run) {
+      cancel();
+      warning.value = '定制时间较长，已保留当前教案与可用的故事。';
+    }
+  }, 30000);
+  if (input.useAI)
+    jobs.push(
+      generatePlan(input, run.signal)
+        .then((result) => {
+          if (request !== run) return;
+          if (
+            result.source === 'ai' &&
+            validPlan(result) &&
+            result.theme === input.theme &&
+            result.minutes === input.minutes &&
+            result.gradeBand === input.gradeBand &&
+            result.groupSize === input.groupSize
+          )
+            plan.value = result;
+          else errors.push('引导语采用本地模板');
+        })
+        .catch(() => {
+          errors.push('引导语采用本地模板');
+        }),
+    );
+  if (wantsStory)
+    jobs.push(
+      generateLesson(
+        {
+          story:
+            '小伙伴们一起经历了一件关于「' + input.theme + '」的事，遇到了困难，最后合作解决。',
+          gradeBand: input.gradeBand,
+        },
+        run.signal,
+      )
+        .then((next) => {
+          if (request !== run) return;
+          if (next.gradeBand !== input.gradeBand || !next.sentences?.length || !next.words?.length)
+            throw Error('故事未生成');
+          custom.value = enrichLesson(next);
+          lesson.value = custom.value;
+        })
+        .catch(() => {
+          errors.push('已保留书架故事，可在下方换一本');
+        }),
+    );
+  await Promise.all(jobs);
+  window.clearTimeout(timeout);
+  if (request !== run) return;
+  request = undefined;
+  busy.value = false;
+  if (errors.length) warning.value = errors.join('。') + '。';
+  else notice.value = '定制内容已就绪。请确认故事和引导语，再开始上课。';
 }
 
-async function createPlan() {
-  busy.value = true;
-  notice.value = '';
+function inspectDraft() {
   try {
-    const result = await generatePlan({
-      theme: theme.value.trim() || '我们的故事',
-      gradeBand: gradeBand.value,
-      groupSize: groupSize.value,
-      minutes: minutes.value,
-      useAI: useAI.value,
-    });
-    plan.value = result;
-    notice.value =
-      result.source === 'ai' ? '已生成定制教学大纲，可直接修改。' : '已生成标准教学大纲模板。';
+    hasDraft.value = !!sessionStorage.getItem(draftKey);
   } catch {
-    plan.value = localTemplate();
-    notice.value = '暂时无法联网定制，已切换为内置 20 分钟标准模板。';
-  } finally {
-    busy.value = false;
+    hasDraft.value = false;
   }
 }
-
+onMounted(inspectDraft);
+function save() {
+  if (!ready.value || !plan.value || !lesson.value) return;
+  acceptPlan();
+  notice.value = warning.value = '';
+  try {
+    sessionStorage.setItem(draftKey, serializeDraft(plan.value, lesson.value));
+    hasDraft.value = true;
+    notice.value = '文字草稿已保存在本标签页，刷新后可继续。';
+  } catch {
+    warning.value = '保存失败。请检查浏览器存储权限，文字中不要包含联系方式。';
+  }
+}
+function clear() {
+  try {
+    sessionStorage.removeItem(draftKey);
+    hasDraft.value = false;
+    notice.value = '已清除暂存的文字草稿。';
+    warning.value = '';
+  } catch {
+    warning.value = '无法清除暂存，请检查浏览器的存储设置。';
+  }
+}
+function restore() {
+  cancel();
+  notice.value = warning.value = '';
+  try {
+    const saved = parseDraft(sessionStorage.getItem(draftKey) ?? '', sample);
+    plan.value = saved.plan;
+    lesson.value = saved.lesson;
+    custom.value = saved.lesson.source === 'custom' ? saved.lesson : null;
+    theme.value = saved.plan.theme;
+    gradeBand.value = saved.plan.gradeBand;
+    minutes.value = saved.plan.minutes;
+    groupSize.value = saved.plan.groupSize;
+    choosing.value = false;
+    confirmSave.value = false;
+    notice.value = '已恢复教学文字，图片使用本地素材。';
+  } catch {
+    warning.value = '无法读取草稿。请清除后重新备课。';
+  }
+}
 async function copyPlan() {
-  if (!plan.value) return;
+  if (!plan.value || !lesson.value) return;
   const text = [
-    `TellTale English ${plan.value.minutes} 分钟教案 · 主题：${plan.value.theme}`,
-    ...plan.value.steps.map(
-      (s, i) =>
-        `\n${i + 1}. ${s.title}（${s.minutes} 分钟）\n做法：${s.action}\n引导句：${s.prompt}\n备选：${s.backup}`,
+    'TellTale English · ' +
+      plan.value.theme +
+      ' / ' +
+      plan.value.minutes +
+      ' 分钟 / ' +
+      plan.value.groupSize +
+      ' 人',
+    lesson.value.title + ' · ' + lesson.value.titleEn,
+    objective.value,
+    lesson.value.words.map((w) => w.word + ' ' + w.meaning).join(' · '),
+    ...lesson.value.sentences.map((s, i) =>
+      [s.en, s.zh, questions.value[i]].filter(Boolean).join(' '),
+    ),
+    games.value.join(' → '),
+    ...plan.value.steps.map((s, i) =>
+      [
+        i + 1 + '. ' + s.title + '（' + s.minutes + ' 分钟）',
+        s.action,
+        s.prompt,
+        '备选 ' + s.backup,
+      ].join('\n'),
     ),
   ].join('\n');
   try {
     await navigator.clipboard.writeText(text);
-    notice.value = '教案已复制到剪贴板。';
+    notice.value = '已复制教学手卡。';
   } catch {
-    notice.value = '浏览器未允许自动复制，请直接手动选中复制或点击打印。';
+    warning.value = '浏览器未允许复制，可直接打印手卡。';
   }
 }
-
 function printPlan() {
   window.print();
 }
 </script>
 
 <template>
-  <div class="space-y-6">
-    <UiCard variant="elevated" padding="lg" class="space-y-5">
+  <div class="space-y-5">
+    <div v-if="hasDraft" class="flex flex-wrap items-center gap-2 print:hidden">
+      <span class="text-sm text-ink-muted">本标签页有一份文字草稿</span>
+      <UiButton size="sm" @click="restore">继续备课</UiButton>
+      <UiButton size="sm" variant="ghost" @click="clear">清除草稿</UiButton>
+    </div>
+    <UiCard v-if="choosing" variant="elevated" class="space-y-5 print:hidden">
       <div class="space-y-1">
-        <UiBadge tone="forest" dot>志愿者轻量备课</UiBadge>
-        <h2 class="font-serif text-2xl font-bold text-ink">一键生成 20 分钟课堂大纲</h2>
+        <UiBadge tone="forest" dot>志愿者备课</UiBadge>
+        <h2 class="font-serif text-2xl font-bold text-ink">准备一节故事课</h2>
         <p class="text-sm text-ink-muted">
-          输入主题和年级段，自动拆出「热身 / 故事 / 听读 / 小游戏与绘本」4
-          个环节，无网也能用标准模板。
+          先配好故事、词卡和六个教学环节。可换故事、改话术或直接带课。
         </p>
       </div>
-
-      <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <label class="block space-y-1.5 sm:col-span-2">
-          <span class="text-sm font-bold text-ink">本节主题</span>
-          <input
-            v-model="theme"
-            type="text"
-            maxlength="40"
-            placeholder="例如：春天、小动物、我的周末"
-            class="w-full rounded-xl border border-border bg-surface px-3.5 py-2.5 text-sm text-ink focus:border-forest focus:outline-none"
-          />
-        </label>
-
-        <label class="block space-y-1.5">
-          <span class="text-sm font-bold text-ink">年级段</span>
-          <select
-            v-model="gradeBand"
-            class="w-full rounded-xl border border-border bg-surface px-3.5 py-2.5 text-sm text-ink focus:border-forest focus:outline-none"
-          >
-            <option v-for="item in GRADE_BAND_OPTIONS" :key="item.value" :value="item.value">
-              {{ item.label }}
-            </option>
-          </select>
-        </label>
-
-        <div class="grid grid-cols-2 gap-2.5">
-          <label class="block space-y-1.5">
-            <span class="text-sm font-bold text-ink">人数</span>
-            <input
-              v-model.number="groupSize"
-              type="number"
-              min="1"
-              max="20"
-              class="w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-sm text-ink focus:border-forest focus:outline-none"
-            />
+      <form class="space-y-4" @submit.prevent="createPlan">
+        <div class="grid grid-cols-2 gap-4 lg:grid-cols-6">
+          <label class="field col-span-2"
+            ><span>本节主题</span>
+            <input v-model="theme" type="text" maxlength="40" placeholder="例如，公园里的小动物" />
           </label>
-          <label class="block space-y-1.5">
-            <span class="text-sm font-bold text-ink">时长</span>
-            <select
-              v-model.number="minutes"
-              class="w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-sm text-ink focus:border-forest focus:outline-none"
-            >
-              <option :value="20">20 分钟</option>
-              <option :value="25">25 分钟</option>
-              <option :value="30">30 分钟</option>
+          <label class="field col-span-2"
+            ><span>年级段</span>
+            <select v-model="gradeBand">
+              <option v-for="item in GRADE_BAND_OPTIONS" :key="item.value" :value="item.value">
+                {{ item.label }}
+              </option>
             </select>
           </label>
+          <label class="field"
+            ><span>人数</span
+            ><input v-model.number="groupSize" required type="number" min="1" max="20"
+          /></label>
+          <label class="field"
+            ><span>时长</span
+            ><select v-model.number="minutes">
+              <option v-for="m in [20, 25, 30]" :key="m" :value="m">{{ m }} 分钟</option>
+            </select></label
+          >
         </div>
-      </div>
-
-      <label class="inline-flex items-center gap-2 text-sm text-ink-muted cursor-pointer">
-        <input v-model="useAI" type="checkbox" class="h-4 w-4 accent-forest" />
-        <span>尝试用 AI 按主题定制话术（不可用时自动秒出标准模板）</span>
-      </label>
-
-      <div class="flex flex-wrap items-center gap-3">
-        <UiButton variant="primary" size="lg" :disabled="busy" @click="createPlan">
-          <UiIcon name="sparkles" :size="18" />
-          <span>{{ busy ? '正在生成大纲…' : `生成 ${minutes} 分钟大纲` }}</span>
-        </UiButton>
-        <UiButton v-if="plan" variant="secondary" @click="copyPlan">复制大纲</UiButton>
-        <UiButton v-if="plan" variant="secondary" @click="printPlan">
-          <UiIcon name="printer" :size="16" />
-          <span>打印手卡</span>
-        </UiButton>
-      </div>
-
-      <UiAlert v-if="notice" tone="success">{{ notice }}</UiAlert>
-    </UiCard>
-
-    <div v-if="plan" class="grid grid-cols-1 gap-4 md:grid-cols-2">
-      <UiCard
-        v-for="(step, idx) in plan.steps"
-        :key="idx"
-        variant="default"
-        padding="md"
-        class="space-y-3"
-      >
-        <div class="flex items-center justify-between gap-2">
-          <div class="flex items-center gap-2">
-            <span
-              class="inline-flex h-8 w-8 items-center justify-center rounded-full bg-forest text-sm font-bold text-white"
+        <UiAlert v-if="invalidTheme" tone="warning"
+          >请勿填写联系方式、住址或学校等个人信息。</UiAlert
+        >
+        <div v-if="generationEnabled" class="space-y-2">
+          <div class="flex flex-wrap gap-4 text-sm font-semibold">
+            <label
+              ><input v-model="useAI" type="checkbox" class="accent-forest" /> AI 定制引导语</label
             >
-              {{ idx + 1 }}
-            </span>
-            <h3 class="font-serif text-lg font-bold text-ink">{{ step.title }}</h3>
+            <label
+              ><input v-model="writeStory" type="checkbox" class="accent-forest" /> AI
+              创作主题故事</label
+            >
           </div>
-          <UiBadge tone="warm">{{ step.minutes }} 分钟</UiBadge>
+          <p class="text-xs text-ink-muted">
+            默认使用本地教学模板和书架故事。勾选后会把备课主题交给 AI，请使用虚构内容。
+          </p>
         </div>
-
-        <label class="block space-y-1">
-          <span class="text-xs font-bold text-ink-muted">怎么做</span>
-          <textarea
-            v-model="step.action"
-            rows="2"
-            class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink focus:border-forest focus:outline-none"
+        <div class="flex flex-wrap gap-3">
+          <UiButton type="submit" variant="primary" size="lg" :disabled="invalidTheme">
+            <UiIcon name="sparkles" :size="18" />{{ plan ? '重新生成' : '生成' }}
+            {{ minutes }} 分钟大纲
+          </UiButton>
+          <UiButton v-if="plan" @click="choosing = false">保留原教案</UiButton>
+        </div>
+      </form>
+    </UiCard>
+    <UiAlert v-if="notice" class="print:hidden" tone="success">{{ notice }}</UiAlert>
+    <UiAlert v-if="warning" class="print:hidden" tone="warning">{{ warning }}</UiAlert>
+    <template v-if="plan && lesson && !choosing">
+      <UiCard variant="elevated" class="space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p class="text-sm font-semibold text-forest">
+              {{ plan.gradeBand }} 年级 · {{ plan.groupSize }} 人 · {{ plan.minutes }} 分钟 ·
+              {{ plan.source === 'ai' ? 'AI 引导语' : '本地教案' }}
+            </p>
+            <h2 class="font-serif text-2xl font-bold break-words">{{ plan.theme }}</h2>
+          </div>
+          <UiButton
+            size="sm"
+            variant="ghost"
+            class="print:hidden"
+            @click="
+              cancel();
+              choosing = true;
+              notice = warning = '';
+            "
+            >调整备课设置</UiButton
+          >
+        </div>
+        <UiAlert v-if="previewIssue" tone="warning"
+          >{{ previewIssue }} 请在「预览课堂」里修改。</UiAlert
+        >
+        <UiAlert v-if="busy" class="print:hidden"
+          >正在准备 AI 内容。可以直接用当前教案开课，稍后的结果不会替换课堂。
+          <template #actions><UiButton size="sm" @click="cancel">用当前内容</UiButton></template>
+        </UiAlert>
+        <div class="flex flex-wrap gap-2 print:hidden">
+          <UiButton
+            size="lg"
+            variant="primary"
+            :disabled="!ready || !!previewIssue"
+            @click="launch('start')"
+            >按此教案开课<UiIcon name="arrow-right" :size="18"
+          /></UiButton>
+          <UiButton :disabled="!ready" @click="launch('preview')">预览课堂</UiButton>
+          <UiButton
+            :disabled="!ready"
+            @click="
+              cancel();
+              confirmSave = !confirmSave;
+            "
+            >保存教案</UiButton
+          >
+          <UiButton
+            variant="ghost"
+            @click="
+              cancel();
+              copyPlan();
+            "
+            >复制大纲</UiButton
+          >
+          <UiButton
+            variant="ghost"
+            @click="
+              cancel();
+              printPlan();
+            "
+            ><UiIcon name="printer" :size="16" />打印手卡</UiButton
+          >
+        </div>
+        <UiAlert v-if="confirmSave" class="print:hidden"
+          >请核对故事与引导语，确保不含儿童个人信息。只在本标签页暂存文字，不保存照片、录音或生成的图片。关闭标签页后不再保留。{{
+            hasDraft ? '保存将覆盖上次草稿。' : ''
+          }}
+          <template #actions
+            ><UiButton :disabled="!ready" @click="save">确认保存文字</UiButton
+            ><UiButton variant="ghost" @click="confirmSave = false">取消</UiButton></template
+          >
+        </UiAlert>
+        <UiAlert v-if="!ready" tone="warning">请补全各环节的引导语和做法，并移除联系方式。</UiAlert>
+        <div class="flex flex-wrap items-start gap-4 rounded-2xl bg-mint p-4">
+          <img
+            class="h-24 w-24 object-contain rounded-xl print:hidden"
+            :src="lesson.coverIllustration"
+            :alt="lesson.title"
           />
-        </label>
-        <label class="block space-y-1">
-          <span class="text-xs font-bold text-ink-muted">可以这样问孩子</span>
-          <input
-            v-model="step.prompt"
-            type="text"
-            class="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-forest focus:border-forest focus:outline-none"
-          />
-        </label>
-        <p class="rounded-lg bg-surface-subtle px-3 py-2 text-xs text-ink-muted">
-          备选方案：{{ step.backup }}
-        </p>
+          <div class="min-w-0 flex-1 basis-56 space-y-2">
+            <label class="field print:hidden">
+              <span>本课故事 · {{ lesson.sentences.length }} 句，可切换</span>
+              <select :value="lesson.sampleId ?? 'custom'" @change="changeStory">
+                <option v-if="custom" value="custom">原创 · {{ custom.title }}</option>
+                <option v-for="s in SAMPLE_CATALOG" :key="s.id" :value="s.id">
+                  {{ s.title }} · {{ s.titleEn }}
+                </option>
+              </select>
+            </label>
+            <h3 class="hidden font-bold print:block">{{ lesson.title }} · {{ lesson.titleEn }}</h3>
+            <p>{{ objective }}</p>
+            <div class="flex flex-wrap gap-2">
+              <span
+                v-for="(w, i) in lesson.words"
+                :key="i"
+                class="rounded-lg bg-surface px-2 py-1 text-sm"
+                >{{ w.word }} · {{ w.meaning }}</span
+              >
+            </div>
+            <p class="text-sm text-forest font-semibold">合作挑战 {{ games.join(' → ') }}</p>
+          </div>
+        </div>
+        <details class="print:hidden">
+          <summary class="cursor-pointer font-bold text-forest">查看故事与提问</summary>
+          <ol class="mt-2 space-y-2">
+            <li v-for="(s, i) in lesson.sentences" :key="i">
+              <span class="text-ink-muted">{{ i + 1 }}. </span><strong lang="en">{{ s.en }}</strong>
+              {{ s.zh }}
+              <p v-if="questions[i]" class="text-sm text-forest">{{ questions[i] }}</p>
+            </li>
+          </ol>
+        </details>
+        <ol class="hidden print:block">
+          <li v-for="(s, i) in lesson.sentences" :key="i">
+            {{ i + 1 }}. {{ s.en }} {{ s.zh }} {{ questions[i] }}
+          </li>
+        </ol>
       </UiCard>
-    </div>
+      <div class="grid gap-4 md:grid-cols-2 print:block">
+        <UiCard
+          v-for="(step, idx) in plan.steps"
+          :key="idx"
+          class="space-y-3 break-inside-avoid print:mb-2"
+        >
+          <div class="flex items-center justify-between gap-2">
+            <h3 class="font-serif text-lg font-bold text-ink">{{ idx + 1 }}. {{ step.title }}</h3>
+            <UiBadge tone="warm">{{ step.minutes }} 分钟</UiBadge>
+          </div>
+          <label class="field print:hidden"
+            ><span>怎么做</span>
+            <textarea v-model="step.action" rows="3" maxlength="200" @input="cancel" />
+          </label>
+          <label class="field print:hidden"
+            ><span>可以这样问孩子</span>
+            <textarea v-model="step.prompt" rows="2" maxlength="160" @input="cancel" />
+          </label>
+          <p class="hidden print:block">{{ step.action }}</p>
+          <p class="hidden print:block">{{ step.prompt }}</p>
+          <p class="rounded-lg bg-surface-subtle px-3 py-2 text-sm text-ink-muted">
+            备选做法 {{ step.backup }}
+          </p>
+        </UiCard>
+      </div>
+      <div class="text-center print:hidden">
+        <UiButton
+          variant="primary"
+          size="lg"
+          :disabled="!ready || !!previewIssue"
+          @click="launch('start')"
+          >准备好了，开始上课</UiButton
+        >
+      </div>
+    </template>
   </div>
 </template>
+<style scoped>
+.field {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.375rem;
+  font-size: 0.875rem;
+}
+.field span {
+  font-weight: 600;
+  color: var(--color-ink-muted);
+}
+.field :is(input, select, textarea) {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--color-border);
+  padding: 0.625rem 0.8rem;
+  border-radius: 0.75rem;
+  background: var(--color-surface);
+  font-size: 1rem;
+}
+.field :is(input, select, textarea):focus {
+  outline: 2px solid var(--color-forest);
+  outline-offset: 1px;
+}
+</style>

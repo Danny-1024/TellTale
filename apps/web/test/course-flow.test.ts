@@ -18,7 +18,7 @@ const planPanel = readFileSync(
 
 test('CourseView unifies zero-login story class and 20-min lesson prep', () => {
   assert.match(courseView, /上故事课/);
-  assert.match(courseView, /20 分钟备课/);
+  assert.match(courseView, /20–30 分钟备课/);
   assert.match(courseView, /LessonSetupPanel/);
   assert.match(courseView, /LessonPreviewPanel/);
   assert.match(courseView, /LessonPlanPanel/);

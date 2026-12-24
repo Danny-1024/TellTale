@@ -9,6 +9,7 @@ import {
 
 export const SAMPLE_IDS = [
   ...CLASSIC_STORY_IDS,
+  'red-ball',
   'park-morning',
   'family-dinner',
   'school-day',
@@ -194,6 +195,45 @@ function audioUrl(text: string): string | undefined {
 }
 
 const RAW_SAMPLES: Record<SampleId, Omit<LessonData, 'gradeBand' | 'difficulty' | 'source'>> = {
+  'red-ball': {
+    title: '小红球去哪了？',
+    titleEn: 'Where Is the Red Ball?',
+    sampleId: 'red-ball',
+    coverIllustration: '/playground/start.svg',
+    sentences: [
+      { en: 'Mia has a red ball.', zh: '米娅有一个红球。' },
+      { en: 'The ball rolls away.', zh: '球滚走了。' },
+      { en: 'Is it behind the tree?', zh: '它在树后面吗？' },
+      { en: 'No, it is a red hat.', zh: '不，那是一顶红帽子。' },
+      { en: 'I see something round.', zh: '我看见一个圆圆的东西。' },
+      { en: 'Where is my ball?', zh: '我的球在哪里？' },
+      { en: 'It is under the bench!', zh: '它在长椅下面！' },
+      { en: 'Let’s play together!', zh: '我们一起玩吧！' },
+    ],
+    words: [
+      { word: 'ball', meaning: '球', sentenceIndex: 0 },
+      { word: 'tree', meaning: '树', sentenceIndex: 2 },
+      { word: 'bench', meaning: '长椅', sentenceIndex: 6 },
+      { word: 'under', meaning: '在……下面', sentenceIndex: 6 },
+      { word: 'behind', meaning: '在……后面', sentenceIndex: 2 },
+    ],
+    choice: {
+      prompt: '哪一个词是球？',
+      options: ['tree', 'ball', 'bench'],
+      correct: 1,
+      wordIndex: 0,
+      hint: '可以滚动。',
+    },
+    match: { wordIndices: [1, 2], hint: '一种会长高，一种可以坐。' },
+    cloze: {
+      sentenceIndex: 6,
+      wordIndex: 3,
+      sentence: 'It is ____ the bench!',
+      options: ['under', 'tree', 'bench'],
+      correct: 0,
+      hint: '看看长椅下面。',
+    },
+  },
   'hare-tortoise': {
     title: '龟兔赛跑',
     titleEn: 'The Hare and the Tortoise',
@@ -568,6 +608,16 @@ export const SAMPLE_CATALOG: SampleCard[] = [
     coverUrl: classicArtwork(id),
   })),
   {
+    id: 'red-ball',
+    theme: '找线索',
+    title: '小红球去哪了？',
+    titleEn: 'Where Is the Red Ball?',
+    difficulty: 'M',
+    difficultyLabel: '合作探秘',
+    preview: 'Where is my ball?',
+    coverUrl: '/playground/start.svg',
+  },
+  {
     id: 'park-morning',
     theme: '户外',
     title: '公园的早晨',
@@ -645,15 +695,20 @@ export function buildSampleLesson(id: SampleId, gradeBand: GradeBand = '1-2'): L
       en: s.en,
       zh: s.zh,
       audioUrl: audioUrl(s.en),
-      illustration: classic
-        ? index === 0
-          ? classicArtwork(id)
-          : `/samples/illustrations/${id}-line-${index + 1}.svg`
-        : id === 'park-morning'
-          ? `/samples/park-morning/images/0${index + 1}.svg`
-          : index === 0
-            ? `/samples/${id}/scene.svg`
-            : `/samples/illustrations/${id}-line-${index + 1}.svg`,
+      illustration:
+        id === 'red-ball'
+          ? '/playground/' +
+            ['start', 'roll', 'park', 'hat', 'peek', 'peek', 'found', 'play'][index] +
+            '.svg'
+          : classic
+            ? index === 0
+              ? classicArtwork(id)
+              : `/samples/illustrations/${id}-line-${index + 1}.svg`
+            : id === 'park-morning'
+              ? `/samples/park-morning/images/0${index + 1}.svg`
+              : index === 0
+                ? `/samples/${id}/scene.svg`
+                : `/samples/illustrations/${id}-line-${index + 1}.svg`,
     })),
     words: raw.words.map((w, index) => ({
       word: w.word,
@@ -661,9 +716,11 @@ export function buildSampleLesson(id: SampleId, gradeBand: GradeBand = '1-2'): L
       sentenceIndex: w.sentenceIndex,
       audioUrl: audioUrl(w.word),
       illustration:
-        id === 'park-morning'
-          ? `/spots/${w.word}.svg`
-          : `/samples/illustrations/${id}-word-${index + 1}.svg`,
+        id === 'red-ball'
+          ? '/playground/' + ['start', 'tree', 'bench', 'found', 'hat'][index] + '.svg'
+          : id === 'park-morning'
+            ? `/spots/${w.word}.svg`
+            : `/samples/illustrations/${id}-word-${index + 1}.svg`,
     })),
   };
 }

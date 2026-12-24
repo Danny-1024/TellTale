@@ -11,12 +11,23 @@ export function splitSentence(sentence: string, words: StoryBook['words']) {
 }
 
 export function rolesFor(size: number, round: number) {
+  const count = Math.max(1, Math.min(20, Math.trunc(size) || 1));
   const roles =
-    size === 3 ? ['主讲', '找词', '配对和复述'] : ['主讲', '找词', '配对', '复述', '观察'];
-  return Array.from({ length: size }, (_, i) => roles[(i + size - (round % size)) % size]);
+    count === 3 ? ['主讲', '找词', '配对和复述'] : ['主讲', '找词', '配对', '复述', '观察'];
+  const groups = Math.ceil(count / 5);
+  return Array.from({ length: count }, (_, i) => {
+    const seat = (i + count - (round % count)) % count;
+    if (groups === 1) return roles[seat]!;
+    // Keep the teams fixed, with a rotating spokesperson in each team.
+    const team = i % groups;
+    const members = Math.ceil((count - team) / groups);
+    const leader = Math.floor(round / groups) % members;
+    const role = (Math.floor(i / groups) + members - leader) % members;
+    return `第${team + 1}组·${roles[role]}`;
+  });
 }
 
-function shuffled<T>(array: T[]) {
+export function shuffled<T>(array: T[]) {
   const copy = [...array];
   for (let i = copy.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));

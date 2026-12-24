@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref } from 'vue';
-import { GRADE_BAND_OPTIONS, type GradeBand } from '@telltale/contracts';
+import { GRADE_BAND_OPTIONS, type GradeBand, type PlanDuration } from '@telltale/contracts';
 import { UiAlert, UiBadge, UiButton, UiCard, UiIcon } from '../ui';
 import { AdultRecording, browserRecordingEnvironment, type RecordingState } from './recording';
 import { BUILT_IN_PHOTOS, SAMPLE_CATALOG, type SampleId } from './sampleCatalog';
@@ -9,6 +9,8 @@ import { transcribeVoice } from './voice';
 const props = withDefaults(
   defineProps<{
     gradeBand: GradeBand;
+    minutes: PlanDuration;
+    groupSize: number;
     storyText: string;
     selectedCover: string;
     selectedCoverCredit: string;
@@ -28,6 +30,8 @@ const props = withDefaults(
 );
 
 const emit = defineEmits<{
+  'update:minutes': [value: PlanDuration];
+  'update:groupSize': [value: number];
   'update:gradeBand': [value: GradeBand];
   'update:storyText': [value: string];
   selectCover: [url: string, credit: string, isObjectUrl?: boolean];
@@ -36,7 +40,7 @@ const emit = defineEmits<{
 }>();
 
 const fileInput = ref<HTMLInputElement | null>(null);
-const localPreviewUrl = ref('');
+
 const recState = ref<RecordingState>({
   phase: 'idle',
   url: '',
@@ -87,9 +91,9 @@ function onPhotoSelected(event: Event) {
     voiceError.value = '图片请控制在 10 MB 以内。';
     return;
   }
-  if (localPreviewUrl.value) URL.revokeObjectURL(localPreviewUrl.value);
+
   const url = URL.createObjectURL(file);
-  localPreviewUrl.value = url;
+
   emit('selectCover', url, '本机临时照片（不上传服务器）', true);
 }
 
@@ -124,7 +128,6 @@ async function toggleRecording() {
 }
 
 onBeforeUnmount(() => {
-  if (localPreviewUrl.value) URL.revokeObjectURL(localPreviewUrl.value);
   recorder?.dispose();
   abortController?.abort();
 });
@@ -137,12 +140,33 @@ onBeforeUnmount(() => {
         <UiBadge tone="forest" dot>第 1–2 步 · 零登录立刻开讲</UiBadge>
         <h2 class="font-serif text-2xl font-bold text-ink">选年级，让孩子讲一个中文小故事</h2>
         <p class="text-sm text-ink-muted">
-          无需注册、邀请码或锁屏口令。打字、录音或挑一张图，马上生成 3–5 句双语故事、5 张词卡和 3
-          个小游戏。
+          打字、录音或选图，从猜图到演出，带孩子一起完成六个环节。
         </p>
       </div>
 
-      <!-- Grade band selector -->
+      <div class="flex flex-wrap items-center gap-3">
+        <span class="text-sm font-bold">课时</span>
+        <button
+          v-for="m in [20, 25, 30] as const"
+          :key="m"
+          type="button"
+          :aria-pressed="minutes === m"
+          class="rounded-xl border border-border px-4 py-2 font-semibold cursor-pointer"
+          :class="minutes === m ? 'bg-forest text-white' : 'bg-white'"
+          @click="emit('update:minutes', m)"
+        >
+          {{ m }} 分钟
+        </button>
+        <label class="flex items-center gap-2 text-sm font-bold"
+          >参与人数<select
+            :value="groupSize"
+            class="rounded-xl border border-border bg-white px-3 py-2"
+            @change="emit('update:groupSize', Number(($event.target as HTMLSelectElement).value))"
+          >
+            <option v-for="count in 20" :key="count" :value="count">{{ count }} 人</option>
+          </select></label
+        >
+      </div>
       <div class="space-y-2.5">
         <span class="block text-sm font-bold text-ink">选择年级段</span>
         <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
@@ -314,7 +338,7 @@ onBeforeUnmount(() => {
         <div>
           <h3 class="font-serif text-xl font-bold text-ink">示范故事书架 · 点一下立刻上课</h3>
           <p class="mt-0.5 text-sm text-ink-muted">
-            内置 4 篇伊索寓言与 6 篇生活小故事（含预录标准朗读，离线也能直接读）。
+            4 篇伊索寓言，6 篇生活故事，还有新课《小红球去哪了？》。选一篇预览后开课。
           </p>
         </div>
       </div>

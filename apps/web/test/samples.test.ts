@@ -12,25 +12,27 @@ import {
 
 const publicDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../public');
 
-test('十本示范故事标识唯一且所有静态资源真实存在', () => {
-  assert.equal(SAMPLE_CATALOG.length, 10);
+test('十一本示范故事标识唯一且所有静态资源真实存在', () => {
+  assert.equal(SAMPLE_CATALOG.length, 11);
   assert.deepEqual(
     SAMPLE_CATALOG.map((item) => item.id),
     [...SAMPLE_IDS],
   );
-  assert.equal(new Set(SAMPLE_CATALOG.map((item) => item.title)).size, 10);
+  assert.equal(new Set(SAMPLE_CATALOG.map((item) => item.title)).size, 11);
 
   for (const sample of SAMPLE_CATALOG) {
     const lesson = buildSampleLesson(sample.id, '1-2');
-    assert.equal(lesson.sentences.length, 5);
+    assert.equal(lesson.sentences.length, sample.id === 'red-ball' ? 8 : 5);
     assert.equal(lesson.words.length, 5);
     assert.ok(existsSync(path.join(publicDir, lesson.coverIllustration)));
     for (const s of lesson.sentences) {
-      assert.ok(s.audioUrl && existsSync(path.join(publicDir, s.audioUrl)));
+      if (sample.id !== 'red-ball')
+        assert.ok(s.audioUrl && existsSync(path.join(publicDir, s.audioUrl)));
       assert.ok(s.illustration && existsSync(path.join(publicDir, s.illustration)));
     }
     for (const w of lesson.words) {
-      assert.ok(w.audioUrl && existsSync(path.join(publicDir, w.audioUrl)));
+      if (sample.id !== 'red-ball')
+        assert.ok(w.audioUrl && existsSync(path.join(publicDir, w.audioUrl)));
       assert.ok(w.illustration && existsSync(path.join(publicDir, w.illustration)));
     }
   }
