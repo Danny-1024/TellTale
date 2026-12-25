@@ -313,49 +313,69 @@ function printPlan() {
       <UiButton size="sm" @click="restore">继续备课</UiButton>
       <UiButton size="sm" variant="ghost" @click="clear">清除草稿</UiButton>
     </div>
-    <UiCard v-if="choosing" variant="elevated" class="space-y-5 print:hidden">
+    <UiCard v-if="choosing" variant="elevated" padding="md" class="space-y-4 print:hidden sm:p-6">
       <div class="space-y-1">
         <UiBadge tone="forest" dot>志愿者备课</UiBadge>
-        <h2 class="font-serif text-2xl font-bold text-ink">准备一节故事课</h2>
+        <h2 class="font-serif text-2xl font-bold text-ink">准备一节 20–30 分钟故事课</h2>
         <p class="text-sm text-ink-muted">
-          先配好故事、词卡和七步课堂，最后 1 分钟记录在课后进行。可换故事、改话术或直接带课。
+          填好主题、年级、人数和时长，一键生成教学大纲，可在线修改、打印或直接开课。
         </p>
       </div>
       <form class="space-y-4" @submit.prevent="createPlan">
-        <div class="grid grid-cols-2 gap-4 lg:grid-cols-6">
-          <label class="field col-span-2"
-            ><span>本节主题</span>
-            <input v-model="theme" type="text" maxlength="40" placeholder="例如，公园里的小动物" />
+        <div class="grid grid-cols-2 gap-3.5 lg:grid-cols-6">
+          <label class="col-span-2 flex min-w-0 flex-col gap-1.5 text-sm">
+            <span class="font-semibold text-ink-muted">本节主题</span>
+            <input
+              v-model="theme"
+              type="text"
+              maxlength="40"
+              placeholder="例如，公园里的小动物"
+              class="w-full min-w-0 rounded-xl border border-border bg-surface px-3.5 py-2.5 text-base text-ink focus:border-forest focus:outline-none"
+            />
           </label>
-          <label class="field col-span-2"
-            ><span>年级段</span>
-            <select v-model="gradeBand">
+          <label class="col-span-2 flex min-w-0 flex-col gap-1.5 text-sm">
+            <span class="font-semibold text-ink-muted">年级段</span>
+            <select
+              v-model="gradeBand"
+              class="w-full min-w-0 rounded-xl border border-border bg-surface px-3.5 py-2.5 text-base text-ink focus:border-forest focus:outline-none"
+            >
               <option v-for="item in GRADE_BAND_OPTIONS" :key="item.value" :value="item.value">
                 {{ item.label }}
               </option>
             </select>
           </label>
-          <label class="field"
-            ><span>人数</span
-            ><input v-model.number="groupSize" required type="number" min="1" max="20"
-          /></label>
-          <label class="field"
-            ><span>时长</span
-            ><select v-model.number="minutes">
+          <label class="flex min-w-0 flex-col gap-1.5 text-sm">
+            <span class="font-semibold text-ink-muted">人数</span>
+            <input
+              v-model.number="groupSize"
+              required
+              type="number"
+              min="1"
+              max="20"
+              class="w-full min-w-0 rounded-xl border border-border bg-surface px-3.5 py-2.5 text-base text-ink focus:border-forest focus:outline-none"
+            />
+          </label>
+          <label class="flex min-w-0 flex-col gap-1.5 text-sm">
+            <span class="font-semibold text-ink-muted">时长</span>
+            <select
+              v-model.number="minutes"
+              class="w-full min-w-0 rounded-xl border border-border bg-surface px-3.5 py-2.5 text-base text-ink focus:border-forest focus:outline-none"
+            >
               <option v-for="m in [20, 25, 30]" :key="m" :value="m">{{ m }} 分钟</option>
-            </select></label
-          >
+            </select>
+          </label>
         </div>
         <UiAlert v-if="invalidTheme" tone="warning"
           >请勿填写联系方式、住址或学校等个人信息。</UiAlert
         >
-        <div v-if="generationEnabled" class="space-y-2">
-          <div class="flex flex-wrap gap-4 text-sm font-semibold">
-            <label
-              ><input v-model="useAI" type="checkbox" class="accent-forest" /> AI 定制引导语</label
+        <div v-if="generationEnabled" class="space-y-1.5">
+          <div class="flex flex-wrap gap-4 text-sm font-semibold text-ink">
+            <label class="inline-flex items-center gap-1.5 cursor-pointer"
+              ><input v-model="useAI" type="checkbox" class="h-4 w-4 accent-forest" /> AI
+              定制引导语</label
             >
-            <label
-              ><input v-model="writeStory" type="checkbox" class="accent-forest" /> AI
+            <label class="inline-flex items-center gap-1.5 cursor-pointer"
+              ><input v-model="writeStory" type="checkbox" class="h-4 w-4 accent-forest" /> AI
               创作主题故事</label
             >
           </div>
@@ -363,12 +383,14 @@ function printPlan() {
             默认使用本地教学模板和书架故事。勾选后会把备课主题交给 AI，请使用虚构内容。
           </p>
         </div>
-        <div class="flex flex-wrap gap-3">
+        <div class="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
+          <div>
+            <UiButton v-if="plan" variant="ghost" @click="choosing = false">保留原教案</UiButton>
+          </div>
           <UiButton type="submit" variant="primary" size="lg" :disabled="invalidTheme">
             <UiIcon name="sparkles" :size="18" />{{ plan ? '重新生成' : '生成' }}
             {{ minutes }} 分钟大纲
           </UiButton>
-          <UiButton v-if="plan" @click="choosing = false">保留原教案</UiButton>
         </div>
       </form>
     </UiCard>
@@ -406,39 +428,50 @@ function printPlan() {
         <p class="text-sm text-ink-muted">
           已选好年级。开课从第 2 步讲故事开始，预览可提前检查和编辑。课后登记另计 1 分钟。
         </p>
-        <div class="flex flex-wrap gap-2 print:hidden">
+        <div
+          class="flex flex-wrap items-center justify-between gap-2.5 border-t border-border pt-3 print:hidden"
+        >
+          <div class="flex flex-wrap gap-2">
+            <UiButton
+              v-if="lesson"
+              variant="secondary"
+              :disabled="!ready"
+              @click="launch('preview')"
+              >预览微调</UiButton
+            >
+            <UiButton
+              variant="secondary"
+              :disabled="!ready"
+              @click="
+                cancel();
+                confirmSave = !confirmSave;
+              "
+              >暂存草稿</UiButton
+            >
+            <UiButton
+              variant="ghost"
+              @click="
+                cancel();
+                copyPlan();
+              "
+              >复制大纲</UiButton
+            >
+            <UiButton
+              variant="ghost"
+              @click="
+                cancel();
+                printPlan();
+              "
+              ><UiIcon name="printer" :size="16" />打印手卡</UiButton
+            >
+          </div>
           <UiButton
             size="lg"
             variant="primary"
             :disabled="!ready || !!previewIssue"
             @click="launch('start')"
-            >按此教案开课<UiIcon name="arrow-right" :size="18"
+            >{{ lesson ? '按此教案开课' : '去讲故事开课' }}<UiIcon name="arrow-right" :size="18"
           /></UiButton>
-          <UiButton v-if="lesson" :disabled="!ready" @click="launch('preview')">预览课堂</UiButton>
-          <UiButton
-            :disabled="!ready"
-            @click="
-              cancel();
-              confirmSave = !confirmSave;
-            "
-            >保存教案</UiButton
-          >
-          <UiButton
-            variant="ghost"
-            @click="
-              cancel();
-              copyPlan();
-            "
-            >复制大纲</UiButton
-          >
-          <UiButton
-            variant="ghost"
-            @click="
-              cancel();
-              printPlan();
-            "
-            ><UiIcon name="printer" :size="16" />打印手卡</UiButton
-          >
         </div>
         <UiAlert v-if="confirmSave" class="print:hidden"
           >请核对故事与引导语，确保不含儿童个人信息。只在本标签页暂存文字，不保存照片、录音或生成的图片。关闭标签页后不再保留。{{
@@ -470,9 +503,15 @@ function printPlan() {
               :alt="lesson.title"
             />
             <div class="min-w-0 flex-1 basis-56 space-y-2">
-              <label class="field print:hidden">
-                <span>本课故事 · {{ lesson.sentences.length }} 句，可切换</span>
-                <select :value="lesson.sampleId ?? 'custom'" @change="changeStory">
+              <label class="flex min-w-0 flex-col gap-1.5 text-sm print:hidden">
+                <span class="font-semibold text-ink-muted"
+                  >本课故事 · {{ lesson.sentences.length }} 句，可切换</span
+                >
+                <select
+                  :value="lesson.sampleId ?? 'custom'"
+                  class="w-full min-w-0 rounded-xl border border-border bg-surface px-3.5 py-2 text-base text-ink focus:border-forest focus:outline-none"
+                  @change="changeStory"
+                >
                   <option v-if="custom" value="custom">原创 · {{ custom.title }}</option>
                   <option v-for="s in SAMPLE_CATALOG" :key="s.id" :value="s.id">
                     {{ s.title }} · {{ s.titleEn }}
@@ -524,13 +563,25 @@ function printPlan() {
             <h3 class="font-serif text-lg font-bold text-ink">{{ idx + 1 }}. {{ step.title }}</h3>
             <UiBadge tone="warm">{{ idx === 6 ? '课后 +' : '' }}{{ step.minutes }} 分钟</UiBadge>
           </div>
-          <label class="field print:hidden"
-            ><span>怎么做</span>
-            <textarea v-model="step.action" rows="3" maxlength="200" @input="cancel" />
+          <label class="flex min-w-0 flex-col gap-1.5 text-sm print:hidden">
+            <span class="font-semibold text-ink-muted">怎么做</span>
+            <textarea
+              v-model="step.action"
+              rows="3"
+              maxlength="200"
+              class="w-full min-w-0 rounded-xl border border-border bg-surface px-3.5 py-2 text-base text-ink focus:border-forest focus:outline-none"
+              @input="cancel"
+            />
           </label>
-          <label class="field print:hidden"
-            ><span>可以这样问孩子</span>
-            <textarea v-model="step.prompt" rows="2" maxlength="160" @input="cancel" />
+          <label class="flex min-w-0 flex-col gap-1.5 text-sm print:hidden">
+            <span class="font-semibold text-ink-muted">可以这样问孩子</span>
+            <textarea
+              v-model="step.prompt"
+              rows="2"
+              maxlength="160"
+              class="w-full min-w-0 rounded-xl border border-border bg-surface px-3.5 py-2 text-base text-ink focus:border-forest focus:outline-none"
+              @input="cancel"
+            />
           </label>
           <p class="hidden print:block">{{ step.action }}</p>
           <p class="hidden print:block">{{ step.prompt }}</p>
@@ -551,29 +602,3 @@ function printPlan() {
     </template>
   </div>
 </template>
-<style scoped>
-.field {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 0.375rem;
-  font-size: 0.875rem;
-}
-.field span {
-  font-weight: 600;
-  color: var(--color-ink-muted);
-}
-.field :is(input, select, textarea) {
-  width: 100%;
-  min-width: 0;
-  border: 1px solid var(--color-border);
-  padding: 0.625rem 0.8rem;
-  border-radius: 0.75rem;
-  background: var(--color-surface);
-  font-size: 1rem;
-}
-.field :is(input, select, textarea):focus {
-  outline: 2px solid var(--color-forest);
-  outline-offset: 1px;
-}
-</style>

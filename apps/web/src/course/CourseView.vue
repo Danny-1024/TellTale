@@ -11,7 +11,6 @@ import type {
 import { enrichLesson } from '../classroom/storyPath';
 import { templatePlan } from './planning';
 import { stageReport, type ClassReport } from '../classroom/session';
-import SevenSteps from '../classroom/SevenSteps.vue';
 import { StoryStage } from '../classroom';
 import PublicShell from '../layouts/PublicShell.vue';
 import { UiSegmented } from '../ui';
@@ -30,161 +29,15 @@ type ClassStep = 'setup' | 'preview' | 'stage';
 const tab = ref<TabMode>(route.query.tab === 'plan' ? 'plan' : 'class');
 const step = ref<ClassStep>('setup');
 const gradeBand = ref<GradeBand>('3-4');
-const setupStep = ref<1 | 2>(1);
-const preset = ref<LessonData | null>(null);
-const prediction = ref('');
-const checkingPlan = ref(false);
-const busy = ref(false);
-const activeStep = computed(() =>
-  step.value === 'stage' ? 4 : step.value === 'preview' || busy.value ? 3 : setupStep.value,
-);
-const elapsed = ref([0, 0, 0]);
-let mark = performance.now();
-let away = document.hidden;
-function timeIn(index: number) {
-  const now = performance.now();
-  if (index <= 3 && !away) elapsed.value[index - 1]! += now - mark;
-  mark = now;
-}
-function visibility() {
-  if (tab.value === 'class') timeIn(activeStep.value);
-  away = document.hidden;
-  mark = performance.now();
-}
-watch(
-  [activeStep, tab],
-  ([n], [last, previous]) => {
-    if (previous === 'class') timeIn(last);
-    else mark = performance.now();
-    if (n !== last) window.scrollTo(0, 0);
-  },
-  { flush: 'sync' },
-);
-function leavePreset() {
-  cancelPending();
-  preset.value = null;
-  prepared.value = null;
-  checkingPlan.value = false;
-  currentLesson.value = null;
-  prediction.value = '';
-  onSelectCover('', '');
-  error.value = '';
-  aiImageError.value = '';
-}
-function usePreset(result: string) {
-  checkingPlan.value = false;
-  if (!preset.value) return;
-  prediction.value = result;
-  currentLesson.value = preset.value;
-  step.value = 'preview';
-}
-function chooseGrade(grade: GradeBand) {
-  gradeBand.value = grade;
-  if (preset.value && preset.value.gradeBand !== grade) {
-    const id = sampleById(preset.value.sampleId)?.id;
-    if (id) openSample(id, true);
-    else leavePreset();
-  }
-}
-function stopForSetup() {
-  cancelPending();
-  checkingPlan.value = false;
-  step.value = 'setup';
-  setupStep.value = 2;
-}
-function beginReading() {
-  if (checkingPlan.value) {
-    checkingPlan.value = false;
-    stopForSetup();
-    return;
-  }
-  cancelPending();
-  step.value = 'stage';
-}
-
 const minutes = ref<PlanDuration>(25);
 const groupSize = ref(4);
-const prepared = ref<LessonPlanResponse | null>(null);
-const panel = ref<InstanceType<typeof LessonPlanPanel> | null>(null);
-const plan = computed(
-  () =>
-    prepared.value ??
-    templatePlan({
-      theme: currentLesson.value?.title.slice(0, 40) || '我们的故事',
-      gradeBand: gradeBand.value,
-      minutes: minutes.value,
-      groupSize: groupSize.value,
-      useAI: false,
-    }),
-);
-let pending: AbortController | undefined;
-function cancelPending() {
-  pending?.abort();
-  pending = undefined;
-  busy.value = false;
-  aiImageBusy.value = false;
-}
-function composePlan(value: LessonPlanResponse) {
-  leavePreset();
-  prepared.value = value;
-  gradeBand.value = value.gradeBand;
-  minutes.value = value.minutes;
-  groupSize.value = value.groupSize;
-  storyText.value = '今天，我们一起讲一个关于「' + value.theme + '」的故事。';
-  elapsed.value = [0, 0, 0];
-  mark = performance.now();
-  setupStep.value = 2;
-  step.value = 'setup';
-  tab.value = 'class';
-  window.scrollTo(0, 0);
-}
-function fromPlan(value: LessonPlanResponse, lesson: LessonData, start: boolean) {
-  cancelPending();
-  const same =
-    prepared.value === value &&
-    currentLesson.value?.sampleId === lesson.sampleId &&
-    currentLesson.value?.titleEn === lesson.titleEn;
-  prepared.value = value;
-  gradeBand.value = value.gradeBand;
-  minutes.value = value.minutes;
-  groupSize.value = value.groupSize;
-  currentLesson.value = lesson;
-  storyText.value = '';
-  if (!same) onSelectCover(lesson.coverIllustration, '本课插图');
-  aiImageError.value = '';
-  tab.value = 'class';
-  preset.value = lesson;
-  prediction.value = '';
-  setupStep.value = 2;
-  elapsed.value = [0, 0, 0];
-  mark = performance.now();
-  checkingPlan.value = !start;
-  step.value = start ? 'setup' : 'preview';
-  window.scrollTo(0, 0);
-}
-function updatePreview(lesson: LessonData) {
-  currentLesson.value = lesson;
-  if (preset.value) preset.value = lesson;
-  if (prepared.value) panel.value?.syncLesson(lesson);
-}
-watch([minutes, groupSize], () => {
-  if (
-    prepared.value &&
-    (minutes.value !== prepared.value.minutes || groupSize.value !== prepared.value.groupSize)
-  )
-    prepared.value = null;
-});
-function editPlan() {
-  if (prepared.value) {
-    tab.value = 'plan';
-  } else step.value = 'setup';
-  window.scrollTo(0, 0);
-}
 const storyText = ref('');
 const selectedCover = ref('');
-const selectedCoverCredit = ref('自动生成本地插图');
+const selectedCoverCredit = ref('默认本地插图');
 const currentLesson = ref<LessonData | null>(null);
-
+const prepared = ref<LessonPlanResponse | null>(null);
+const panel = ref<InstanceType<typeof LessonPlanPanel> | null>(null);
+const busy = ref(false);
 const error = ref('');
 const aiImageBusy = ref(false);
 const aiImageError = ref('');
@@ -202,6 +55,69 @@ const tabOptions = [
   { value: 'plan', label: '20–30 分钟备课' },
 ];
 
+const flowSteps = [
+  { id: 1, label: '讲故事' },
+  { id: 2, label: '微调' },
+  { id: 3, label: '听读游戏' },
+  { id: 4, label: '绘本记录' },
+] as const;
+
+const compactStep = computed(() =>
+  step.value === 'stage' ? 3 : step.value === 'preview' || busy.value ? 2 : 1,
+);
+
+const elapsed = ref([0, 0, 0]);
+let mark = performance.now();
+let away = document.hidden;
+function timeIn(index: number) {
+  const now = performance.now();
+  if (index <= 3 && !away) elapsed.value[index - 1]! += now - mark;
+  mark = now;
+}
+function visibility() {
+  if (tab.value === 'class') timeIn(compactStep.value === 1 ? 2 : 3);
+  away = document.hidden;
+  mark = performance.now();
+}
+watch(
+  [compactStep, tab],
+  ([n], [last, previous]) => {
+    if (previous === 'class') timeIn(last === 1 ? 2 : 3);
+    else mark = performance.now();
+    if (n !== last) window.scrollTo(0, 0);
+  },
+  { flush: 'sync' },
+);
+
+const plan = computed(
+  () =>
+    prepared.value ??
+    templatePlan({
+      theme: currentLesson.value?.title.slice(0, 40) || '我们的故事',
+      gradeBand: gradeBand.value,
+      minutes: minutes.value,
+      groupSize: groupSize.value,
+      useAI: false,
+    }),
+);
+
+watch([minutes, groupSize], () => {
+  if (
+    prepared.value &&
+    (minutes.value !== prepared.value.minutes || groupSize.value !== prepared.value.groupSize)
+  ) {
+    prepared.value = null;
+  }
+});
+
+let pending: AbortController | undefined;
+function cancelPending() {
+  pending?.abort();
+  pending = undefined;
+  busy.value = false;
+  aiImageBusy.value = false;
+}
+
 const effectiveCover = computed(
   () => selectedCover.value || currentLesson.value?.coverIllustration || '/valley.svg',
 );
@@ -209,34 +125,93 @@ const effectiveCover = computed(
 const highlightSamples = computed(() => route.query.demo === '1');
 
 function onSelectCover(url: string, credit: string) {
-  if (selectedCover.value.startsWith('blob:') && selectedCover.value !== url)
+  if (selectedCover.value.startsWith('blob:') && selectedCover.value !== url) {
     URL.revokeObjectURL(selectedCover.value);
+  }
   selectedCover.value = url;
-  selectedCoverCredit.value = credit;
+  selectedCoverCredit.value = credit || '默认本地插图';
 }
 
-function openSample(id: SampleId, pickGrade = false) {
+function chooseGrade(grade: GradeBand) {
+  gradeBand.value = grade;
+  if (currentLesson.value?.sampleId && currentLesson.value.gradeBand !== grade) {
+    const id = sampleById(currentLesson.value.sampleId)?.id;
+    if (id) {
+      const updated = enrichLesson(buildSampleLesson(id, grade));
+      currentLesson.value = updated;
+    }
+  }
+}
+
+function openSample(id: SampleId) {
   cancelPending();
   prepared.value = null;
   const sample = sampleById(id);
-  const lesson = buildSampleLesson(id, gradeBand.value);
-  currentLesson.value = enrichLesson(lesson);
-  onSelectCover(lesson.coverIllustration, '');
-  selectedCoverCredit.value =
-    sample?.theme === '经典故事' ? 'Milo Winter · 1919 公共领域插图' : 'TellTale 内置示例插图';
+  const lesson = enrichLesson(buildSampleLesson(id, gradeBand.value));
+  currentLesson.value = lesson;
+  onSelectCover(
+    lesson.coverIllustration,
+    sample?.theme === '经典故事' ? 'Milo Winter · 1919 公共领域插图' : 'TellTale 内置示例插图',
+  );
   error.value = '';
   aiImageError.value = '';
-  preset.value = currentLesson.value;
-  prediction.value = '';
-  setupStep.value = pickGrade ? 1 : 2;
+  tab.value = 'class';
+  step.value = 'preview';
+  window.scrollTo(0, 0);
+}
+
+function composePlan(value: LessonPlanResponse) {
+  cancelPending();
+  prepared.value = value;
+  gradeBand.value = value.gradeBand;
+  minutes.value = value.minutes;
+  groupSize.value = value.groupSize;
+  storyText.value = `今天，我们一起讲一个关于「${value.theme}」的故事。`;
+  currentLesson.value = null;
+  onSelectCover('', '默认本地插图');
+  elapsed.value = [0, 0, 0];
+  mark = performance.now();
   step.value = 'setup';
+  tab.value = 'class';
+  window.scrollTo(0, 0);
+}
+
+function fromPlan(value: LessonPlanResponse, lesson: LessonData, start: boolean) {
+  cancelPending();
+  const same =
+    prepared.value === value &&
+    currentLesson.value?.sampleId === lesson.sampleId &&
+    currentLesson.value?.titleEn === lesson.titleEn;
+  prepared.value = value;
+  gradeBand.value = value.gradeBand;
+  minutes.value = value.minutes;
+  groupSize.value = value.groupSize;
+  currentLesson.value = enrichLesson(lesson);
+  if (!same) onSelectCover(lesson.coverIllustration, '本课插图');
+  aiImageError.value = '';
+  elapsed.value = [0, 0, 0];
+  mark = performance.now();
+  tab.value = 'class';
+  step.value = start ? 'stage' : 'preview';
+  window.scrollTo(0, 0);
+}
+
+function updatePreview(lesson: LessonData) {
+  currentLesson.value = lesson;
+  if (prepared.value) panel.value?.syncLesson(lesson);
+}
+
+function editPlan() {
+  if (prepared.value) {
+    tab.value = 'plan';
+  } else {
+    step.value = 'setup';
+  }
   window.scrollTo(0, 0);
 }
 
 async function handleGenerate() {
   if (busy.value) return;
-  checkingPlan.value = false;
-  if (preset.value) leavePreset();
   error.value = '';
   aiImageError.value = '';
   cancelPending();
@@ -282,7 +257,6 @@ async function handleAiImage() {
     );
     if (req.signal.aborted) return;
     onSelectCover(imageDataUrl, 'AI 生成绘本配图');
-    selectedCoverCredit.value = 'AI 生成绘本配图';
   } catch (cause) {
     if (req.signal.aborted) return;
     aiImageError.value =
@@ -295,15 +269,11 @@ async function handleAiImage() {
 function startNewStory() {
   elapsed.value = [0, 0, 0];
   mark = performance.now();
-  preset.value = null;
-  prediction.value = '';
-  setupStep.value = 1;
   currentLesson.value = null;
   storyText.value = '';
   prepared.value = null;
   cancelPending();
-  onSelectCover('', '');
-  selectedCoverCredit.value = '自动生成本地插图';
+  onSelectCover('', '默认本地插图');
   error.value = '';
   aiImageError.value = '';
   step.value = 'setup';
@@ -313,12 +283,6 @@ function goToImpact(report: ClassReport) {
   stageReport(report);
   void router.push('/impact');
 }
-onBeforeUnmount(() => {
-  document.removeEventListener('visibilitychange', visibility);
-  cancelPending();
-  onSelectCover('', '');
-});
-watch(tab, () => cancelPending());
 
 function syncFromRoute() {
   if (route.query.tab === 'plan') {
@@ -327,11 +291,11 @@ function syncFromRoute() {
   }
   const sampleId = typeof route.query.sample === 'string' ? route.query.sample : '';
   if (sampleId && sampleById(sampleId)) {
-    tab.value = 'class';
-    openSample(sampleId as SampleId, true);
+    openSample(sampleId as SampleId);
   }
 }
 
+watch(tab, () => cancelPending());
 watch(
   () => [route.query.tab, route.query.sample],
   () => syncFromRoute(),
@@ -352,6 +316,12 @@ onMounted(async () => {
     };
   }
 });
+
+onBeforeUnmount(() => {
+  document.removeEventListener('visibilitychange', visibility);
+  cancelPending();
+  onSelectCover('', '默认本地插图');
+});
 </script>
 
 <template>
@@ -359,7 +329,7 @@ onMounted(async () => {
   <StoryStage
     v-if="tab === 'class' && step === 'stage' && currentLesson"
     :lesson="currentLesson"
-    :prediction="prediction"
+    prediction=""
     :elapsed-before="elapsed"
     :plan="plan"
     :cover-image="effectiveCover"
@@ -370,13 +340,11 @@ onMounted(async () => {
     @go-impact="goToImpact"
   />
 
-  <PublicShell
-    v-show="step !== 'stage' || tab === 'plan'"
-    title="故事课堂 & 备课"
-    subtitle="选一本故事直接上课，或先生成一份能带着全组一起玩的教案。"
-    show-page-header
-  >
-    <div class="space-y-6">
+  <PublicShell v-show="step !== 'stage' || tab === 'plan'">
+    <div class="space-y-5">
+      <h1 class="sr-only">故事课堂与备课</h1>
+
+      <!-- Single compact top bar: mode toggle + 4-step progress -->
       <div class="flex flex-wrap items-center justify-between gap-3">
         <UiSegmented
           :model-value="tab"
@@ -384,20 +352,39 @@ onMounted(async () => {
           label="切换上课或备课"
           @update:model-value="(val) => (tab = val as TabMode)"
         />
+
+        <nav v-if="tab === 'class'" aria-label="课堂步骤" class="overflow-x-auto">
+          <ol class="flex items-center gap-1.5 text-xs font-bold whitespace-nowrap sm:text-sm">
+            <li
+              v-for="(item, idx) in flowSteps"
+              :key="item.id"
+              :aria-current="compactStep === item.id ? 'step' : undefined"
+              class="flex items-center gap-1.5"
+            >
+              <span
+                :class="[
+                  'inline-flex items-center gap-1 rounded-full px-2.5 py-1 transition-colors',
+                  compactStep === item.id
+                    ? 'bg-forest text-white'
+                    : compactStep > item.id
+                      ? 'bg-mint text-forest'
+                      : 'text-ink-muted',
+                ]"
+              >
+                <span class="tabular-nums opacity-80">{{ item.id }}</span>
+                <span>{{ item.label }}</span>
+              </span>
+              <span
+                v-if="idx < flowSteps.length - 1"
+                class="text-border-strong/60"
+                aria-hidden="true"
+                >→</span
+              >
+            </li>
+          </ol>
+        </nav>
       </div>
 
-      <SevenSteps v-if="tab === 'class'" :step="activeStep" />
-      <details v-if="tab === 'class' && step !== 'stage'" class="text-sm text-ink-muted">
-        <summary class="cursor-pointer text-forest font-bold">
-          教师助手 · {{ plan.steps[activeStep - 1]?.title }} · 建议
-          {{ plan.steps[activeStep - 1]?.minutes }} 分钟
-        </summary>
-        <div class="rounded-2xl p-4 bg-mint/40 space-y-2 mt-2">
-          <p>{{ plan.steps[activeStep - 1]?.action }}</p>
-          <p class="font-bold">{{ plan.steps[activeStep - 1]?.prompt }}</p>
-          <p>备选 · {{ plan.steps[activeStep - 1]?.backup }}</p>
-        </div>
-      </details>
       <div v-show="tab === 'plan'">
         <LessonPlanPanel
           ref="panel"
@@ -407,13 +394,16 @@ onMounted(async () => {
           @preview="(p, l) => fromPlan(p, l, false)"
         />
       </div>
+
       <div
-        v-if="tab === 'class' && step === 'preview' && currentLesson"
-        class="mb-4 flex flex-wrap items-center gap-3 rounded-2xl bg-mint px-5 py-3 font-semibold text-forest"
+        v-if="tab === 'class' && step === 'preview' && prepared && currentLesson"
+        class="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-mint/60 px-4 py-2.5 text-sm font-semibold text-forest"
       >
-        <span>{{ plan.theme }} · {{ plan.groupSize }} 人 · {{ plan.minutes }} 分钟</span>
-        <button v-if="prepared" class="cursor-pointer underline" @click="editPlan">返回备课</button>
-        <span v-if="prediction" class="text-sm">{{ prediction }}</span>
+        <span
+          >当前教案：{{ prepared.theme }} · {{ prepared.groupSize }} 人 ·
+          {{ prepared.minutes }} 分钟</span
+        >
+        <button type="button" class="cursor-pointer underline" @click="editPlan">返回备课</button>
       </div>
 
       <LessonPreviewPanel
@@ -421,22 +411,19 @@ onMounted(async () => {
         :lesson="currentLesson"
         :cover-image="effectiveCover"
         :cover-credit="selectedCoverCredit"
-        :checking-plan="checkingPlan"
         :ai-image-enabled="capabilities.aiImage"
         :ai-image-busy="aiImageBusy"
         :ai-image-error="aiImageError"
         @update:lesson="updatePreview"
         @generate-ai-image="handleAiImage"
-        @back="stopForSetup"
-        @start="beginReading"
+        @back="step = 'setup'"
+        @start="step = 'stage'"
       />
 
       <LessonSetupPanel
         v-if="tab === 'class' && step === 'setup'"
         v-model:minutes="minutes"
         v-model:group-size="groupSize"
-        :step="setupStep"
-        :preset="preset"
         :grade-band="gradeBand"
         :story-text="storyText"
         :selected-cover="selectedCover"
@@ -446,19 +433,11 @@ onMounted(async () => {
         :speech-enabled="capabilities.speech"
         :generation-enabled="capabilities.generation"
         :highlight-samples="highlightSamples"
-        @step="
-          (n) => {
-            cancelPending();
-            setupStep = n;
-          }
-        "
-        @leave-preset="leavePreset"
-        @use-preset="usePreset"
         @update:grade-band="chooseGrade"
         @update:story-text="(val) => (storyText = val)"
         @select-cover="onSelectCover"
         @generate="handleGenerate"
-        @open-sample="(id) => openSample(id)"
+        @open-sample="openSample"
       />
     </div>
   </PublicShell>
