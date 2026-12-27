@@ -3,6 +3,7 @@ import { computed, ref, watch, onBeforeUnmount } from 'vue';
 import type { GradeBand, LessonData, PlanDuration, StoryBook } from '@telltale/contracts';
 import { rolesFor } from './rounds';
 import { createNarrator } from './narration';
+import { classroomSfx } from './soundEffects';
 import {
   games,
   gamePlan,
@@ -26,8 +27,20 @@ const props = withDefaults(
     minutes?: PlanDuration;
     gradeBand?: GradeBand;
     paused?: boolean;
+    speechEnabled?: boolean;
+    resolveAudio?:
+      | ((line: { en: string; audioUrl?: string | undefined }) => Promise<string | undefined>)
+      | undefined;
   }>(),
-  { lesson: undefined, coverImage: '', minutes: 25, gradeBand: '3-4', paused: false },
+  {
+    lesson: undefined,
+    coverImage: '',
+    minutes: 25,
+    gradeBand: '3-4',
+    paused: false,
+    speechEnabled: false,
+    resolveAudio: undefined,
+  },
 );
 const emit = defineEmits<{
   stats: [value: QuizStats];
@@ -111,16 +124,26 @@ const prompts: Record<Game, string> = {
   relay: '主讲读开头，每位伙伴接一个词，最后一起把整句读出来。',
 };
 
+let playSeq = 0;
 function stopVoice() {
+  playSeq++;
   speaker.stop();
 }
-function play() {
+async function play() {
   const p = puzzle.value;
   if (!p || props.paused) return;
+  stopVoice();
+  const seq = playSeq;
   heard.value = true;
   const command = kind.value === 'command';
-  speaker.play(command ? p.command : p.word.en, command ? undefined : p.word.audio, false, (ok) => {
-    missingVoice.value = !ok;
+  const text = command ? p.command : p.word.en;
+  let url: string | undefined = command ? undefined : p.word.audio;
+  if (!url && props.speechEnabled && props.resolveAudio) {
+    url = await props.resolveAudio({ en: text, audioUrl: url });
+    if (seq !== playSeq || props.paused) return;
+  }
+  speaker.play(text, url, false, (ok) => {
+    if (seq === playSeq) missingVoice.value = !ok;
   });
 }
 
@@ -213,6 +236,7 @@ function retry(text: string) {
   wrong = awaitingRetry = true;
   problem.value = true;
   notice.value = text;
+  classroomSfx.play('retry');
 }
 function accept() {
   if (done.value || props.paused) return;
@@ -220,6 +244,7 @@ function accept() {
   problem.value = false;
   if (multi.value && solved.value.length < count.value) {
     notice.value = '找到了，换下一位伙伴！';
+    classroomSfx.play('step');
     return;
   }
   stopVoice();
@@ -227,16 +252,16 @@ function accept() {
   if (practice.value) {
     stats.value.extras++;
     notice.value = '完成加练！这次练习单独记录。';
+    classroomSfx.play('correct');
   } else {
     pieces.value.push(roundIndex.value + 1);
     stats.value.completed++;
     if (!wrong) stats.value.firstCorrect++;
     emit('played', title.value);
     emit('progress', roundIndex.value + 1);
-    notice.value =
-      pieces.value.length === 3
-        ? '拼好了！这是我们今天一起读的故事。'
-        : '拼图 +1！和伙伴一起读一遍。';
+    const allDone = pieces.value.length === 3;
+    notice.value = allDone ? '拼好了！这是我们今天一起读的故事。' : '拼图 +1！和伙伴一起读一遍。';
+    classroomSfx.play(allDone ? 'celebrate' : 'correct');
   }
   updateStats();
 }
@@ -254,7 +279,9 @@ function flip(i: number) {
   const deck = puzzle.value!.deck;
   if (picks.value.length >= 2 || picks.value.includes(i)) return;
   picks.value.push(i);
-  if (picks.value.length === 2) {
+  if (picks.value.length === 1) {
+    classroomSfx.play('tap');
+  } else if (picks.value.length === 2) {
     const item = deck[i]!;
     if (deck[picks.value[0]!]!.pair !== item.pair) {
       retry('不是同一组，记住它们的位置再翻一次。');
@@ -283,6 +310,7 @@ function letter(i: number) {
   notice.value = '';
   problem.value = false;
   if (picks.value.length === p.letters.length) accept();
+  else classroomSfx.play('tap');
 }
 function choose(word: Word) {
   if (word === puzzle.value!.word) {
@@ -387,6 +415,7 @@ onBeforeUnmount(stopVoice);
                 size="child"
                 @click="
                   chosen = w.en;
+                  classroomSfx.play('tap');
                   notice = '';
                 "
               >

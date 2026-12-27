@@ -6,6 +6,7 @@ import { groupEnding, pathOf, writtenEnding } from './storyPath';
 import { adventure } from './storyScenes';
 import { stageScript } from './stageScript';
 import { createNarrator } from './narration';
+import { classroomSfx } from './soundEffects';
 import { fetchTtsAudioUrl } from '../course/api';
 
 const props = defineProps<{
@@ -86,6 +87,7 @@ function finish() {
   try {
     const ending =
       mode.value === 3 ? writtenEnding(en.value, zh.value, props.lesson) : selected.value;
+    classroomSfx.play('celebrate');
     emit('finish', groupEnding(props.lesson, ending));
   } catch (e) {
     editingError.value = e instanceof Error ? e.message : '请检查结尾文字。';
@@ -94,6 +96,7 @@ function finish() {
 function rotate() {
   round.value++;
   stop();
+  classroomSfx.play('step');
 }
 defineExpose({ extraRound: rotate });
 watch([round, mode, en, zh, () => props.paused], () => {

@@ -11,6 +11,7 @@ import { renderBook } from '../course/book-export';
 import { UiAlert, UiBadge, UiButton, UiCard, UiIcon } from '../ui';
 import { createNarrator } from './narration';
 import { splitSentence } from './rounds';
+import { classroomSfx } from './soundEffects';
 import ClassroomRestCard from './ClassroomRestCard.vue';
 import OrgGameArena from './OrgGameArena.vue';
 import StageTopBar from './StageTopBar.vue';
@@ -138,6 +139,7 @@ function finish() {
   tick();
   published.value = true;
   teacher.value = false;
+  classroomSfx.play('celebrate');
   window.scrollTo(0, 0);
 }
 function leave() {
@@ -199,6 +201,19 @@ const exportDone = ref('');
 
 const narration = createNarrator();
 const ttsCache = new Map<string, string>();
+const sfxOn = ref(classroomSfx.isEnabled());
+
+function toggleSfx() {
+  sfxOn.value = classroomSfx.toggle();
+  if (sfxOn.value) classroomSfx.play('tap');
+}
+
+function selectWord(w: string) {
+  stop();
+  const opening = word.value !== w;
+  word.value = opening ? w : '';
+  if (opening) classroomSfx.play('tap');
+}
 
 const storyBook = computed<StoryBook>(() => {
   const focusIndices = Array.from(
@@ -291,18 +306,21 @@ async function read() {
     playing.value = false;
     silent.value = !ok;
     if (ok && continuous.value && !isLast.value && !cue.value) {
-      turn(page.value + 1);
+      turn(page.value + 1, true);
       void read();
     }
   });
 }
 
-function turn(target: number) {
+function turn(target: number, silentFlip = false) {
   stop();
+  const nextPage = Math.min(book.value.sentences.length - 1, Math.max(-1, target));
+  const changed = nextPage !== page.value;
   word.value = '';
   silent.value = false;
   promptVisible.value = true;
-  page.value = Math.min(book.value.sentences.length - 1, Math.max(-1, target));
+  page.value = nextPage;
+  if (changed && !silentFlip) classroomSfx.play('flip');
   if (page.value >= 0 && pass.value !== 'act') visited[pass.value].add(page.value);
 }
 const focus = computed(() => readingFocus(book.value, page.value));
@@ -348,6 +366,7 @@ async function downloadBook(format: 'png' | 'pdf') {
     anchor.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     exportDone.value = format === 'png' ? '已保存小绘本图片。' : '已导出 A4 打印版 PDF。';
+    classroomSfx.play('save');
   } catch (cause) {
     exportError.value = cause instanceof Error ? cause.message : '生成小绘本失败，请稍后重试。';
   } finally {
@@ -432,12 +451,15 @@ onBeforeUnmount(() => {
       <StageTopBar
         :progress-text="progressText"
         back-label="返回修改"
+        show-sound
+        :sound-enabled="sfxOn"
         :show-help="!published"
         show-fullscreen
         :fullscreen="fullscreen"
         :fullscreen-error="expandError"
         @back="leave"
         @brand-click="leave"
+        @toggle-sound="toggleSfx"
         @open-help="
           help = !help;
           stop();
@@ -595,12 +617,7 @@ onBeforeUnmount(() => {
             :show-chinese="chinese"
             :can-toggle-chinese="Boolean(line)"
             :playing="playing"
-            @select-word="
-              (w) => {
-                stop();
-                word = word === w ? '' : w;
-              }
-            "
+            @select-word="selectWord"
             @toggle-chinese="chinese = !chinese"
             @image-error="(src) => broken.add(src)"
           >
@@ -742,6 +759,8 @@ onBeforeUnmount(() => {
             :grade-band="plan.gradeBand"
             :starting-turn="0"
             :cover-image="props.coverImage"
+            :speech-enabled="speechEnabled"
+            :resolve-audio="resolveAudioUrl"
             @stats="(v) => (quiz = v)"
             @played="(name) => played.push(name)"
             @finish="change('wrap')"

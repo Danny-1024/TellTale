@@ -6,6 +6,8 @@ const props = withDefaults(
     title?: string | undefined;
     progressText?: string | undefined;
     showHelp?: boolean;
+    showSound?: boolean;
+    soundEnabled?: boolean;
     showFullscreen?: boolean;
     fullscreen?: boolean;
     fullscreenError?: boolean;
@@ -16,6 +18,8 @@ const props = withDefaults(
     title: undefined,
     progressText: undefined,
     showHelp: false,
+    showSound: false,
+    soundEnabled: true,
     showFullscreen: false,
     fullscreen: false,
     fullscreenError: false,
@@ -26,6 +30,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   openHelp: [];
+  toggleSound: [];
   toggleFullscreen: [];
   back: [];
   brandClick: [];
@@ -72,6 +77,23 @@ const emit = defineEmits<{
       </div>
 
       <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
+        <button
+          v-if="props.showSound"
+          type="button"
+          :aria-pressed="props.soundEnabled"
+          :aria-label="props.soundEnabled ? '关闭课堂音效' : '开启课堂音效'"
+          :class="[
+            'inline-flex min-h-11 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors cursor-pointer sm:text-sm',
+            props.soundEnabled
+              ? 'border-forest/30 bg-mint/70 text-forest hover:bg-mint'
+              : 'border-border bg-surface text-ink-muted hover:bg-surface-subtle',
+          ]"
+          @click="emit('toggleSound')"
+        >
+          <UiIcon name="volume" :size="16" />
+          <span class="hidden sm:inline">{{ props.soundEnabled ? '音效开' : '音效关' }}</span>
+        </button>
+
         <button
           v-if="props.showHelp"
           type="button"
