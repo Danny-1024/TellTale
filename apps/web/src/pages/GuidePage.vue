@@ -12,17 +12,17 @@ const steps = [
     titleZh: '1. 选年级、人数和时长',
     titleEn: '1. Open Start Class and pick a grade band',
     descZh:
-      '共用一台设备，按 3–5 人选 20、25 或 30 分钟。备课时可编辑引导语，点「按此教案开课」直接进入讲故事。',
+      '建议 3–5 人共用一台设备。在开课页选年级、人数和 20、25 或 30 分钟。备课时，已有绘本可点「按此教案开课」进入听读，只有大纲时点「去讲故事开课」补充故事。',
     descEn:
-      'Choose grade, group size and duration. Edit the prompts and start directly from your plan.',
+      'Choose a grade, group size and duration. A plan with a book opens in the reader. If you only have an outline, add a story first.',
   },
   {
     titleZh: '2. 让孩子讲一个中文小故事',
     titleEn: '2. Tell a short story in Chinese',
     descZh:
-      '可以直接打字、使用录音转文字（服务开启时自动显示），或选内置示例图 / 本机临时照片看图讲故事。也可用故事灵感盒抽取角色、地点和事件，或选一本示范故事，投票预测结局。',
+      '轮流说出主角、难题和解决办法。由成人输入 5–300 字的虚构故事，或录音、试听后确认转写。也可以选内置插图或本机照片作封面。选示范故事会直接打开微调页。',
     descEn:
-      'Type, record voice-to-text, pick a built-in photo, choose a local photo, or open any built-in sample story.',
+      'An adult can type a fictional story or review a recording before transcription. Choose a cover or open a sample directly in the editor.',
   },
   {
     titleZh: '3. 生成双语绘本',
@@ -33,8 +33,10 @@ const steps = [
   {
     titleZh: '4. 听一听、一起读、演一演',
     titleEn: '4. Listen, read and act',
-    descZh: '先看图听完故事，再轮流领读、找词和回答问题。最后可以分角色演出一个新结局。',
-    descEn: 'Listen all the way through, read in turns and optionally act out a new ending.',
+    descZh:
+      '先看图听完故事，再轮流领读、找词和回答问题。最后可以分角色演出一个新结局。「音效」只控制互动提示音，关闭后仍能听故事。',
+    descEn:
+      'Listen all the way through, read in turns and act out a new ending. Muting sound effects leaves narration on.',
   },
   {
     titleZh: '5. 三题测验',
@@ -52,9 +54,9 @@ const steps = [
     titleZh: '7. 课后 1 分钟登记（试点用）',
     titleEn: '7. Optional 1-minute post-class log',
     descZh:
-      '在「公益数据」页面输入试点活动暗号，记录参与人数、故事数、可选的前后测平均掌握词数和一句话观察，支持一键导出 CSV / JSON。',
+      '核对小组人数、翻页和三题首答，复制汇总后在本地保存。只有已启用试点登记的课堂才需要活动暗号。请勿提交演示数据或儿童身份信息。',
     descEn:
-      'Volunteers with the shared pilot passphrase can log anonymous session totals and export CSV/JSON.',
+      'Review participation and first attempts, then copy the summary. Only authorized pilots can submit group totals. Omit identities and demo records.',
   },
 ];
 </script>

@@ -9,12 +9,18 @@
 | 需求来源 | TellTale_English_项目方案书_v1.3_3.docx；TellTale_English_项目方案_v2.docx；用户最终确定的 Web 端应用决策 |
 | 文档用途 | 产品设计、开发实施、测试与交付验收的需求依据 |
 | 状态说明 | 本文规定目标功能与验收条件；功能实现和运行结果须由项目测试记录证明 |
+## 2.0.0 正式版 · 公益故事课堂
 
-## 2.0 公益课堂评审稿 / Volunteer classroom preview
+2026-12-27 发布。表内 1.2 是原始文档版本。当前交付范围以下列七步课堂为准，后续的机构、家庭、评审和历史版本章节仅作设计沿革参考。
 
-2026-12-27 更新。上表的 1.2 为原始文档版本。生产基线为 1.8.0。以下 2.0 需求供本地评审，真实机构试点、作品发布和正式上线分别验收。后文的 1.8.0、1.1.0 和完整产品目标保留历史语境。
+- 一名志愿者可带 3–5 名孩子共用设备，无需注册。开课页集中设置年级、人数和时长。课内 20、25 或 30 分钟，课后另加 1 分钟。
+- 选年级 → 讲故事 → 生成 → 听读 → 三题测验 → 存绘本图 → 课后记录。自编故事由成人输入或确认语音转写，可选封面。示范故事直接打开微调。教案已有绘本时可直接听读，只有大纲时先补充故事。
+- 五张词卡、两遍共读、分角色演绎、续写、三种题型和自由加练围绕同一故事展开。反馈音效与朗读独立。
+- 小组可保存 PNG 或 A4 PDF，另行复制课堂汇总。真实试点写入需要活动授权，不把示例答题记作儿童学习成效。
 
-TellTale helps volunteers turn an everyday story into a short bilingual book. A group of three to five children aged 7–12 shares one device for 20–30 minutes. This section describes the local 2.0 preview and its acceptance criteria. The first formal pilot is pending. No demonstration or previous tutoring session counts toward pilot results.
+The public release supports a shared-device story lesson. A pilot, individual assessment and institutional acceptance require separate evidence.
+
+## 历史方案 · 公益课堂评审稿
 
 ### 儿童与志愿者 / Learners and volunteers
 

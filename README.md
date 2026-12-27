@@ -1,87 +1,59 @@
-# TellTale English
+# TellTale English · 说来听听英语
 
-TellTale English 是面向 7–12 岁儿童的英语故事学习 Web 应用。成人可以从经典故事库选书，或把虚构的中文故事转化为英语学习材料，审核后交给孩子阅读和练习。
+**把孩子讲的中文故事，变成全组能一起读、演、带回家的英语绘本。**
 
-在线体验：[TellTale English](https://telltale.danny-dev.workers.dev/)
+[开始上课](https://telltale.cc.cd/course) · [试读《乌鸦喝水》](https://telltale.cc.cd/course?sample=crow-pitcher) · [准备教案](https://telltale.cc.cd/course?tab=plan) · [使用指南](https://telltale.cc.cd/guide) · [v2.0.0 更新说明](https://github.com/Danny-1024/TellTale/releases/tag/v2.0.0)
 
-Cloudflare 部署通过 `AI` 绑定调用 Whisper 和 Aura。保持 Workers Free 套餐，每天最多预扣 8,000 Neurons，按北京时间 08:00 重置。账号额度共享，其他应用也可能消耗免费用量。语音不可用时可手动输入和带读。请勿升级到按量计费套餐后继续假设免费。
+TellTale English 面向 7–12 岁儿童。建议一位志愿者带 3–5 名孩子共用一台设备。无需注册，选一本示范故事就能上课。第一次带课，可以先让大家看《乌鸦喝水》的封面，问一句「水在罐底，乌鸦怎么才能喝到？」
 
-## 版本与入口 / Versions and entry points
+## 一节 25 分钟的课
 
-**生产基线为 1.8.0。** 此处的 2.0 功能供本地评审，尚未发布或正式试点。下方经典故事、家庭与临时课堂说明保留原版范围。打开本地应用可按下表试用。
+| 环节     | 建议用时    | 带课提示                                                                   |
+| -------- | ----------- | -------------------------------------------------------------------------- |
+| 选年级   | 1 分钟      | 在同一页选年级段、小组人数和时长。                                         |
+| 讲故事   | 5 分钟      | 孩子轮流说出主角、难题和办法。成人可输入中文，或录音、试听后确认转写。     |
+| 生成     | 2 分钟      | 自编故事生成分级双语短句与五张词卡。示范故事直接打开微调页。               |
+| 听读     | 9 分钟      | 第一遍听故事，第二遍轮流读、点词和回答问题。小小剧场可以分角色演出新结局。 |
+| 三题测验 | 5 分钟      | 听音选图、中英配对、补全原句。提示、重试和自由加练与首次作答分开。         |
+| 存绘本图 | 3 分钟      | 选封面、带走句和小组署名，下载 PNG 长图或 A4 PDF。                         |
+| 课后记录 | 另加 1 分钟 | 核对课堂汇总，复制到本地记录。登记真实试点数据需要活动授权。               |
 
-**Production baseline: 1.8.0.** The 2.0 preview adds volunteer-led group lessons for children aged 7–12. The pilot is still in preparation. The routes below refer to the local build.
+## 从 1.4.0 到 2.0.0
 
-| 使用场景 / Audience                  | 路径 / Route                                 | 操作 / What to try                                                                                                                 |
-| ------------------------------------ | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| 访客 / Visitors                      | `/zh`, `/en`, `/about`, `/guide`, `/privacy` | 切换语言，查看项目缘起和参与方式。Switch languages and find the contact link on the About page.                                    |
-| 演示 / Demo                          | `/demo`, `/demo?lang=en`                     | 用预制故事体验六步课堂，跳步、重来、下载。Try the six-step lesson with prepared materials. No sign-in is required.                 |
-| 离线 / Offline                       | `/offline/`                                  | 联网下载并校验教学包，再断网重开同一网址。Download the Chinese teaching kit, check its status and reopen the same address offline. |
-| 志愿者 / Volunteers                  | `/teach`                                     | 机构邀请后备课，组织共读，填报独立测评。Use an invitation to prepare a group lesson and record individual assessments in Chinese.  |
-| 家庭与临时课堂 / Families and guests | `/family`, `/course`, `/shared`              | 每位成人保管自己的凭证。Use separate adult credentials. A shared item also requires a recipient code.                              |
+- **从读一本书到带一节课。** 可选择 20、25 或 30 分钟。提前备课时能修改引导语、打印手卡。教案附带绘本时可直接进入听读，只有大纲时可继续讲故事。
+- **同一套课堂适用于经典故事和自编故事。** 四篇伊索寓言和七篇生活故事可以直接试用。自编故事支持按年级生成，封面可选内置插图、本机照片或可用的 AI 配图。
+- **让每个孩子有事可做。** 轮流领读、找词、动作游戏、角色表演和小组续写都围绕当课内容。课堂音效可单独关闭，不影响英文朗读。
+- **带走一本小组作品。** 用绘本回顾故事，用匿名小组记录复盘课堂。小组首次作答结果不等同于个人学习成效。
 
-### 本地教学预览 / Local teaching preview
+## 使用边界
 
-每组 3–5 名儿童共用一台设备，建议 20–30 分钟。按 8 个主题、3 个年级段准备 24 套示范课。先完成独立前测或记录缺测，再揭示词义。断网时用纸卡，恢复后由志愿者核对录入。小组练习只记录参与情况。
+请用虚构故事和小组别名，避免人脸、学校、住址、联系方式等可识别信息。由成人复述并确认转写。选择本机照片只在浏览器内合成封面。外部文字、图片及语音处理取决于服务配置和额度，可能产生用量费用。服务不可用时，可使用预制故事、内置插图和志愿者带读。详见[隐私说明](https://telltale.cc.cd/privacy)。
 
-Each group shares one device. Choose one of 24 sample lessons across eight topics and three grade bands. Use paper for individual answers while offline. Group games measure participation. The offline kit includes synthetic narration for local review only. Replace it or confirm redistribution rights before any public release.
+经典故事改编自[美国国会图书馆收藏的 1919 年版《伊索寓言》](https://www.loc.gov/item/19014083/)，插图作者为 Milo Winter。其他素材的许可信息见 [licenses](apps/web/public/licenses)。
 
-请勿在公开问题、截图或日志中附带儿童资料、家庭信息、登录码或下载凭证。离线试用音频的再分发权尚待核准。对外发布前应核准或替换整批音频。
+## 本地运行与验证
 
-Keep personal records, stories, recordings and credentials out of public issues, screenshots and logs. Use fictional data in local tests.
-
-## 功能
-
-- 经典故事库收录《龟兔赛跑》《狮子和老鼠》《乌鸦喝水》《狐狸和葡萄》，配有双语短句、原版插图、词卡和练习。故事改编自美国国会图书馆收藏的 [1919 年版《伊索寓言》](https://www.loc.gov/item/19014083/)，插图由 Milo Winter 绘制。
-- 临时课堂由成人设置六位口令，最长保留 4 小时，连续 15 分钟没有活动后失效。结束后请妥善保管下载的作品。
-- 家庭支持多位成人和多名儿童。首位成人保存个人登录码，其他成人通过一次性邀请加入并使用各自的登录码。成人分别授权学习记录、成人录音和作品分享。请勿录入儿童声音或可识别个人的信息。
-- 成人可以输入虚构经历或确认发送成人录音，由 OpenAI 转写。成人编辑和确认后，DeepSeek 生成分级故事、五张词卡和练习。自编故事按句和词语从内置素材库配图。
-- 成人审核故事、配图、词卡、题目、答案和重点词。AI 朗读由 OpenAI 合成。儿童可逐句听读、查看词卡、完成三类练习、请求支持、休息或提前结束。
-- 课程提供逐词报告和绘本 PNG。家庭成人再次验证后可查阅所选儿童的学习记录、复习词和陪伴建议，保存绘本，导出包含清单、JSON、CSV 和已保存绘本的 ZIP。
-- 选择绘本、课程或某段时间的词语记录后，成人自行分开转交链接与一次性接收码。验证只证明浏览器持有接收码。撤销后停止后续访问，已下载的文件仍由接收人保管。
-
-## 技术与部署
-
-前端使用 Vue 3、TypeScript 和 Vite。原 OpenGust 容器运行 workerd，通过 SQLite Durable Objects 保存课堂与家庭数据。使用单个实例并持久挂载 `/app/.wrangler/state`。课程配图采用 [Google Noto Emoji](https://github.com/googlefonts/noto-emoji/tree/main/svg) 授权素材，经缩放与合成后由 resvg-js 绘制。
-
-## 本地运行
-
-需要 Node.js 24 或以上版本以及 pnpm 10.33.4。
+使用 Node.js 24 和 pnpm 10.33.4。前端采用 Vue 3、TypeScript 和 Vite。正式环境由 Cloudflare Workers 提供静态资源和 API，SQLite Durable Objects 用于配额与试点汇总等数据。
 
 ```bash
 pnpm install --frozen-lockfile
 pnpm build:worker
-pnpm exec wrangler dev --local --var TELLTALE_LOCAL_ILLUSTRATIONS:1
+pnpm exec wrangler dev --local
 ```
 
-在命令输出的本地地址访问应用。仅旧容器兼容模式通过本地忽略文件 `.dev.vars` 或容器运行环境注入 `DEEPSEEK_API_KEY` 和 `OPENAI_SPEECH_API_KEY`。语音密钥只用于成人转写和教学朗读。未启用外部图片服务时使用内置素材，不需要配置图片密钥。
-
-## 验证与构建
+打开 Wrangler 输出的本机地址。使用示范故事无需配置外部模型。服务端按需配置 DeepSeek 文字生成、OpenAI 封面生成以及 Workers AI 语音绑定。密钥保留在服务端，不要写入仓库或浏览器代码。正式部署需满足 [Wrangler 配置](wrangler.jsonc) 中的绑定与密钥要求。
 
 ```bash
+pnpm --filter @telltale/web test
 pnpm check
-pnpm test:worker
-pnpm build:worker
 ```
 
-`pnpm check` 覆盖类型、静态检查、格式、测试与构建。独立数据库兼容测试使用本地测试副本集。线上应用不依赖该数据库。运行 `pnpm --filter @telltale/web test` 验证前端行为。
+完整检查包含类型、静态检查、格式、单元测试、集成测试和构建。数据库兼容测试会启动本地测试副本集。健康检查见 `/health/live` 与 `/health/ready`，当前服务能力见 `/api/v1/capabilities`。
 
-### Running the preview
+[产品需求](docs/telltale-prd.md) · [技术规格](docs/telltale-spec.md)
 
-Use Node.js 24 and pnpm 10.33.4. From the repository root, run the install, build and local Wrangler commands above. Use the address printed by Wrangler. The web build generates the offline manifest in `apps/web/dist/offline/pack.json`. A Vite source preview alone lacks this build artifact. Service workers require a secure context such as HTTPS or a loopback address.
+## English
 
-Vue 3 and Vite serve the interface. The Worker routes requests to SQLite-backed Durable Objects. Institutional records use a separate store from family and guest data. The previous deployment ran one workerd container on OpenGust with a persistent volume mounted at `/app/.wrangler/state`.
+TellTale English turns a story told in Chinese into a bilingual picture book for a small group. A volunteer can lead a 20-, 25- or 30-minute lesson on one shared device. Start with [The Crow and the Pitcher](https://telltale.cc.cd/course?sample=crow-pitcher), read twice, act out a new ending, try three questions and save the group's book as a PNG or printable PDF. Allow one extra minute for a group summary. Use fictional details and keep children's identities out of the lesson.
 
-Run `pnpm check` for the full suite and `pnpm --filter @telltale/web test` for the standalone web tests. For a focused institution check, run `pnpm test:org` after the build. Run these commands sequentially because integration tests share local ports.
-
-### 本地配置与限制 / Configuration and limits
-
-- `pnpm build:worker` 会生成离线清单。请在 HTTPS 或本机回环地址试用。下载成功后，保留同一浏览器、主机和端口。浏览器清理存储后需要重新下载。
-- 机构管理员使用服务端的 `ORG_ADMIN_SECRET` 和 `ORG_TOTP_SECRET`。预览与正式环境隔离。没有机构凭据时可使用公开演示和离线示范课。家庭会话另需 `FAMILY_SESSION_SECRET`。
-- Keep keys and one-time code seeds in server-side configuration. Use separate secrets and storage per environment. Keep paid generation disabled for local demonstrations. The prepared demo and offline lessons need no live model calls.
-- `/health/live` 检查服务是否响应。缺少供应商配置时 `/health/ready` 可以返回 503。A readiness response alone cannot establish that lessons, credentials, billing or recovery work end to end.
-
-## 产品文档
-
-- [产品需求文档](docs/telltale-prd.md)
-- [技术规格文档](docs/telltale-spec.md)
+[English home](https://telltale.cc.cd/en) · [Teaching guide](https://telltale.cc.cd/guide?lang=en) · [Privacy](https://telltale.cc.cd/privacy?lang=en)

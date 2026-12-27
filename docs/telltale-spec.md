@@ -9,11 +9,18 @@
 | 文档用途 | 约定模块、数据、接口、状态、算法、部署和测试要求 |
 | 状态说明 | 本文是目标设计；现有示例代码提供目录和技术参考，完整实现及真实服务集成以测试记录为准 |
 
-## 2.0 本地预览架构 / Local preview architecture
+## 2.0.0 正式版 · 运行架构
 
-2026-12-27 更新。上表是原始 1.2 规格的元数据。当前生产基线为 OpenGust 上的 1.8.0。下列 2.0 设计与验证入口供本地联调。后文的 Workers 发布命令、候选组件与旧环境约定保留为历史记录，不能直接用于本次发布。
+2026-12-27 发布。表内 1.2 为原始文档版本。以下为当前实现，后文历史设计中的机构登录、家庭界面和单容器部署不属于当前课堂入口。
 
-The production baseline runs one workerd container with persistent SQLite storage. The local 2.0 preview adds a separate organization store and a static offline teaching kit. The application version stays at 1.8.0 until a release is approved. Keep development, pilot and production data on separate volumes.
+- Vue 前端通过同源 Cloudflare Worker 访问服务。课堂入口为 `/course`，备课为 `/course?tab=plan`，经典样课示例为 `/course?sample=crow-pitcher`。旧 `/teach` 与 `/demo` 入口转向课堂。
+- `/api/v1/lesson/plan` 提供教学节奏，`/api/v1/lesson/generate` 生成分级故事，`/api/v1/lesson/image` 按需生成封面。成人语音转写和教学朗读使用 `/api/v1/speech/asr`、`/api/v1/speech/tts`。反馈音在本机合成。
+- 课程编辑、共读、三题、绘本合成和课后汇总在浏览器中完成。SQLite Durable Objects 提供用量控制和试点汇总，既有课堂、家庭与机构类保留兼容绑定。真实试点写入需配置活动暗号。
+- `/health/live`、`/health/ready` 和 `/api/v1/capabilities` 提供版本与运行状态。服务能力标志反映配置，不证明外部推理成功。
+
+The production entry point is the seven-step lesson on Cloudflare Workers. The following preview and container sections describe earlier designs.
+
+## 历史方案 · 公益课堂预览架构
 
 ### 入口与数据边界 / Entry points and data boundaries
 
@@ -51,7 +58,7 @@ The offline page downloads only allowlisted static files and verifies each resou
 
 在独立工作目录使用 Node.js 24、pnpm 10.33.4。先执行 `pnpm install --frozen-lockfile`、`pnpm build:worker`，再使用 `pnpm exec wrangler dev --local --var TELLTALE_LOCAL_ILLUSTRATIONS:1`。分开运行 `pnpm --filter @telltale/web test`、`pnpm test:org` 和 `pnpm check`，防止测试占用相同端口。
 
-密钥仅在本地忽略配置或运行时注入。机构管理需 `ORG_ADMIN_SECRET`、`ORG_TOTP_SECRET`。试点标识 `ORG_BUDGET_STAGE=pilot` 只适用于经批准的独立试点环境。预览默认保留付费调用关闭。部署继续使用单实例和持久卷 `/app/.wrangler/state`。正式变更前在隔离副本验证机构迁移、备份、删除清单、恢复及回退，再验证真实域名和业务流程。
+密钥仅在本地忽略配置或运行时注入。机构管理需 `ORG_ADMIN_SECRET`、`ORG_TOTP_SECRET`。试点标识 `ORG_BUDGET_STAGE=pilot` 只适用于经批准的独立试点环境。预览默认关闭付费调用。DeepSeek 仅允许指定 Flash 型号，每次请求体上限 12,000 个 UTF-8 字节，输出最多 2,400 词元。生成与审核分别预留，单笔配置低于 5 分时不调用。单价与模型变更后须重新核价。正式变更前在隔离副本验证机构迁移、备份、删除清单、恢复及回退，再验证真实域名和业务流程。
 
 Build and test from a clean directory with the locked dependencies. Keep credentials outside the source tree. Before switching traffic, validate the storage migration, restore a separate copy, check revoked data and confirm rollback. A successful build does not establish production readiness.
 
